@@ -3,22 +3,28 @@
    integração, fim), as rotinas automáticas, os documentos, as integrações e as travas.
    - Base: js/nucleo/mapa-processos-base.js (window.MAPA_PROCESSOS_BASE), levantada do código.
    - Ajustes e liberações: setting "mapa_processos" (configuracoes settings/mapa_processos). Só o ADMINISTRADOR PRINCIPAL
-     edita e libera; administradores veem tudo; os demais veem só o módulo ou processo liberado para o e-mail deles. */
+     edita e libera; administradores veem tudo; os demais veem só o módulo ou processo liberado para o e-mail deles.
+   - v1.0.2966: o fluxo é desenhado no padrão do "Desenho do fluxo" da Base de conhecimento (início, etapas, losango de
+     decisão com os caminhos Sim e Não, setas em SVG) e a navegação é por pesquisa e filtros (sem abas). */
 (function () {
   "use strict";
   const SETTING = "mapa_processos";
+  const FILTROS_KEY = "mp-filtros";
   const TIPOS = {
     operador: { nome: "Operador", ic: "👤", cor: "#1d4ed8", fundo: "#eff6ff" },
-    sistema: { nome: "Sistema", ic: "⚙️", cor: "#334155", fundo: "#f1f5f9" },
+    sistema: { nome: "Sistema", ic: "⚙️", cor: "#475569", fundo: "#f8fafc" },
     automacao: { nome: "Automação", ic: "⏱️", cor: "#7c3aed", fundo: "#f5f3ff" },
     decisao: { nome: "Decisão", ic: "🔀", cor: "#b45309", fundo: "#fffbeb" },
-    documento: { nome: "Documento", ic: "📄", cor: "#0f766e", fundo: "#f0fdfa" },
-    envio: { nome: "Envio", ic: "✉️", cor: "#be185d", fundo: "#fdf2f8" },
+    documento: { nome: "Documento", ic: "📄", cor: "#0891b2", fundo: "#ecfeff" },
+    envio: { nome: "Envio", ic: "✉️", cor: "#15803d", fundo: "#f0fdf4" },
     integracao: { nome: "Integração", ic: "🔗", cor: "#0369a1", fundo: "#f0f9ff" },
-    fim: { nome: "Fim", ic: "🏁", cor: "#105436", fundo: "#ecfdf5" }
+    fim: { nome: "Fim", ic: "🏁", cor: "#334155", fundo: "#f1f5f9" }
   };
   const GATILHO = { manual: "👤 Manual", rotina: "⏱️ Rotina", evento: "⚡ Evento" };
-  const FILTROS = ["automacao", "decisao", "documento", "envio", "integracao"];
+  const CONTEM = ["decisao", "documento", "envio", "automacao", "integracao"];
+  const COR_SETA = { segue: "#64748b", sim: "#16a34a", nao: "#dc2626" };
+  // Texto do "não" que indica que o caminho para ali (sem destino escolhido).
+  const PARA_AQUI = /(bloque|cancel|encerr|interromp|impede|recus|abort|barra |n[aã]o (envia|grava|segue|gera|libera|avan[cç]a|prossegue|deixa|permite|aceita|sai)|nada (é|e) (enviado|gravado|feito)|n[aã]o h[aá] envio|fica parado|devolve com erro|mostra erro|exibe erro|erro)/i;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const semAcento = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const clone = (o) => JSON.parse(JSON.stringify(o == null ? null : o));
@@ -28,69 +34,109 @@
   const ehAdmin = () => ehPrincipal() || fn("crmAdminCadastrado") || fn("isCrmSuperAdmin");
   const eu = () => { const u = (window.AppState && AppState.currentUser) || {}; return { email: String(u.email || "").toLowerCase(), nome: u.name || u.nome || u.email || "" }; };
   const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else if (typeof window.mostrarToast === "function") window.mostrarToast(t, tipo || "success"); };
-  const confirmar = (m) => (typeof window.mouraConfirm === "function" ? window.mouraConfirm(m) : Promise.resolve(window.confirm(m)));
-  const avisar = (m) => (typeof window.mouraAlert === "function" ? window.mouraAlert(m) : Promise.resolve(window.alert(m)));
+  const confirmar = (m) => (typeof window.mouraConfirm === "function" ? window.mouraConfirm(m) : Promise.resolve(false));
+  const avisar = (m) => (typeof window.mouraAlert === "function" ? window.mouraAlert(m) : Promise.resolve(console.warn(m)));
+  const nomeInteg = (s) => String(s || "").split(" (")[0].trim();
+  const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/"/g, '\\"'));
 
-  const CSS = `
+  const ESTILO = `
   #mapa-processos-root { max-width: 1320px; }
   .mp-topo { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px; margin-bottom:14px; }
   .mp-topo h2 { margin:0; color:#105436; font-size:1.3rem; }
-  .mp-topo p { margin:4px 0 0; color:#64748b; font-size:.85rem; }
+  .mp-topo > p { margin:4px 0 0; color:#64748b; font-size:.85rem; }
   .mp-kpis { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
-  .mp-kpi { background:#f4f7f5; border:1px solid #dbe7df; border-radius:10px; padding:8px 14px; min-width:110px; }
-  .mp-kpi b { display:block; font-size:1.25rem; color:#105436; } .mp-kpi span { font-size:.72rem; color:#475569; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
-  .mp-busca { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }
-  .mp-busca input { flex:1 1 280px; border:1px solid #cbd5e1; border-radius:8px; padding:9px 12px; font-size:.9rem; }
-  .mp-chip { border:1px solid #cbd5e1; background:#fff; border-radius:999px; padding:5px 11px; font-size:.75rem; font-weight:700; cursor:pointer; color:#334155; }
-  .mp-chip.is-on { background:#105436; border-color:#105436; color:#fff; }
-  .mp-tabs { flex-wrap:wrap; margin-bottom:12px; }
-  .mp-tabs .ml-tab small { margin-left:6px; background:#e2e8f0; color:#334155; border-radius:999px; padding:0 7px; font-size:.68rem; }
-  .mp-mod-resumo { color:#475569; font-size:.88rem; margin:0 0 12px; }
-  .mp-grade { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
-  .mp-card { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:14px; cursor:pointer; display:flex; flex-direction:column; gap:8px; transition:box-shadow .15s, border-color .15s; }
-  .mp-card:hover, .mp-card:focus { border-color:#105436; box-shadow:0 4px 14px rgba(16,84,54,.12); outline:none; }
-  .mp-card h4 { margin:0; color:#105436; font-size:.98rem; }
-  .mp-card p { margin:0; color:#475569; font-size:.82rem; line-height:1.4; }
-  .mp-card .mp-onde { font-size:.74rem; color:#64748b; }
-  .mp-selos { display:flex; flex-wrap:wrap; gap:5px; }
-  .mp-selo { border-radius:999px; padding:2px 8px; font-size:.68rem; font-weight:800; background:#f1f5f9; color:#334155; }
+  .mp-kpi { background:#f4f7f5; border:1px solid #dbe7df; border-radius:10px; padding:8px 14px; min-width:104px; }
+  .mp-kpi b { display:block; font-size:1.2rem; color:#105436; } .mp-kpi span { font-size:.7rem; color:#475569; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+  .mp-filtros { display:grid; grid-template-columns:minmax(240px,2.2fr) repeat(5,minmax(130px,1fr)) auto; gap:8px; align-items:end; margin-top:14px; }
+  @media (max-width:1200px) { .mp-filtros { grid-template-columns:repeat(3,minmax(0,1fr)); } .mp-filtros .mp-f-q { grid-column:1 / -1; } }
+  .mp-f { display:flex; flex-direction:column; gap:3px; font-size:.68rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:.03em; min-width:0; }
+  .mp-f input, .mp-f select { border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:.86rem; font-family:inherit; text-transform:none; letter-spacing:0; font-weight:400; color:#0f172a; background:#fff; min-width:0; width:100%; box-sizing:border-box; }
+  .mp-f select.is-on, .mp-f input.is-on { border-color:#105436; box-shadow:0 0 0 2px rgba(16,84,54,.15); background:#f4faf6; }
+  .mp-limpar { border:1px solid #cbd5e1; background:#fff; border-radius:8px; padding:8px 12px; font-size:.8rem; font-weight:700; cursor:pointer; color:#334155; white-space:nowrap; }
+  .mp-limpar:disabled { opacity:.45; cursor:default; }
+  .mp-res-cab { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; color:#334155; font-size:.9rem; }
+  .mp-grp { background:#fff; border:1px solid #e5e7eb; border-radius:12px; margin-bottom:12px; overflow:hidden; }
+  .mp-grp-cab { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; background:#f4f7f5; border-bottom:1px solid #e5e7eb; color:#105436; font-weight:800; font-size:.92rem; }
+  .mp-grp-cab small { color:#475569; font-weight:700; }
+  .mp-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 14px; border-top:1px solid #f1f5f9; cursor:pointer; }
+  .mp-row:first-of-type { border-top:0; }
+  .mp-row:hover, .mp-row:focus { background:#f8fbf9; outline:none; }
+  .mp-row b { display:block; color:#0f172a; font-size:.9rem; }
+  .mp-row span.mp-obj { display:block; color:#64748b; font-size:.78rem; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mp-selos { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; }
+  .mp-selo { border-radius:999px; padding:2px 8px; font-size:.68rem; font-weight:800; background:#f1f5f9; color:#334155; white-space:nowrap; }
   .mp-selo.is-gat { background:#105436; color:#fff; } .mp-selo.is-aj { background:#fef3c7; color:#92400e; } .mp-selo.is-novo { background:#dbeafe; color:#1e40af; }
   .mp-vazio { background:#fff; border:1px dashed #cbd5e1; border-radius:12px; padding:30px; text-align:center; color:#64748b; }
   .mp-fluxo-cab { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:14px 16px; margin-bottom:12px; display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; }
-  .mp-fluxo-cab h3 { margin:2px 0 4px; color:#105436; font-size:1.15rem; } .mp-fluxo-cab p { margin:0 0 6px; color:#475569; font-size:.86rem; }
-  .mp-fluxo-cab .mp-meta { font-size:.78rem; color:#475569; } .mp-fluxo-cab .mp-meta b { color:#1f2937; }
+  .mp-fluxo-cab h3 { margin:6px 0 4px; color:#105436; font-size:1.15rem; } .mp-fluxo-cab p { margin:0 0 6px; color:#475569; font-size:.86rem; }
+  .mp-meta { font-size:.78rem; color:#475569; } .mp-meta b { color:#1f2937; }
   .mp-acoes { display:flex; gap:8px; flex-wrap:wrap; }
-  .mp-corpo { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:14px; align-items:start; }
-  @media (max-width: 1000px) { .mp-corpo { grid-template-columns:1fr; } }
-  .mp-etapas { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:16px; }
-  .mp-etapa { display:flex; gap:12px; position:relative; padding-bottom:18px; }
-  .mp-etapa:last-child { padding-bottom:0; }
-  .mp-etapa:not(:last-child)::before { content:""; position:absolute; left:19px; top:40px; bottom:2px; width:2px; background:#cbd5e1; }
-  .mp-etapa:not(:last-child)::after { content:"▼"; position:absolute; left:14px; bottom:-4px; font-size:10px; color:#94a3b8; }
-  .mp-bola { flex:0 0 40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:1.1rem; border:2px solid; background:#fff; }
-  .mp-etapa-box { flex:1; border-radius:10px; padding:9px 12px; border-left:4px solid; min-width:0; }
-  .mp-etapa-box .mp-tipo { font-size:.66rem; font-weight:800; text-transform:uppercase; letter-spacing:.04em; }
-  .mp-etapa-box .mp-tx { font-size:.9rem; color:#1f2937; font-weight:600; margin-top:2px; }
-  .mp-etapa-box .mp-dt { font-size:.8rem; color:#475569; margin-top:3px; }
-  .mp-ramos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
-  .mp-ramo { border-radius:8px; padding:6px 9px; font-size:.78rem; } .mp-ramo b { display:block; font-size:.68rem; text-transform:uppercase; }
-  .mp-ramo.sim { background:#dcfce7; color:#14532d; } .mp-ramo.nao { background:#fee2e2; color:#7f1d1d; }
+  .mp-corpo { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:14px; align-items:start; }
+  @media (max-width: 1100px) { .mp-corpo { grid-template-columns:1fr; } }
   .mp-lado { display:flex; flex-direction:column; gap:12px; }
   .mp-box { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:12px 14px; }
-  .mp-box h5 { margin:0 0 8px; color:#105436; font-size:.82rem; text-transform:uppercase; letter-spacing:.03em; }
+  .mp-box h5 { margin:0 0 8px; color:#105436; font-size:.8rem; text-transform:uppercase; letter-spacing:.03em; }
   .mp-box ul { margin:0; padding-left:18px; font-size:.82rem; color:#334155; } .mp-box li { margin-bottom:4px; }
   .mp-box details summary { cursor:pointer; font-size:.8rem; font-weight:700; color:#475569; }
   .mp-box code { font-size:.72rem; background:#f1f5f9; padding:1px 4px; border-radius:4px; word-break:break-all; }
-  .mp-leg { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-  .mp-leg span { font-size:.7rem; font-weight:700; border-radius:999px; padding:2px 8px; }
-  .mp-ed-etapa { display:grid; grid-template-columns:130px 1fr auto; gap:6px; align-items:start; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px; margin-bottom:8px; }
-  .mp-ed-etapa select, .mp-ed-etapa input, .mp-ed-etapa textarea, .mp-ed-cab input, .mp-ed-cab textarea, .mp-ed-cab select { width:100%; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:6px; padding:6px 8px; font-size:.82rem; font-family:inherit; }
+  .mp-leg { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:0 0 12px; }
+  .mp-leg span { font-size:.68rem; font-weight:700; border-radius:999px; padding:2px 8px; border:1px solid; }
+  /* Desenho do fluxo (mesma linguagem do "Desenho do fluxo" da Base de conhecimento) */
+  .mp-fx { background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px 8px; }
+  .mp-fx h5 { margin:0 0 8px; text-align:center; color:#334155; font-size:.9rem; }
+  .mp-fx-scroll { overflow-x:auto; }
+  .mp-fx-in { position:relative; width:max-content; margin:0 auto; padding:0 46px; }
+  .mp-fx-svg { position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
+  .mp-fx-row { display:grid; grid-template-columns:190px 250px 190px; column-gap:36px; align-items:center; margin-bottom:34px; position:relative; }
+  .mp-fx-row:last-child { margin-bottom:4px; }
+  .mp-fx-c { display:flex; justify-content:center; }
+  .mp-fx-n { width:250px; box-sizing:border-box; padding:8px 12px 9px; text-align:center; font-size:.8rem; color:#0f172a; border:2px solid #94a3b8; background:#fff; border-radius:6px; position:relative; cursor:pointer; transition:box-shadow .12s; }
+  .mp-fx-n small { display:block; font-size:.62rem; font-weight:800; text-transform:uppercase; letter-spacing:.04em; margin-bottom:2px; }
+  .mp-fx-n .mp-fx-tx { font-weight:600; line-height:1.3; }
+  .mp-fx-n .mp-fx-dt { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:.7rem; color:#64748b; margin-top:3px; line-height:1.3; }
+  .mp-fx-n .num, .mp-fx-dz .num { position:absolute; left:-10px; top:-10px; background:#0f172a; color:#fff; border-radius:99px; font-size:.62rem; font-weight:700; width:20px; height:20px; line-height:20px; text-align:center; z-index:2; }
+  .mp-fx-n:hover { box-shadow:0 0 0 3px #e2e8f0; }
+  .mp-fx-n.on { box-shadow:0 0 0 4px #bbf7d0; }
+  .mp-fx-n.ini, .mp-fx-n.fim { border-radius:999px; padding:9px 16px; cursor:default; }
+  .mp-fx-n.ini { border-color:#16a34a; background:#f0fdf4; width:210px; }
+  .mp-fx-n.fim { border-color:#475569; background:#f1f5f9; width:230px; cursor:pointer; }
+  .mp-fx-n.documento { border-radius:4px 4px 45% 45% / 4px 4px 14px 14px; padding-bottom:16px; }
+  .mp-fx-n.automacao { border-style:dashed; }
+  .mp-fx-n.integracao { border-left-width:8px; border-right-width:8px; }
+  .mp-fx-n.destaque { outline:3px solid #fde047; outline-offset:2px; }
+  .mp-fx-dz { width:250px; height:132px; position:relative; cursor:pointer; }
+  .mp-fx-dz::before { content:""; position:absolute; inset:0; background:#d97706; clip-path:polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  .mp-fx-dz::after { content:""; position:absolute; inset:3px 5px; background:#fef3c7; clip-path:polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  .mp-fx-dz:hover::before { background:#b45309; } .mp-fx-dz.on::before { background:#16a34a; }
+  .mp-fx-dz.destaque::before { background:#ca8a04; }
+  .mp-fx-dz > div { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:150px; text-align:center; font-size:.72rem; font-weight:700; color:#78350f; line-height:1.25; z-index:1; display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden; }
+  .mp-fx-dz .num { left:112px; top:-12px; }
+  .mp-fx-lado { box-sizing:border-box; width:190px; border:2px solid; border-radius:10px; padding:6px 9px 7px; font-size:.74rem; line-height:1.3; position:relative; }
+  .mp-fx-lado b { display:block; font-size:.62rem; text-transform:uppercase; letter-spacing:.05em; margin-bottom:2px; }
+  .mp-fx-lado.sim { border-color:#16a34a; background:#f0fdf4; color:#14532d; }
+  .mp-fx-lado.nao { border-color:#dc2626; background:#fef2f2; color:#7f1d1d; }
+  .mp-fx-lado .mp-fx-para { display:inline-block; margin-top:5px; font-size:.64rem; font-weight:800; border-radius:99px; padding:1px 8px; background:#fee2e2; color:#991b1b; }
+  .mp-fx-lado.sim .mp-fx-para { background:#dcfce7; color:#166534; }
+  .mp-fx-det { margin-top:12px; background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; font-size:.84rem; color:#334155; }
+  .mp-fx-det h6 { margin:0 0 4px; font-size:.7rem; text-transform:uppercase; letter-spacing:.04em; }
+  .mp-fx-det .mp-ramos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .mp-fx-det .mp-ramo { border-radius:8px; padding:6px 9px; font-size:.78rem; } .mp-fx-det .mp-ramo b { display:block; font-size:.66rem; text-transform:uppercase; }
+  .mp-fx-det .mp-ramo.sim { background:#dcfce7; color:#14532d; } .mp-fx-det .mp-ramo.nao { background:#fee2e2; color:#7f1d1d; }
+  /* Edição */
+  .mp-etapas { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:16px; }
+  .mp-ed-etapa { display:grid; grid-template-columns:32px 140px 1fr auto; gap:6px; align-items:start; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px; margin-bottom:8px; }
+  .mp-ed-etapa.foco { border-color:#16a34a; box-shadow:0 0 0 3px #bbf7d0; }
+  .mp-ed-etapa .mp-ed-n { background:#0f172a; color:#fff; border-radius:99px; width:24px; height:24px; line-height:24px; text-align:center; font-size:.72rem; font-weight:700; margin-top:4px; }
+  .mp-ed-etapa select, .mp-ed-etapa input, .mp-ed-cab input, .mp-ed-cab textarea, .mp-ed-cab select { width:100%; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:6px; padding:6px 8px; font-size:.82rem; font-family:inherit; }
   .mp-ed-etapa .mp-ed-campos { display:flex; flex-direction:column; gap:5px; }
+  .mp-ed-etapa .mp-ed-lin { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .mp-ed-etapa .mp-ed-lin label { font-size:.68rem; font-weight:800; color:#475569; display:flex; flex-direction:column; gap:2px; }
   .mp-ed-etapa .mp-ed-bts { display:flex; flex-direction:column; gap:4px; }
   .mp-ed-etapa .mp-ed-bts button { border:1px solid #cbd5e1; background:#fff; border-radius:6px; padding:3px 8px; cursor:pointer; font-size:.8rem; }
   .mp-ed-cab { display:grid; grid-template-columns:1fr 1fr; gap:8px; width:100%; }
   .mp-ed-cab label { display:flex; flex-direction:column; gap:3px; font-size:.72rem; font-weight:800; color:#475569; text-transform:uppercase; }
   .mp-ed-cab .mp-full { grid-column:1 / -1; }
+  /* Liberações */
   .mp-lib-mod { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:12px 14px; margin-bottom:10px; }
   .mp-lib-mod h4 { margin:0 0 8px; color:#105436; font-size:.95rem; display:flex; justify-content:space-between; gap:10px; align-items:center; }
   .mp-lib-pessoas { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
@@ -99,14 +145,16 @@
   .mp-lib-add { display:flex; gap:6px; } .mp-lib-add select { border:1px solid #cbd5e1; border-radius:6px; padding:5px 8px; font-size:.8rem; max-width:280px; }
   .mp-lib-mod details { margin-top:8px; } .mp-lib-mod details summary { cursor:pointer; font-size:.8rem; font-weight:700; color:#475569; }
   .mp-lib-proc { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:6px 0; border-top:1px dashed #e2e8f0; font-size:.82rem; flex-wrap:wrap; }
+  .mp-resumo { color:#475569; font-size:.86rem; margin:0 0 12px; }
   `;
 
+  const FILTRO_VAZIO = { q: "", mod: "", gat: "", tem: "", integ: "", ver: "processos" };
+
   const App = {
-    aba: "",
     procAberto: "",
+    etapaSel: -1,
     editando: null,
-    busca: "",
-    filtro: "",
+    F: Object.assign({}, FILTRO_VAZIO),
     cfg: { alterados: {}, novos: {}, liberacoes: { modulos: {}, processos: {} } },
     carregou: false,
 
@@ -115,8 +163,14 @@
     async init() {
       const root = document.getElementById("mapa-processos-root");
       if (!root) return;
-      if (!document.getElementById("mp-css")) { const st = document.createElement("style"); st.id = "mp-css"; st.textContent = CSS; document.head.appendChild(st); }
-      if (!this.carregou) { root.innerHTML = '<div class="mp-vazio">Carregando o mapa de processos…</div>'; await this.lerCfg(); this.carregou = true; }
+      if (!document.getElementById("mp-css")) { const st = document.createElement("style"); st.id = "mp-css"; st.textContent = ESTILO; document.head.appendChild(st); }
+      if (!this.carregou) {
+        try { const s = JSON.parse(sessionStorage.getItem(FILTROS_KEY) || "null"); if (s && typeof s === "object") this.F = Object.assign({}, FILTRO_VAZIO, s); } catch (e) { /* sem filtros guardados */ }
+        root.innerHTML = '<div class="mp-vazio">Carregando o mapa de processos…</div>';
+        await this.lerCfg(); this.carregou = true;
+        let t = null;
+        window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => this.desenharSetas(), 120); });
+      }
       this.render();
     },
 
@@ -156,6 +210,8 @@
       }
     },
 
+    // Etapas com id estável (e1, e2…) para ligar os caminhos (Depois / Se SIM / Se NÃO vai para).
+    normEtapas(L) { return (L || []).map((e, i) => Object.assign({}, e, { id: e.id || "e" + (i + 1) })); },
     // Módulos com os ajustes e os processos novos aplicados.
     modulos() {
       return (this.base().modulos || []).map((m) => {
@@ -168,6 +224,7 @@
           const x = aj ? Object.assign({}, p, aj) : Object.assign({}, p);
           if (!x.removido) procs.push(Object.assign(x, { _novo: true }));
         });
+        procs.forEach((p) => { p.etapas = this.normEtapas(p.etapas); p._modulo = m.id; });
         return Object.assign({}, m, { processos: procs });
       });
     },
@@ -184,63 +241,108 @@
         return procs.length ? Object.assign({}, m, { processos: procs }) : null;
       }).filter(Boolean);
     },
-
-    combina(p) {
-      if (this.filtro && !(p.etapas || []).some((e) => e.tipo === this.filtro)) return false;
-      if (!this.busca) return true;
-      const q = semAcento(this.busca);
-      const txt = semAcento([p.nome, p.objetivo, p.onde, p.quem].concat((p.etapas || []).map((e) => [e.texto, e.detalhe, e.sim, e.nao].join(" ")), p.documentos || [], p.integracoes || [], p.travas || [], p.automacoes || []).join(" "));
-      return q.split(/\s+/).filter(Boolean).every((w) => txt.indexOf(w) >= 0);
+    acharProc(id) {
+      for (const m of this.visiveis()) { const p = m.processos.find((x) => x.id === id); if (p) return { m, p }; }
+      return null;
     },
 
+    // ---------- Filtros ----------
+    combina(p, ignorar) {
+      const F = this.F;
+      if (ignorar !== "gat" && F.gat && (p.gatilho || "manual") !== F.gat) return false;
+      if (ignorar !== "tem" && F.tem && !(p.etapas || []).some((e) => e.tipo === F.tem) && !(F.tem === "documento" && (p.documentos || []).length) && !(F.tem === "integracao" && (p.integracoes || []).length) && !(F.tem === "automacao" && (p.automacoes || []).length)) return false;
+      if (ignorar !== "integ" && F.integ && !(p.integracoes || []).some((i) => nomeInteg(i) === F.integ)) return false;
+      if (!F.q) return true;
+      const txt = semAcento([p.nome, p.objetivo, p.onde, p.quem].concat((p.etapas || []).map((e) => [e.texto, e.detalhe, e.sim, e.nao].join(" ")), p.documentos || [], p.integracoes || [], p.travas || [], p.automacoes || []).join(" "));
+      return semAcento(F.q).split(/\s+/).filter(Boolean).every((w) => txt.indexOf(w) >= 0);
+    },
+    filtrados(mods, ignorar) {
+      return mods.filter((m) => ignorar === "mod" || !this.F.mod || m.id === this.F.mod)
+        .map((m) => Object.assign({}, m, { processos: m.processos.filter((p) => this.combina(p, ignorar)) }))
+        .filter((m) => m.processos.length);
+    },
+    temFiltro() { const F = this.F; return !!(F.q || F.mod || F.gat || F.tem || F.integ); },
+    guardarFiltros() { try { sessionStorage.setItem(FILTROS_KEY, JSON.stringify(this.F)); } catch (e) { /* sem sessionStorage */ } },
+
+    // ---------- Tela ----------
     render() {
       const root = document.getElementById("mapa-processos-root");
       if (!root) return;
       const mods = this.visiveis();
       if (!mods.length) {
-        root.innerHTML = this.topoHtml([], true) + '<div class="mp-vazio">Nada liberado para você no Mapa de processos. Peça ao ADMINISTRADOR PRINCIPAL para liberar o módulo ou o processo.</div>';
-        this.ligarTopo();
+        root.innerHTML = this.topoHtml([], [], true) + '<div class="mp-vazio">Nada liberado para você no Mapa de processos. Peça ao ADMINISTRADOR PRINCIPAL para liberar o módulo ou o processo.</div>';
+        this.ligar(root);
         return;
       }
-      const abas = mods.map((m) => m.id).concat(ehAdmin() ? ["_rotinas"] : []).concat(ehPrincipal() ? ["_liberacoes"] : []);
-      if (abas.indexOf(this.aba) < 0) this.aba = abas[0];
+      if (this.F.ver === "rotinas" && !ehAdmin()) this.F.ver = "processos";
+      if (this.F.ver === "liberacoes" && !ehPrincipal()) this.F.ver = "processos";
+      if (this.F.mod && !mods.some((m) => m.id === this.F.mod)) this.F.mod = "";
+      const fil = this.filtrados(mods);
       let corpo = "";
-      if (this.aba === "_rotinas") corpo = this.rotinasHtml();
-      else if (this.aba === "_liberacoes") corpo = this.liberacoesHtml(this.modulos());
+      let achado = null;
+      if (this.editando) corpo = this.editorHtml(this.editando);
+      else if (this.procAberto && (achado = this.acharProc(this.procAberto))) corpo = this.fluxoHtml(achado.m, achado.p);
       else {
-        const m = mods.find((x) => x.id === this.aba);
-        const p = m && this.procAberto ? m.processos.find((x) => x.id === this.procAberto) : null;
-        corpo = p ? this.fluxoHtml(m, p) : this.moduloHtml(m);
+        this.procAberto = "";
+        if (this.F.ver === "rotinas") corpo = this.rotinasHtml();
+        else if (this.F.ver === "liberacoes") corpo = this.liberacoesHtml(this.modulos().filter((m) => !this.F.mod || m.id === this.F.mod));
+        else corpo = this.resultadoHtml(fil);
       }
-      const busca = this.busca || this.filtro;
-      const qtd = (m) => (busca ? m.processos.filter((p) => this.combina(p)).length : m.processos.length);
-      const tabs = mods.map((m) => `<button type="button" role="tab" class="ml-tab${m.id === this.aba ? " is-active" : ""}" data-mp-aba="${esc(m.id)}"${busca && !qtd(m) ? ' style="opacity:.45"' : ""}>${esc(m.icone || "")} ${esc(m.nome)}<small>${qtd(m)}</small></button>`).join("")
-        + (ehAdmin() ? `<button type="button" role="tab" class="ml-tab${this.aba === "_rotinas" ? " is-active" : ""}" data-mp-aba="_rotinas">⏱️ Rotinas automáticas<small>${(this.base().rotinas || []).length}</small></button>` : "")
-        + (ehPrincipal() ? `<button type="button" role="tab" class="ml-tab${this.aba === "_liberacoes" ? " is-active" : ""}" data-mp-aba="_liberacoes">🔓 Liberações</button>` : "");
-      root.innerHTML = this.topoHtml(mods, false) + `<div class="ml-tabs mp-tabs" role="tablist">${tabs}</div>` + corpo;
-      this.ligarTopo();
-      this.ligarCorpo(root);
+      root.innerHTML = this.topoHtml(mods, fil, false) + corpo;
+      this.ligar(root);
+      if (achado && !this.editando) this.agendarSetas();
     },
 
-    topoHtml(mods, vazio) {
-      const procs = mods.reduce((a, m) => a.concat(m.processos), []);
+    topoHtml(mods, fil, vazio) {
+      const procs = fil.reduce((a, m) => a.concat(m.processos), []);
       const conta = (t) => procs.reduce((n, p) => n + (p.etapas || []).filter((e) => e.tipo === t).length, 0);
       const docs = procs.reduce((n, p) => n + (p.documentos || []).length, 0);
       const kpis = vazio ? "" : `<div class="mp-kpis">
-        <div class="mp-kpi"><b>${mods.length}</b><span>Módulos</span></div>
+        <div class="mp-kpi"><b>${fil.length}</b><span>Módulos</span></div>
         <div class="mp-kpi"><b>${procs.length}</b><span>Processos</span></div>
         <div class="mp-kpi"><b>${procs.reduce((n, p) => n + (p.etapas || []).length, 0)}</b><span>Etapas</span></div>
         <div class="mp-kpi"><b>${conta("decisao")}</b><span>Decisões</span></div>
         <div class="mp-kpi"><b>${docs}</b><span>Documentos</span></div>
+        <div class="mp-kpi"><b>${conta("envio")}</b><span>Envios</span></div>
         ${ehAdmin() ? `<div class="mp-kpi"><b>${(this.base().rotinas || []).length}</b><span>Rotinas automáticas</span></div>` : ""}
       </div>`;
-      const chips = FILTROS.map((t) => `<button type="button" class="mp-chip${this.filtro === t ? " is-on" : ""}" data-mp-filtro="${t}">${TIPOS[t].ic} ${TIPOS[t].nome}</button>`).join("");
       const alt = this.cfg.atualizadoEm ? ` Último ajuste: ${esc(this.cfg.atualizadoPor || "")} em ${esc(dataCurta(this.cfg.atualizadoEm))}.` : "";
       return `<div class="mp-topo">
         <h2>🗺️ Mapa de processos</h2>
         <p>Como o Integra funciona: o caminho que o operador e o sistema percorrem em cada processo, com automações, decisões, documentos, envios e integrações.${alt}</p>
         ${kpis}
-        ${vazio ? "" : `<div class="mp-busca"><input type="search" id="mp-busca" placeholder="Buscar processo, documento, integração… (ex.: CEC, Clicksign, boleto)" value="${esc(this.busca)}">${chips}</div>`}
+        ${vazio || this.editando ? "" : this.filtrosHtml(mods)}
+      </div>`;
+    },
+
+    filtrosHtml(mods) {
+      const F = this.F;
+      const conta = (ign) => this.filtrados(mods, ign).reduce((a, m) => a.concat(m.processos), []);
+      const pMod = this.filtrados(mods, "mod");
+      const totMod = (id) => { const m = pMod.find((x) => x.id === id); return m ? m.processos.length : 0; };
+      const optMod = `<option value="">Todos (${pMod.reduce((n, m) => n + m.processos.length, 0)})</option>` + mods.map((m) => `<option value="${esc(m.id)}"${m.id === F.mod ? " selected" : ""}>${esc(m.nome)} (${totMod(m.id)})</option>`).join("");
+      const pGat = conta("gat");
+      const optGat = `<option value="">Todos</option>` + Object.keys(GATILHO).map((g) => `<option value="${g}"${g === F.gat ? " selected" : ""}>${GATILHO[g]} (${pGat.filter((p) => (p.gatilho || "manual") === g).length})</option>`).join("");
+      const optTem = `<option value="">Qualquer etapa</option>` + CONTEM.map((t) => `<option value="${t}"${t === F.tem ? " selected" : ""}>${TIPOS[t].ic} ${TIPOS[t].nome}</option>`).join("");
+      const pInt = conta("integ");
+      const ints = {};
+      mods.forEach((m) => m.processos.forEach((p) => (p.integracoes || []).forEach((i) => { ints[nomeInteg(i)] = 0; })));
+      pInt.forEach((p) => { const vistos = {}; (p.integracoes || []).forEach((i) => { const k = nomeInteg(i); if (!vistos[k]) { vistos[k] = 1; ints[k] = (ints[k] || 0) + 1; } }); });
+      const optInt = `<option value="">Todas</option>` + Object.keys(ints).sort((a, b) => a.localeCompare(b, "pt-BR")).map((k) => `<option value="${esc(k)}"${k === F.integ ? " selected" : ""}>${esc(k)} (${ints[k]})</option>`).join("");
+      const ver = ehAdmin() ? `<label class="mp-f">Ver<select data-mp-f="ver"${F.ver !== "processos" ? ' class="is-on"' : ""}>
+          <option value="processos"${F.ver === "processos" ? " selected" : ""}>🗂️ Processos</option>
+          <option value="rotinas"${F.ver === "rotinas" ? " selected" : ""}>⏱️ Rotinas automáticas</option>
+          ${ehPrincipal() ? `<option value="liberacoes"${F.ver === "liberacoes" ? " selected" : ""}>🔓 Liberações</option>` : ""}
+        </select></label>` : "<span></span>";
+      const on = (v) => (v ? ' class="is-on"' : "");
+      return `<div class="mp-filtros">
+        <label class="mp-f mp-f-q">Pesquisar<input type="search" id="mp-busca"${on(F.q)} placeholder="Processo, documento, integração… (ex.: CEC, Clicksign, boleto)" value="${esc(F.q)}"></label>
+        <label class="mp-f">Módulo<select data-mp-f="mod"${on(F.mod)}>${optMod}</select></label>
+        <label class="mp-f">Gatilho<select data-mp-f="gat"${on(F.gat)}>${optGat}</select></label>
+        <label class="mp-f">Contém<select data-mp-f="tem"${on(F.tem)}>${optTem}</select></label>
+        <label class="mp-f">Integração<select data-mp-f="integ"${on(F.integ)}>${optInt}</select></label>
+        ${ver}
+        <button type="button" class="mp-limpar" data-mp-limpar="1"${this.temFiltro() ? "" : " disabled"}>Limpar filtros</button>
       </div>`;
     },
 
@@ -250,33 +352,20 @@
       if (n("decisao")) s.push(`<span class="mp-selo">🔀 ${n("decisao")}</span>`);
       if ((p.documentos || []).length) s.push(`<span class="mp-selo">📄 ${p.documentos.length}</span>`);
       if (n("envio")) s.push(`<span class="mp-selo">✉️ ${n("envio")}</span>`);
-      if ((p.integracoes || []).length) s.push(`<span class="mp-selo">🔗 ${esc(p.integracoes.slice(0, 3).join(", "))}${p.integracoes.length > 3 ? "…" : ""}</span>`);
+      if ((p.integracoes || []).length) { const ks = [...new Set(p.integracoes.map(nomeInteg))]; s.push(`<span class="mp-selo">🔗 ${esc(ks.slice(0, 3).join(", "))}${ks.length > 3 ? "…" : ""}</span>`); }
       if (p._novo) s.push('<span class="mp-selo is-novo">Novo</span>'); else if (p._ajustado) s.push('<span class="mp-selo is-aj">Ajustado</span>');
       return `<div class="mp-selos">${s.join("")}</div>`;
     },
 
-    moduloHtml(m) {
-      if (!m) return "";
-      const lista = m.processos.filter((p) => this.combina(p));
-      const novo = ehPrincipal() ? `<button type="button" class="btn btn-primary btn-sm" data-mp-novo="${esc(m.id)}">+ Novo processo</button>` : "";
-      const cards = lista.map((p) => `<div class="mp-card" tabindex="0" role="button" data-mp-proc="${esc(p.id)}">
-          <h4>${esc(p.nome)}</h4>
-          <p>${esc(p.objetivo || "")}</p>
-          ${p.onde ? `<div class="mp-onde">📍 ${esc(p.onde)}</div>` : ""}
-          ${this.seloContagem(p)}
-        </div>`).join("");
-      return `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
-          <p class="mp-mod-resumo">${esc(m.resumo || "")}</p>${novo}</div>
-        ${lista.length ? `<div class="mp-grade">${cards}</div>` : '<div class="mp-vazio">Nenhum processo deste módulo com a busca ou o filtro escolhidos.</div>'}`;
-    },
-
-    etapaHtml(e) {
-      const T = TIPOS[e.tipo] || TIPOS.sistema;
-      const ramos = e.tipo === "decisao" && (e.sim || e.nao) ? `<div class="mp-ramos"><div class="mp-ramo sim"><b>Sim</b>${esc(e.sim || "—")}</div><div class="mp-ramo nao"><b>Não</b>${esc(e.nao || "—")}</div></div>` : "";
-      const dest = this.filtro && this.filtro === e.tipo ? "box-shadow:0 0 0 3px " + T.cor + "33;" : "";
-      return `<div class="mp-etapa"><div class="mp-bola" style="border-color:${T.cor}">${T.ic}</div>
-        <div class="mp-etapa-box" style="border-color:${T.cor};background:${T.fundo};${dest}"><div class="mp-tipo" style="color:${T.cor}">${esc(T.nome)}</div>
-        <div class="mp-tx">${esc(e.texto || "")}</div>${e.detalhe ? `<div class="mp-dt">${esc(e.detalhe)}</div>` : ""}${ramos}</div></div>`;
+    resultadoHtml(fil) {
+      const total = fil.reduce((n, m) => n + m.processos.length, 0);
+      const modSel = this.F.mod ? this.visiveis().find((m) => m.id === this.F.mod) : null;
+      const novo = ehPrincipal() ? (modSel ? `<button type="button" class="btn btn-primary btn-sm" data-mp-novo="${esc(modSel.id)}">+ Novo processo em ${esc(modSel.nome)}</button>` : '<small style="color:#64748b">Escolha um módulo para incluir um processo novo.</small>') : "";
+      const cab = `<div class="mp-res-cab"><span><b>${total}</b> processo${total === 1 ? "" : "s"} encontrado${total === 1 ? "" : "s"}${fil.length > 1 ? ` em <b>${fil.length}</b> módulos` : ""}. Clique para ver o fluxo.</span>${novo}</div>`;
+      if (!total) return cab + '<div class="mp-vazio">Nenhum processo com a pesquisa e os filtros escolhidos.</div>';
+      return cab + fil.map((m) => `<div class="mp-grp"><div class="mp-grp-cab"><span>${esc(m.icone || "")} ${esc(m.nome)}</span><small>${m.processos.length} processo${m.processos.length === 1 ? "" : "s"}</small></div>
+        ${modSel && m.resumo ? `<div style="padding:8px 14px 0;color:#475569;font-size:.82rem">${esc(m.resumo)}</div>` : ""}
+        ${m.processos.map((p) => `<div class="mp-row" tabindex="0" role="button" data-mp-proc="${esc(p.id)}"><div style="min-width:0"><b>${esc(p.nome)}</b><span class="mp-obj" title="${esc(p.objetivo || "")}">${esc(p.objetivo || "")}</span></div>${this.seloContagem(p)}</div>`).join("")}</div>`).join("");
     },
 
     lista(titulo, itens, mono) {
@@ -284,19 +373,142 @@
       return `<div class="mp-box"><h5>${titulo}</h5><ul>${itens.map((x) => `<li>${mono ? `<code>${esc(x)}</code>` : esc(x)}</li>`).join("")}</ul></div>`;
     },
 
+    // ---------- Desenho do fluxo ----------
+    // Para cada decisão: para onde vai o Sim e o Não (índice da etapa, -2 = encerra aqui, -1 = sem caminho).
+    caminhos(L) {
+      const idx = {}; L.forEach((e, i) => { idx[e.id] = i; });
+      return L.map((e, i) => {
+        const prox = i + 1 < L.length ? i + 1 : -1;
+        if (e.tipo === "fim") return {};
+        if (e.tipo !== "decisao") return { segue: idx[e.prox] != null ? idx[e.prox] : prox };
+        const sim = idx[e.simPara] != null ? idx[e.simPara] : prox;
+        let nao;
+        if (e.naoPara === "__fim") nao = -2;
+        else if (idx[e.naoPara] != null) nao = idx[e.naoPara];
+        else if (!e.nao) nao = -1;
+        else nao = PARA_AQUI.test(e.nao) ? -2 : prox;
+        return { sim, nao };
+      });
+    },
+    fluxoDesenhoHtml(p) {
+      const L = p.etapas || [];
+      const C = this.caminhos(L);
+      const realce = this.F.tem;
+      const linha = (l, c, r, k) => `<div class="mp-fx-row" data-mp-row="${k}"><div class="mp-fx-l">${l}</div><div class="mp-fx-c">${c}</div><div class="mp-fx-r">${r}</div></div>`;
+      const rotulo = (j) => (j >= 0 && L[j] ? `vai para a etapa ${j + 1}` : "");
+      const ini = linha("", `<div class="mp-fx-n ini" data-mp-no="ini"><small style="color:#15803d">Início</small><div class="mp-fx-tx">${esc(GATILHO[p.gatilho] || "👤 Manual")}${p.quem ? ` · ${esc(p.quem)}` : ""}</div></div>`, "", "ini");
+      const rows = L.map((e, i) => {
+        const T = TIPOS[e.tipo] || TIPOS.sistema;
+        const on = this.etapaSel === i ? " on" : "";
+        const dest = realce && realce === e.tipo ? " destaque" : "";
+        const tip = esc([e.texto, e.detalhe].filter(Boolean).join(" — "));
+        if (e.tipo === "decisao") {
+          const c = C[i];
+          const naoBox = c.nao === -1 ? "" : `<div class="mp-fx-lado nao" data-mp-no="${esc(e.id)}:nao" data-mp-etapa="${i}"><b>✖ Não</b>${esc(e.nao || "Não segue.")}${c.nao === -2 ? '<br><span class="mp-fx-para">⛔ o caminho para aqui</span>' : (c.nao !== i + 1 ? `<br><span class="mp-fx-para">↪ ${rotulo(c.nao)}</span>` : "")}</div>`;
+          const simBox = e.sim ? `<div class="mp-fx-lado sim" data-mp-no="${esc(e.id)}:sim" data-mp-etapa="${i}"><b>✔ Sim</b>${esc(e.sim)}${c.sim !== i + 1 ? `<br><span class="mp-fx-para">↪ ${rotulo(c.sim)}</span>` : ""}</div>` : "";
+          return linha(naoBox, `<div class="mp-fx-dz${on}${dest}" data-mp-no="${esc(e.id)}" data-mp-etapa="${i}" title="${tip}"><span class="num">${i + 1}</span><div>${esc(e.texto || "")}</div></div>`, simBox, e.id);
+        }
+        const cls = e.tipo === "fim" ? "fim" : e.tipo;
+        return linha("", `<div class="mp-fx-n ${cls}${on}${dest}" data-mp-no="${esc(e.id)}" data-mp-etapa="${i}" style="border-color:${T.cor};background:${T.fundo}" title="${tip}"><span class="num">${i + 1}</span><small style="color:${T.cor}">${T.ic} ${esc(T.nome)}</small><div class="mp-fx-tx">${esc(e.texto || "")}</div>${e.detalhe && e.tipo !== "fim" ? `<div class="mp-fx-dt">${esc(e.detalhe)}</div>` : ""}</div>`, "", e.id);
+      }).join("");
+      return `<div class="mp-fx-scroll"><div class="mp-fx-in" id="mp-fx-in"><svg class="mp-fx-svg" aria-hidden="true"></svg>${ini}${rows}</div></div>`;
+    },
+    agendarSetas() {
+      requestAnimationFrame(() => this.desenharSetas());
+      setTimeout(() => this.desenharSetas(), 250);
+    },
+    // Desenha as setas medindo onde cada forma ficou (como desenharSetas da Base de conhecimento).
+    desenharSetas() {
+      const box = document.getElementById("mp-fx-in"); if (!box || !this.procAberto) return;
+      const svg = box.querySelector(".mp-fx-svg"); if (!svg) return;
+      const ach = this.acharProc(this.procAberto); if (!ach) return;
+      const L = ach.p.etapas || [];
+      const C = this.caminhos(L);
+      const base = box.getBoundingClientRect();
+      if (!base.width) return;
+      const ret = (sel) => { const el = box.querySelector(`[data-mp-no="${cssEsc(sel)}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height }; };
+      const ini = ret("ini");
+      const F = L.map((e) => ret(e.id));
+      if (!ini || F.some((f) => !f)) return;
+      const W = box.scrollWidth, H = box.scrollHeight;
+      svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      const todos = [ini].concat(F);
+      L.forEach((e) => { ["sim", "nao"].forEach((k) => { const r = ret(e.id + ":" + k); if (r) todos.push(r); }); });
+      const dir = Math.max(...todos.map((f) => f.x + f.w)), esq = Math.min(...todos.map((f) => f.x));
+      let lanesD = 0, lanesE = 0;
+      const p = [`<defs>${Object.entries(COR_SETA).map(([k, c]) => `<marker id="mp-ah-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}</defs>`];
+      const seta = (d, k, tracejado) => p.push(`<path d="${d}" fill="none" stroke="${COR_SETA[k]}" stroke-width="1.7"${tracejado ? ' stroke-dasharray="5 4"' : ""} marker-end="url(#mp-ah-${k})"/>`);
+      const rot = (x, y, txt, k, anc) => p.push(`<text x="${x}" y="${y}" font-size="11" font-weight="700" fill="${COR_SETA[k]}" text-anchor="${anc || "middle"}" paint-order="stroke" stroke="#f8fafc" stroke-width="3">${txt}</text>`);
+      const meioY = (b) => b.y + Math.min(b.h / 2, 16);
+      // Seta vertical de uma forma para a de baixo.
+      const desce = (a, b, k) => { const x = a.x + a.w / 2; seta(`M${x},${a.y + a.h} L${x},${b.y - 1}`, k); };
+      // Seta por uma faixa lateral (direita ou esquerda) até a etapa de destino.
+      const pelaFaixa = (a, b, k, lado) => {
+        const sy = a.y + a.h / 2, ty = meioY(b) + (lado === "e" ? 4 : -4);
+        if (lado === "e") { const cx = esq - 14 - (lanesE++) * 9; seta(`M${a.x},${sy} L${cx},${sy} L${cx},${ty} L${b.x - 1},${ty}`, k); }
+        else { const cx = dir + 14 + (lanesD++) * 9; seta(`M${a.x + a.w},${sy} L${cx},${sy} L${cx},${ty} L${b.x + b.w + 1},${ty}`, k); }
+      };
+      // Do quadro lateral (Sim à direita, Não à esquerda) até a etapa de baixo: desce e entra pela lateral.
+      const doLado = (a, b, k, lado) => {
+        const sx = a.x + a.w / 2, ty = meioY(b);
+        seta(`M${sx},${a.y + a.h} L${sx},${ty} L${lado === "e" ? b.x - 1 : b.x + b.w + 1},${ty}`, k);
+      };
+      if (F[0]) desce(ini, F[0], "segue");
+      L.forEach((e, i) => {
+        const c = C[i], a = F[i];
+        if (e.tipo === "fim") return;
+        if (e.tipo !== "decisao") {
+          if (c.segue < 0) return;
+          if (c.segue === i + 1) desce(a, F[c.segue], "segue"); else pelaFaixa(a, F[c.segue], "segue", "d");
+          return;
+        }
+        const cy = a.y + a.h / 2;
+        // Sim
+        const sb = ret(e.id + ":sim");
+        if (sb) {
+          seta(`M${a.x + a.w},${cy} L${sb.x - 1},${cy}`, "sim"); rot(a.x + a.w + 6, cy - 6, "Sim", "sim", "start");
+          if (c.sim >= 0) { if (c.sim === i + 1) doLado(sb, F[c.sim], "sim", "d"); else pelaFaixa(sb, F[c.sim], "sim", "d"); }
+        } else if (c.sim >= 0) {
+          if (c.sim === i + 1) { desce(a, F[c.sim], "sim"); rot(a.x + a.w / 2 + 6, a.y + a.h + 14, "Sim", "sim", "start"); }
+          else { pelaFaixa(a, F[c.sim], "sim", "d"); rot(a.x + a.w + 6, cy - 6, "Sim", "sim", "start"); }
+        }
+        // Não
+        const nb = ret(e.id + ":nao");
+        if (nb) {
+          seta(`M${a.x},${cy} L${nb.x + nb.w + 1},${cy}`, "nao"); rot(a.x - 6, cy - 6, "Não", "nao", "end");
+          if (c.nao >= 0) { if (c.nao === i + 1) doLado(nb, F[c.nao], "nao", "e"); else pelaFaixa(nb, F[c.nao], "nao", "e"); }
+        }
+      });
+      svg.innerHTML = p.join("");
+    },
+    detalheHtml(p) {
+      const i = this.etapaSel, e = (p.etapas || [])[i];
+      if (!e) return `<div class="mp-fx-det" id="mp-fx-det" style="text-align:center;color:#64748b">Clique numa etapa do desenho para ver o detalhe.</div>`;
+      const T = TIPOS[e.tipo] || TIPOS.sistema;
+      const C = this.caminhos(p.etapas)[i] || {};
+      const para = (j) => (j === -2 ? "o caminho para aqui" : j >= 0 ? `vai para a etapa ${j + 1}` : "");
+      const ramos = e.tipo === "decisao" ? `<div class="mp-ramos"><div class="mp-ramo sim"><b>Se sim</b>${esc(e.sim || "Segue.")}${para(C.sim) ? `<br><small>→ ${para(C.sim)}</small>` : ""}</div><div class="mp-ramo nao"><b>Se não</b>${esc(e.nao || "—")}${para(C.nao) ? `<br><small>→ ${para(C.nao)}</small>` : ""}</div></div>` : "";
+      const ed = ehPrincipal() ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px" data-mp-editar="${esc(p.id)}" data-mp-foco="${i}">✏️ Editar esta etapa</button>` : "";
+      return `<div class="mp-fx-det" id="mp-fx-det" style="border-left:4px solid ${T.cor}"><h6 style="color:${T.cor}">Etapa ${i + 1} · ${T.ic} ${esc(T.nome)}</h6>
+        <div style="font-weight:700;color:#0f172a">${esc(e.texto || "")}</div>${e.detalhe ? `<div style="margin-top:4px">${esc(e.detalhe)}</div>` : ""}
+        ${e.tipo !== "decisao" && e.tipo !== "fim" && C.segue >= 0 && C.segue !== i + 1 ? `<div style="margin-top:4px;color:#475569">→ depois ${para(C.segue)}</div>` : ""}${ramos}${ed}</div>`;
+    },
+
     fluxoHtml(m, p) {
-      if (this.editando && this.editando.id === p.id) return this.editorHtml(m, this.editando);
       const ajuste = p._ajustado && this.cfg.alterados[p.id] ? `<div class="mp-meta" style="margin-top:4px;color:#92400e;">✏️ Ajustado por ${esc(this.cfg.alterados[p.id].por || "")} em ${esc(dataCurta(this.cfg.alterados[p.id].em))}</div>` : "";
       const acoes = ehPrincipal() ? `<button type="button" class="btn btn-primary btn-sm" data-mp-editar="${esc(p.id)}">Editar fluxo</button>${p._ajustado && !p._novo ? `<button type="button" class="btn btn-secondary btn-sm" data-mp-restaurar="${esc(p.id)}">Restaurar o original</button>` : ""}` : "";
-      const leg = Object.keys(TIPOS).map((t) => `<span style="background:${TIPOS[t].fundo};color:${TIPOS[t].cor}">${TIPOS[t].ic} ${TIPOS[t].nome}</span>`).join("");
+      const leg = Object.keys(TIPOS).map((t) => `<span style="background:${TIPOS[t].fundo};color:${TIPOS[t].cor};border-color:${TIPOS[t].cor}55">${TIPOS[t].ic} ${TIPOS[t].nome}</span>`).join("")
+        + `<span style="background:#f0fdf4;color:#15803d;border-color:#16a34a55">━ Sim</span><span style="background:#fef2f2;color:#b91c1c;border-color:#dc262655">━ Não</span>`;
       const lib = ehPrincipal() ? this.libProcHtml(p) : "";
       return `<div class="mp-fluxo-cab"><div style="min-width:0;flex:1">
-          <button type="button" class="btn btn-secondary btn-sm" data-mp-voltar="1">← ${esc(m.nome)}: todos os processos</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-mp-voltar="1">← Voltar ao resultado</button>
+          <div class="mp-meta" style="margin-top:8px">${esc(m.icone || "")} ${esc(m.nome)}</div>
           <h3>${esc(p.nome)}</h3><p>${esc(p.objetivo || "")}</p>
-          <div class="mp-meta">${p.onde ? `📍 <b>Onde:</b> ${esc(p.onde)} · ` : ""}${p.quem ? `👥 <b>Quem:</b> ${esc(p.quem)} · ` : ""}<b>Gatilho:</b> ${esc(GATILHO[p.gatilho] || "👤 Manual")}</div>${ajuste}
-          <div class="mp-leg">${leg}</div></div>
+          <div class="mp-meta">${p.onde ? `📍 <b>Onde:</b> ${esc(p.onde)} · ` : ""}${p.quem ? `👥 <b>Quem:</b> ${esc(p.quem)} · ` : ""}<b>Gatilho:</b> ${esc(GATILHO[p.gatilho] || "👤 Manual")}</div>${ajuste}</div>
           <div class="mp-acoes">${acoes}</div></div>
-        <div class="mp-corpo"><div class="mp-etapas">${(p.etapas || []).map((e) => this.etapaHtml(e)).join("") || '<div class="mp-vazio">Sem etapas cadastradas.</div>'}</div>
+        <div class="mp-corpo"><div class="mp-fx"><h5>Desenho do fluxo</h5><div class="mp-leg">${leg}</div>
+          ${(p.etapas || []).length ? this.fluxoDesenhoHtml(p) : '<div class="mp-vazio">Sem etapas cadastradas.</div>'}
+          ${this.detalheHtml(p)}</div>
         <div class="mp-lado">
           ${this.lista("⏱️ Automações", p.automacoes)}
           ${this.lista("📄 Documentos", p.documentos)}
@@ -308,15 +520,20 @@
     },
 
     // ---------- Edição (ADMINISTRADOR PRINCIPAL) ----------
-    editorHtml(m, p) {
+    editorHtml(p) {
       const opcoes = (sel) => Object.keys(TIPOS).map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${TIPOS[t].ic} ${TIPOS[t].nome}</option>`).join("");
       const gat = (sel) => Object.keys(GATILHO).map((g) => `<option value="${g}"${g === sel ? " selected" : ""}>${GATILHO[g]}</option>`).join("");
-      const linhas = (p.etapas || []).map((e, i) => `<div class="mp-ed-etapa" data-mp-i="${i}">
+      const L = p.etapas || [];
+      const destinos = (e, i, campo, padrao, comFim) => `<select data-mp-ed="${campo}"><option value="">${padrao}</option>${comFim ? `<option value="__fim"${e[campo] === "__fim" ? " selected" : ""}>⛔ O caminho para aqui</option>` : ""}${L.map((x, j) => (j === i ? "" : `<option value="${esc(x.id)}"${e[campo] === x.id ? " selected" : ""}>${j + 1}. ${esc(String(x.texto || "(sem texto)").slice(0, 48))}</option>`)).join("")}</select>`;
+      const linhas = L.map((e, i) => `<div class="mp-ed-etapa${this.editFoco === i ? " foco" : ""}" data-mp-i="${i}">
+          <div class="mp-ed-n">${i + 1}</div>
           <select data-mp-ed="tipo">${opcoes(e.tipo)}</select>
           <div class="mp-ed-campos">
             <input data-mp-ed="texto" placeholder="O que acontece nesta etapa" value="${esc(e.texto || "")}">
             <input data-mp-ed="detalhe" placeholder="Detalhe (opcional)" value="${esc(e.detalhe || "")}">
-            ${e.tipo === "decisao" ? `<input data-mp-ed="sim" placeholder="Se SIM…" value="${esc(e.sim || "")}"><input data-mp-ed="nao" placeholder="Se NÃO…" value="${esc(e.nao || "")}">` : ""}
+            ${e.tipo === "decisao" ? `<div class="mp-ed-lin"><input data-mp-ed="sim" placeholder="Se SIM, o que acontece" value="${esc(e.sim || "")}"><input data-mp-ed="nao" placeholder="Se NÃO, o que acontece" value="${esc(e.nao || "")}"></div>
+              <div class="mp-ed-lin"><label>Se SIM, vai para${destinos(e, i, "simPara", "A etapa de baixo")}</label><label>Se NÃO, vai para${destinos(e, i, "naoPara", "Automático (pelo texto)", true)}</label></div>` : ""}
+            ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="mp-ed-lin"><label>Depois, vai para${destinos(e, i, "prox", "A etapa de baixo")}</label><span></span></div>` : ""}
           </div>
           <div class="mp-ed-bts"><button type="button" data-mp-mov="-1" title="Subir">↑</button><button type="button" data-mp-mov="1" title="Descer">↓</button><button type="button" data-mp-del="1" title="Excluir">🗑</button></div>
         </div>`).join("");
@@ -331,7 +548,7 @@
         <div class="mp-etapas"><div id="mp-ed-lista">${linhas}</div>
           <div class="mp-acoes" style="margin-top:6px;justify-content:space-between">
             <button type="button" class="btn btn-secondary btn-sm" data-mp-add="1">+ Etapa</button>
-            <div class="mp-acoes">${p._novo || this.editando._novo ? `<button type="button" class="btn btn-secondary btn-sm" data-mp-excluir-proc="1">Excluir processo</button>` : ""}
+            <div class="mp-acoes">${p._novo ? `<button type="button" class="btn btn-secondary btn-sm" data-mp-excluir-proc="1">Excluir processo</button>` : ""}
               <button type="button" class="btn btn-secondary btn-sm" data-mp-cancelar="1">Cancelar</button>
               <button type="button" class="btn btn-primary btn-sm" data-mp-salvar="1">Salvar</button></div>
           </div></div>`;
@@ -345,7 +562,8 @@
       document.querySelectorAll("#mapa-processos-root .mp-ed-etapa").forEach((box) => {
         const e = ed.etapas[Number(box.getAttribute("data-mp-i"))]; if (!e) return;
         box.querySelectorAll("[data-mp-ed]").forEach((el) => { e[el.getAttribute("data-mp-ed")] = el.value.trim(); });
-        if (e.tipo !== "decisao") { delete e.sim; delete e.nao; }
+        if (e.tipo !== "decisao") { delete e.sim; delete e.nao; delete e.simPara; delete e.naoPara; }
+        if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox;
       });
     },
     async salvarEdicao() {
@@ -354,9 +572,17 @@
       if (!ed.nome) { await avisar("Dê um nome ao processo."); return; }
       const etapas = (ed.etapas || []).filter((e) => e.texto);
       if (!etapas.length) { await avisar("Inclua pelo menos uma etapa com texto."); return; }
+      const ids = {}; etapas.forEach((e) => { ids[e.id] = 1; });
+      const valido = (v, comFim) => (v && (ids[v] || (comFim && v === "__fim")) ? v : "");
       const quem = eu();
       const dados = { nome: ed.nome, objetivo: ed.objetivo || "", gatilho: ed.gatilho || "manual", onde: ed.onde || "", quem: ed.quem || "",
-        etapas: etapas.map((e) => { const x = { tipo: TIPOS[e.tipo] ? e.tipo : "sistema", texto: e.texto }; if (e.detalhe) x.detalhe = e.detalhe; if (e.tipo === "decisao") { x.sim = e.sim || ""; x.nao = e.nao || ""; } return x; }),
+        etapas: etapas.map((e) => {
+          const x = { id: e.id, tipo: TIPOS[e.tipo] ? e.tipo : "sistema", texto: e.texto };
+          if (e.detalhe) x.detalhe = e.detalhe;
+          if (x.tipo === "decisao") { x.sim = e.sim || ""; x.nao = e.nao || ""; if (valido(e.simPara)) x.simPara = e.simPara; if (valido(e.naoPara, true)) x.naoPara = e.naoPara; }
+          else if (x.tipo !== "fim" && valido(e.prox)) x.prox = e.prox;
+          return x;
+        }),
         automacoes: ed.automacoes || [], documentos: ed.documentos || [], integracoes: ed.integracoes || [], travas: ed.travas || [],
         por: quem.nome, porEmail: quem.email, em: new Date().toISOString() };
       const modId = ed._modulo;
@@ -369,7 +595,7 @@
         }
       });
       if (!ok) return;
-      this.procAberto = ed.id; this.editando = null;
+      this.procAberto = ed.id; this.editando = null; this.editFoco = -1;
       toast("Processo salvo no mapa.");
       this.render();
     },
@@ -393,7 +619,7 @@
         <small style="display:block;margin-top:6px;color:#64748b">Administradores sempre veem. A pessoa também precisa da permissão do menu Mapa de processos.</small></div>`;
     },
     liberacoesHtml(mods) {
-      return `<p class="mp-mod-resumo">Escolha quem, além dos administradores, pode ver cada módulo inteiro ou só alguns processos. A pessoa também precisa da permissão "Mapa de processos" no perfil (Usuários e Perfis).</p>`
+      return `<p class="mp-resumo">Escolha quem, além dos administradores, pode ver cada módulo inteiro ou só alguns processos. A pessoa também precisa da permissão "Mapa de processos" no perfil (Usuários e Perfis). Use o filtro Módulo para ir direto a um módulo.</p>`
         + mods.map((m) => `<div class="mp-lib-mod"><h4><span>${esc(m.icone || "")} ${esc(m.nome)}</span><small style="color:#64748b">${m.processos.length} processos</small></h4>
           <div style="font-size:.75rem;font-weight:800;color:#475569;margin-bottom:4px">MÓDULO INTEIRO</div>${this.pessoasHtml("modulos", m.id, this.cfg.liberacoes.modulos[m.id])}
           <details><summary>Liberar processos um a um</summary>${m.processos.map((p) => `<div class="mp-lib-proc"><span>${esc(p.nome)}</span>${this.pessoasHtml("processos", p.id, this.cfg.liberacoes.processos[p.id])}</div>`).join("")}</details></div>`).join("");
@@ -411,54 +637,66 @@
 
     // ---------- Rotinas ----------
     rotinasHtml() {
-      const R = (this.base().rotinas || []).filter((r) => !this.busca || semAcento([r.nome, r.oQueFaz, r.modulo, r.caminho].join(" ")).indexOf(semAcento(this.busca)) >= 0);
-      if (!R.length) return '<div class="mp-vazio">Nenhuma rotina com essa busca.</div>';
-      return `<p class="mp-mod-resumo">Rotinas que o servidor roda sozinho, sem ninguém clicar. Horários em Brasília. A situação de cada execução fica em Segurança > Saúde das rotinas.</p>
+      const q = semAcento(this.F.q);
+      const mod = this.F.mod ? (this.visiveis().find((m) => m.id === this.F.mod) || {}).nome : "";
+      const R = (this.base().rotinas || []).filter((r) => (!q || semAcento([r.nome, r.oQueFaz, r.modulo, r.caminho].join(" ")).indexOf(q) >= 0)
+        && (!mod || semAcento(r.modulo).indexOf(semAcento(mod).split(" (")[0]) >= 0 || semAcento(mod).indexOf(semAcento(r.modulo)) >= 0));
+      if (!R.length) return '<div class="mp-vazio">Nenhuma rotina com a pesquisa e os filtros escolhidos.</div>';
+      return `<p class="mp-resumo"><b>${R.length}</b> rotina${R.length === 1 ? "" : "s"} que o servidor roda sozinho, sem ninguém clicar. Horários em Brasília. A situação de cada execução fica em Segurança > Saúde das rotinas.</p>
         <div class="cc-scroll" style="max-height:none"><table class="cc-table is-confortavel"><thead><tr><th>Rotina</th><th>Quando roda</th><th>O que faz</th><th>Módulo</th><th>Grava / envia</th></tr></thead><tbody>
         ${R.map((r) => `<tr><td style="font-weight:700;white-space:normal">${esc(r.nome)}<br><code style="font-size:.68rem;color:#64748b;font-weight:400">${esc(r.caminho)}</code></td><td style="white-space:normal">${esc(r.horario)}</td><td style="white-space:normal">${esc(r.oQueFaz)}</td><td>${esc(r.modulo)}</td><td style="white-space:normal">${esc(r.grava || "")}</td></tr>`).join("")}
         </tbody></table></div>`;
     },
 
     // ---------- Eventos ----------
-    ligarTopo() {
+    abrirEditor(id, foco) {
+      const a = this.acharProc(id); if (!a) return;
+      this.editando = Object.assign(clone(a.p), { _modulo: a.m.id });
+      this.editFoco = foco == null ? -1 : foco;
+      this.render();
+      const alvo = foco != null && document.querySelector(`#mapa-processos-root .mp-ed-etapa[data-mp-i="${foco}"]`);
+      (alvo || document.getElementById("mapa-processos-root")).scrollIntoView({ behavior: "smooth", block: alvo ? "center" : "start" });
+    },
+    ligar(root) {
       const inp = document.getElementById("mp-busca");
       if (inp) inp.addEventListener("input", () => {
-        this.busca = inp.value; this.procAberto = "";
+        this.F.q = inp.value; this.procAberto = ""; this.etapaSel = -1; this.guardarFiltros();
         const pos = inp.selectionStart; this.render();
-        const n = document.getElementById("mp-busca"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} }
+        const n = document.getElementById("mp-busca"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ok */ } }
       });
-    },
-    ligarCorpo(root) {
       root.onclick = async (ev) => {
-        const t = ev.target.closest("[data-mp-aba],[data-mp-filtro],[data-mp-proc],[data-mp-voltar],[data-mp-editar],[data-mp-restaurar],[data-mp-novo],[data-mp-add],[data-mp-mov],[data-mp-del],[data-mp-cancelar],[data-mp-salvar],[data-mp-excluir-proc],[data-mp-lib-add],[data-mp-lib-tirar]");
-        if (!t) return;
-        const d = t.dataset;
-        if (d.mpAba) { this.aba = d.mpAba; this.procAberto = ""; this.editando = null; return this.render(); }
-        if (d.mpFiltro) { this.filtro = this.filtro === d.mpFiltro ? "" : d.mpFiltro; this.procAberto = ""; return this.render(); }
-        if (d.mpProc) { this.procAberto = d.mpProc; this.render(); return root.scrollIntoView({ behavior: "smooth", block: "start" }); }
-        if (d.mpVoltar) { this.procAberto = ""; return this.render(); }
-        if (d.mpEditar) {
-          const m = this.modulos().find((x) => x.id === this.aba); const p = m && m.processos.find((x) => x.id === d.mpEditar);
-          if (p) { this.editando = Object.assign(clone(p), { _modulo: m.id }); this.render(); }
+        const no = ev.target.closest("[data-mp-etapa]");
+        if (no && !this.editando) {
+          const ach = this.acharProc(this.procAberto); if (!ach) return;
+          this.etapaSel = Number(no.getAttribute("data-mp-etapa"));
+          root.querySelectorAll(".mp-fx-n.on,.mp-fx-dz.on").forEach((x) => x.classList.remove("on"));
+          const forma = root.querySelector(`[data-mp-no="${cssEsc(ach.p.etapas[this.etapaSel].id)}"]`); if (forma) forma.classList.add("on");
+          const det = document.getElementById("mp-fx-det"); if (det) det.outerHTML = this.detalheHtml(ach.p);
           return;
         }
+        const t = ev.target.closest("[data-mp-limpar],[data-mp-proc],[data-mp-voltar],[data-mp-editar],[data-mp-restaurar],[data-mp-novo],[data-mp-add],[data-mp-mov],[data-mp-del],[data-mp-cancelar],[data-mp-salvar],[data-mp-excluir-proc],[data-mp-lib-add],[data-mp-lib-tirar]");
+        if (!t) return;
+        const d = t.dataset;
+        if (d.mpLimpar) { this.F = Object.assign({}, FILTRO_VAZIO, { ver: this.F.ver }); this.procAberto = ""; this.guardarFiltros(); return this.render(); }
+        if (d.mpProc) { this.procAberto = d.mpProc; this.etapaSel = -1; this.render(); return root.scrollIntoView({ behavior: "smooth", block: "start" }); }
+        if (d.mpVoltar) { this.procAberto = ""; this.etapaSel = -1; return this.render(); }
+        if (d.mpEditar) return this.abrirEditor(d.mpEditar, d.mpFoco != null ? Number(d.mpFoco) : null);
         if (d.mpNovo) {
           this.editando = { id: d.mpNovo + ".novo-" + Date.now().toString(36), _modulo: d.mpNovo, _criando: true, _novo: true, nome: "", objetivo: "", gatilho: "manual", onde: "", quem: "",
-            etapas: [{ tipo: "operador", texto: "" }, { tipo: "fim", texto: "" }], automacoes: [], documentos: [], integracoes: [], travas: [] };
-          this.procAberto = this.editando.id;
-          const m = this.modulos().find((x) => x.id === d.mpNovo);
-          const root2 = document.getElementById("mapa-processos-root");
-          root2.innerHTML = this.topoHtml(this.visiveis(), false) + this.editorHtml(m, this.editando); this.ligarTopo(); return;
+            etapas: [{ id: "n1", tipo: "operador", texto: "" }, { id: "n2", tipo: "fim", texto: "" }], automacoes: [], documentos: [], integracoes: [], travas: [] };
+          this.editFoco = -1;
+          return this.render();
         }
         if (d.mpAdd || d.mpMov || d.mpDel) {
           this.lerEditor(); const L = this.editando.etapas;
           const box = t.closest(".mp-ed-etapa"); const i = box ? Number(box.getAttribute("data-mp-i")) : -1;
-          if (d.mpAdd) L.splice(Math.max(0, L.length - (L.length && L[L.length - 1].tipo === "fim" ? 1 : 0)), 0, { tipo: "sistema", texto: "" });
+          if (d.mpAdd) L.splice(Math.max(0, L.length - (L.length && L[L.length - 1].tipo === "fim" ? 1 : 0)), 0, { id: "n" + Date.now().toString(36), tipo: "sistema", texto: "" });
           else if (d.mpDel) L.splice(i, 1);
           else { const j = i + Number(d.mpMov); if (j >= 0 && j < L.length) { const x = L[i]; L[i] = L[j]; L[j] = x; } }
-          return this.redesenharEditor();
+          const y = window.scrollY; this.render(); window.scrollTo(0, y);
+          return;
         }
-        if (d.mpCancelar) { const criando = this.editando && this.editando._criando; this.editando = null; if (criando) this.procAberto = ""; return this.render(); }
+        if (d.mpCancelar) { const criando = this.editando && this.editando._criando; this.editando = null; this.editFoco = -1; if (criando) this.procAberto = ""; return this.render(); }
         if (d.mpSalvar) return this.salvarEdicao();
         if (d.mpExcluirProc) {
           const ed = this.editando;
@@ -474,22 +712,21 @@
           if (ok) { toast("Processo restaurado."); this.render(); }
           return;
         }
-        if (d.mpLibAdd) { const sel = root.querySelector(`[data-mp-lib-sel="${CSS.escape ? CSS.escape(d.mpLibAdd) : d.mpLibAdd}"]`); return this.liberar(d.mpLibAdd, sel && sel.value, false); }
+        if (d.mpLibAdd) { const sel = root.querySelector(`[data-mp-lib-sel="${cssEsc(d.mpLibAdd)}"]`); return this.liberar(d.mpLibAdd, sel && sel.value, false); }
         if (d.mpLibTirar) { const [tipo, id, email] = d.mpLibTirar.split("|"); return this.liberar(tipo + "|" + id, email, true); }
       };
       root.onkeydown = (ev) => { const c = ev.target.closest && ev.target.closest("[data-mp-proc]"); if (c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); c.click(); } };
       root.onchange = (ev) => {
+        const f = ev.target.closest && ev.target.closest("[data-mp-f]");
+        if (f) {
+          this.F[f.getAttribute("data-mp-f")] = f.value;
+          if (this.editando) this.editando = null;
+          this.procAberto = ""; this.etapaSel = -1; this.guardarFiltros();
+          return this.render();
+        }
         const s = ev.target.closest && ev.target.closest('.mp-ed-etapa [data-mp-ed="tipo"]');
-        if (s) { this.lerEditor(); this.redesenharEditor(); }
+        if (s) { this.lerEditor(); const y = window.scrollY; this.render(); window.scrollTo(0, y); }
       };
-    },
-    redesenharEditor() {
-      const root = document.getElementById("mapa-processos-root");
-      const ed = this.editando; const m = this.modulos().find((x) => x.id === ed._modulo);
-      const y = window.scrollY;
-      root.innerHTML = this.topoHtml(this.visiveis(), false) + (ed._criando ? "" : `<div class="ml-tabs mp-tabs" role="tablist"></div>`) + this.editorHtml(m, ed);
-      if (!ed._criando) this.render(); else this.ligarTopo();
-      window.scrollTo(0, y);
     }
   };
 
