@@ -5913,6 +5913,18 @@ window.MAPA_PROCESSOS_BASE = {
        "id": "e5"
       },
       {
+       "tipo": "integracao",
+       "texto": "Nas etapas 8 e 9, o sistema confere no Sienge se o título foi quitado (baixa feita), ao abrir a esteira ou um processo, no máximo a cada 15 minutos",
+       "id": "e9"
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Título quitado no Sienge?",
+       "sim": "Conclui as etapas 8 e 9 com nota automática do sistema e para na etapa 10 (termo de quitação)",
+       "nao": "Continua na etapa até a baixa",
+       "id": "e10"
+      },
+      {
        "tipo": "operador",
        "texto": "Operador conclui a etapa; o avanço fica registrado",
        "id": "e6"
@@ -5950,6 +5962,7 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/financiamento.js: regrasEtapa",
       "js/cobranca/financiamento.js: concluirEtapa",
       "js/cobranca/financiamento.js: conferirContratoAssinado",
+      "js/cobranca/financiamento.js: verificarQuitacoesAutomaticas",
       "js/nucleo/app.js: ETAPAS_FINANCIAMENTO_PADRAO"
      ],
      "ligacoes": [
