@@ -95,7 +95,8 @@ function notasDaPessoa(pe, notas) {
     const k = c.nf && c.nf.chave;
     if (!k || vistas.has(k)) return;
     vistas.add(k);
-    if (notas[k]) lista.push(notas[k]);
+    // Nota de serviço (NFS-e) não tem DANFE: não vai anexa.
+    if (notas[k] && notas[k].tipo !== "nfse") lista.push(notas[k]);
   }));
   return lista;
 }

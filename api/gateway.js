@@ -48,6 +48,8 @@ const rotas = {
   // Cartão de crédito: lembrete semanal de despesas sem título (o semanal pelo batimento das 7h; o teste com login).
   "cartao-lembrete-semanal": require("./_lib/cartao-lembrete"),
   "cartao-lembrete-teste": require("./_lib/cartao-lembrete"),
+  // Cartão de crédito: busca das notas emitidas contra a empresa, com o certificado A1 (só baixa; login conferido também na rota).
+  "notas-recebidas-busca": require("./_lib/notas-recebidas-busca"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Título Via Medição: e-mail "NF para liberação" ao Fiscal (com login) e a rotina das autorizadas no Sienge (CRON_SECRET).
@@ -79,7 +81,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email",
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "notas-recebidas-busca", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email",
   "titulo-medicao-email"
 ]);
 

@@ -1918,6 +1918,7 @@ const CartaoConciliacaoBase = {
       }
     } catch (e) {
       console.warn("[Conciliação cartão] notas", e);
+      g.falhou = true;
     }
     g.carregando = false;
     g.lido = true;
@@ -2039,6 +2040,19 @@ const CartaoConciliacaoBase = {
         } else ignorados++;
       }
       if (!novas.length) throw new Error("Não achei nenhuma NF-e nos arquivos (envie o ZIP ou os XML das notas).");
+      return await this.guardarNotas(novas, ignorados, [this.CARTAO]);
+    } catch (e) {
+      return { erro: true, texto: (e && e.message) || String(e) };
+    }
+  },
+
+  /** Junta as notas lidas com as guardadas, marca os cartões em que aparecem e grava. */
+  async guardarNotas(novas, ignorados, cartoes) {
+    const g = this.notasEstado();
+    if (this.CONSULTA) return null;
+    try {
+      // Grava o documento inteiro: sem ter lido as notas já guardadas, apagaria todas.
+      if (g.falhou) throw new Error("Não consegui ler as notas já guardadas. Recarregue a página e tente de novo.");
       const mapa = {};
       g.lista.forEach((n) => { mapa[n.chave] = n; });
       // "Nova" = ainda não estava na aba deste cartão (a mesma nota pode ter sido importada em outro cartão).
@@ -2049,7 +2063,8 @@ const CartaoConciliacaoBase = {
         delete n._det;
         // A nota fica marcada com o cartão em cuja aba foi importada (mantém os cartões em que já estava).
         const ja = mapa[n.chave];
-        n.cartoes = Object.assign({}, (ja && ja.cartoes) || {}, { [this.CARTAO]: 1 });
+        n.cartoes = Object.assign({}, (ja && ja.cartoes) || {});
+        cartoes.forEach((k) => { n.cartoes[k] = 1; });
         mapa[n.chave] = n;
         const mes = String(n.data || "").slice(0, 7).replace("-", "");
         if (det && mes) { (detalhes[mes] = detalhes[mes] || {})[n.chave] = det; n.det = 1; }
@@ -2059,7 +2074,8 @@ const CartaoConciliacaoBase = {
       Object.keys(mapa).forEach((k) => { if (mapa[k].data && mapa[k].data < corte) delete mapa[k]; });
       const quando = new Date().toISOString();
       const por = this.usuario();
-      const porCartao = Object.assign({}, g.meta.porCartao || {}, { [this.CARTAO]: { atualizadoEm: quando, por } });
+      const porCartao = Object.assign({}, g.meta.porCartao || {});
+      cartoes.forEach((k) => { porCartao[k] = { atualizadoEm: quando, por }; });
       let nuvem = false;
       try {
         if (window.DadosNucleo) {
@@ -2082,12 +2098,152 @@ const CartaoConciliacaoBase = {
       g.lista = Object.values(mapa);
       g.meta = { atualizadoEm: quando, por, porCartao };
       const acresc = Object.values(mapa).filter((n) => this.notaDoCartao(n)).length - antes;
-      this.auditar("CARTAO_NOTAS_IMPORTADAS", novas.length + " NF-e lida(s), " + Math.max(acresc, 0) + " nova(s)");
+      this.auditar("CARTAO_NOTAS_IMPORTADAS", novas.length + " nota(s) lida(s), " + Math.max(acresc, 0) + " nova(s)");
       return { erro: !nuvem, texto: novas.length + " nota(s) lida(s), " + Math.max(acresc, 0) + " nova(s)" + (ignorados ? " · " + ignorados + " arquivo(s) que não são NF-e ficaram de fora" : "") + "."
         + (nuvem ? "" : " Não consegui gravar no banco do Integra: as notas ficam só nesta tela até recarregar.") };
     } catch (e) {
       return { erro: true, texto: (e && e.message) || String(e) };
     }
+  },
+
+  /* ---------- busca automática das notas com o certificado A1 (api/_lib/notas-recebidas-busca.js) ---------- */
+  // Fase de teste: só a Moura Leite (empresa 1) tem certificado cadastrado.
+  A1_EMPRESA: "1",
+  A1_TIPOS: { nfse: "notas de serviço", nfe: "notas de produto" },
+
+  a1Atende() {
+    return !this.CONSULTA && this.empresaDoCartao(this.A1_EMPRESA);
+  },
+
+  async a1Pedir(corpo) {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const res = await fetch("/api/notas-recebidas-busca", { method: "POST", headers, body: JSON.stringify(corpo) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || j.error) throw new Error(j.error || "HTTP " + res.status);
+    return j;
+  },
+
+  /** Situação do certificado e das últimas buscas (uma leitura por abertura da tela). */
+  async a1Status() {
+    const g = this.notasEstado();
+    if (g.a1 || g.a1Lendo) return;
+    g.a1Lendo = true;
+    try { g.a1 = await this.a1Pedir({ acao: "status" }); } catch (e) { g.a1 = { erro: (e && e.message) || String(e) }; }
+    g.a1Lendo = false;
+    this.render();
+  },
+
+  /** Lê uma NFS-e do padrão nacional (nota de serviço). Devolve null se não for NFS-e. */
+  lerNfseXml(texto) {
+    const doc = new DOMParser().parseFromString(String(texto).replace(/^\uFEFF?\s*<\?xml[^>]*\?>/, ""), "application/xml");
+    const no = (raiz, tag) => (raiz ? raiz.getElementsByTagName(tag)[0] || null : null);
+    const um = (raiz, tag) => { const e = no(raiz, tag); return e ? String(e.textContent || "").trim() : ""; };
+    const inf = no(doc, "infNFSe");
+    if (!inf) return null;
+    const dps = no(inf, "infDPS");
+    const emit = no(inf, "emit") || no(dps, "prest");
+    const toma = no(dps, "toma");
+    const chave = String(inf.getAttribute("Id") || "").replace(/^NFS/, "");
+    // O cartão paga o valor líquido da nota (igual ao do serviço quando não há retenção).
+    const valor = this.cent(um(inf, "vLiq")) || this.cent(um(dps, "vServ"));
+    if (!chave || !valor) return null;
+    return {
+      tipo: "nfse",
+      chave,
+      numero: um(inf, "nNFSe"),
+      serie: um(dps, "serie"),
+      data: (um(dps, "dhEmi") || um(inf, "dhProc")).slice(0, 10),
+      emitente: um(emit, "xNome"),
+      razao: um(emit, "xFant"),
+      cnpj: um(emit, "CNPJ") || um(emit, "CPF"),
+      destino: um(toma, "CNPJ") || um(toma, "CPF"),
+      valor,
+      pag: [],
+      produto: um(dps, "xDescServ").slice(0, 160),
+      itens: 1,
+      dup: [],
+      // Não tem DANFE: marca como completa para não pedir nova importação.
+      det: 1
+    };
+  },
+
+  async a1Abrir(b64) {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  },
+
+  async a1Buscar(tipo) {
+    const g = this.notasEstado();
+    if (!this.a1Atende() || g.a1Buscando) return;
+    g.a1Buscando = tipo;
+    g.msg = null;
+    this.render();
+    g.msg = await this.a1Trazer(tipo);
+    g.a1Buscando = "";
+    g.a1 = null;
+    this.render();
+  },
+
+  async a1Trazer(tipo) {
+    const nome = this.A1_TIPOS[tipo];
+    const hora = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+    try {
+      // Sem as notas guardadas em mãos não dá para juntar: grava-se o documento inteiro.
+      await this.carregarNotas();
+      const r = await this.a1Pedir({ acao: "buscar", tipo });
+      if (r.pulou === "hoje") return { erro: false, texto: "A busca de " + nome + " de hoje já foi feita" + (r.em ? " às " + hora(r.em) : "") + ". A próxima é amanhã." };
+      if (r.pulou === "bloqueio") {
+        return { erro: true, texto: "O serviço do governo bloqueou por enquanto a busca de " + nome + " (volta sozinho por volta das " + hora(r.ate) + "). "
+          + (tipo === "nfe" ? "O Sienge consulta o mesmo CNPJ e pode ficar sem receber notas nesse intervalo. " : "") + (r.motivo ? "Resposta: " + r.motivo : "") };
+      }
+      const canceladas = new Set(r.canceladas || []);
+      const novas = [];
+      let fora = 0;
+      let ilegiveis = r.ilegiveis || 0;
+      for (const z of r.notas || []) {
+        const texto = await this.a1Abrir(z);
+        const n = tipo === "nfse" ? this.lerNfseXml(texto) : this.lerNotaXml(texto);
+        if (!n) { ilegiveis++; continue; }
+        // Só as recebidas: o serviço também devolve as que a própria empresa emitiu e as de terceiros.
+        if (String(n.destino).replace(/\D/g, "") !== r.cnpj || canceladas.has(n.chave)) { fora++; continue; }
+        novas.push(n);
+      }
+      const resto = (r.resumos ? " " + r.resumos + " ainda sem o XML completo (chegam depois da ciência)." : "") + (fora ? " " + fora + " canceladas ou que não são contra a empresa ficaram de fora." : "")
+        + (ilegiveis ? " " + ilegiveis + " não puderam ser lidas." : "") + (r.falta ? " Ainda há mais: clique de novo para continuar." : "") + (r.aviso ? " Parou antes do fim: " + r.aviso : "");
+      if (novas.length) {
+        // A nota aparece em todos os cartões que atendem a empresa do certificado.
+        const cartoes = Object.keys(CARTOES_CONCILIACAO).filter((k) => this.atendeEmpresa(this.cfgDe(k), r.empresa));
+        const m = await this.guardarNotas(novas, 0, cartoes);
+        if (!m || m.erro) return m;
+        await this.a1Pedir({ acao: "confirmar", tipo, nsu: r.nsu });
+        return { erro: false, texto: "Busca de " + nome + ": " + m.texto + resto };
+      }
+      await this.a1Pedir({ acao: "confirmar", tipo, nsu: r.nsu });
+      return { erro: false, texto: "Busca de " + nome + ": nenhuma nota nova." + resto };
+    } catch (e) {
+      return { erro: true, texto: "Não consegui buscar as " + nome + ": " + ((e && e.message) || e) };
+    }
+  },
+
+  a1Html() {
+    if (!this.a1Atende()) return "";
+    const g = this.notasEstado();
+    if (!g.a1) { this.a1Status(); return ""; }
+    const a = g.a1;
+    if (a.erro) return "";
+    const bt = (tipo) => {
+      const c = a[tipo] || {};
+      const feita = c.dia === a.hoje && !c.falta;
+      const lendo = g.a1Buscando === tipo;
+      const dica = !a.certificado ? "O certificado A1 da Moura Leite ainda não foi cadastrado" : feita ? "Já feita hoje. A próxima é amanhã."
+        : tipo === "nfe" ? "Consulta a SEFAZ (1 vez por dia). O Sienge usa a mesma consulta." : "Consulta a NFS-e Nacional (1 vez por dia)";
+      return `<button type="button" class="btn btn-secondary" title="${this.esc(dica)}" ${!a.certificado || feita || g.a1Buscando ? "disabled" : ""} onclick="${this.NOME}.a1Buscar('${tipo}')">
+        <i data-lucide="${lendo ? "loader-2" : "download-cloud"}"></i> ${lendo ? "Buscando..." : c.falta ? "Continuar busca: " + this.A1_TIPOS[tipo] : "Buscar " + this.A1_TIPOS[tipo]}</button>`;
+    };
+    return bt("nfse") + bt("nfe");
   },
 
   /** Compras da fatura anterior (fechamento), para cruzar notas do começo do mês. */
@@ -2204,6 +2360,8 @@ const CartaoConciliacaoBase = {
     if (x.onde === "previsao") return { grupo: "pend", rot: "Previsão no Sienge: trocar por título", cls: "cc-selo-alerta" };
     if (x.onde === "titulo") return { grupo: "ok", rot: "Título no Sienge", cls: "ccom-sit ccom-sit-pago" };
     if (x.onde === "cartao") return { grupo: "pend", rot: "Paga com cartão, sem compra nas faturas", cls: "ccom-sit ccom-sit-prog" };
+    // A nota de serviço não diz como foi paga.
+    if (n.tipo === "nfse") return { grupo: "outra", rot: "Nota de serviço sem compra nem título", cls: "ccom-sit" };
     return { grupo: "outra", rot: "Outra forma de pagamento", cls: "ccom-sit" };
   },
 
@@ -2282,7 +2440,7 @@ const CartaoConciliacaoBase = {
     const corpo = grupos.filter((g) => g.itens.length).map((g) => `<tr class="ccon-nf-grupo"><td colspan="7">${this.esc(g.titulo)} · ${g.itens.length} nota(s) · ${this.esc(this.brl(soma(g.itens)))}</td></tr>`
       + g.itens.map(linhaNota).join("")).join("");
     return `<section class="ccon-sobra">
-        <div class="ccon-topo">${botao}<div class="ccla-f-sel">${sel}</div></div>
+        <div class="ccon-topo">${botao}${this.a1Html()}<div class="ccla-f-sel">${sel}</div></div>
         ${g.msg ? `<p class="${g.msg.erro ? "ccla-erro" : "ccla-info"}">${this.esc(g.msg.texto)}</p>` : ""}
         ${semDet ? `<p class="ccla-erro">${semDet} nota(s) foram importadas antes do DANFE completo e sairiam no lembrete sem os dados da nota (endereço, impostos, itens). Importe o ZIP das notas de novo para completar.</p>` : ""}
         <p class="ccla-info">${minhas.length ? minhas.length + " nota(s) guardada(s) neste cartão, emitidas de " + this.esc(this.dataBr(datas[0])) + " a " + this.esc(this.dataBr(datas[datas.length - 1])) + (metaCartao.atualizadoEm ? " · última importação em " + this.esc(this.dataBr(String(metaCartao.atualizadoEm).slice(0, 10))) + (metaCartao.por ? " por " + this.esc(metaCartao.por) : "") : "") + ". "
