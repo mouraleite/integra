@@ -52,8 +52,13 @@
   .mp-topo { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px; margin-bottom:14px; }
   .mp-topo h2 { margin:0; color:#105436; font-size:1.3rem; }
   .mp-topo > p { margin:4px 0 0; color:#64748b; font-size:.85rem; }
-  .mp-kpis { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
-  .mp-kpi { background:#f4f7f5; border:1px solid #dbe7df; border-radius:10px; padding:8px 14px; min-width:104px; }
+  .mp-kpis { display:grid; grid-template-columns:4fr 4fr 3fr; gap:12px; margin-top:12px; }
+  .mp-kgrp { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:8px 10px 10px; min-width:0; }
+  .mp-kgrp-t { font-size:.72rem; font-weight:800; color:#105436; margin:0 2px 6px; }
+  .mp-kgrp-c { display:grid; gap:6px; }
+  .mp-kpi { background:#f4f7f5; border:1px solid #dbe7df; border-radius:10px; padding:7px 10px; min-width:0; }
+  .mp-kpi span { display:block; line-height:1.2; }
+  @media (max-width:1100px) { .mp-kpis { grid-template-columns:1fr; } }
   .mp-kpi b { display:block; font-size:1.2rem; color:#105436; } .mp-kpi span { font-size:.7rem; color:#475569; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
   .mp-filtros { display:grid; grid-template-columns:repeat(auto-fill,minmax(165px,1fr)); gap:8px; align-items:end; margin-top:14px; }
   .mp-filtros .mp-f-q { grid-column:span 2; }
@@ -363,18 +368,17 @@
       const conta = (t) => procs.reduce((n, p) => n + (p.etapas || []).filter((e) => e.tipo === t).length, 0);
       const docs = procs.reduce((n, p) => n + (p.documentos || []).length, 0);
       const sitN = (k) => procs.filter((p) => this.situacao(p) === k).length;
+      // 22/12/2026: cards em 3 grupos (Estrutura, O que acontece, Situação), sem quebrar linha.
+      const k = (n, t, extra) => `<div class="mp-kpi"${extra || ""}><b>${n}</b><span>${t}</span></div>`;
+      const grupo = (tit, itens) => `<div class="mp-kgrp"><div class="mp-kgrp-t">${tit}</div><div class="mp-kgrp-c" style="grid-template-columns:repeat(${itens.length},1fr)">${itens.join("")}</div></div>`;
+      const est = [k(fil.length, "Módulos"), k(procs.length, "Processos"), k(procs.reduce((n, p) => n + (p.etapas || []).length, 0), "Etapas")];
+      if (ehAdmin()) est.push(k((this.base().rotinas || []).length, "Rotinas automáticas"));
       const kpis = vazio ? "" : `<div class="mp-kpis">
-        <div class="mp-kpi"><b>${fil.length}</b><span>Módulos</span></div>
-        <div class="mp-kpi"><b>${procs.length}</b><span>Processos</span></div>
-        <div class="mp-kpi"><b>${procs.reduce((n, p) => n + (p.etapas || []).length, 0)}</b><span>Etapas</span></div>
-        <div class="mp-kpi"><b>${conta("decisao")}</b><span>Decisões</span></div>
-        <div class="mp-kpi"><b>${docs}</b><span>Documentos</span></div>
-        <div class="mp-kpi"><b>${conta("envio")}</b><span>Envios</span></div>
-        <div class="mp-kpi"><b>${conta("cliente")}</b><span>Ações do cliente</span></div>
-        <div class="mp-kpi"><b>${procs.reduce((n, p) => n + (this.rede().saidas[p.id] || []).length, 0)}</b><span>Ligações</span></div>
-        <div class="mp-kpi"${sitN("solto") ? ' style="border-color:#94a3b8;border-style:dashed"' : ""}><b>${sitN("solto")}</b><span>Soltos</span></div>
-        <div class="mp-kpi"${sitN("aguardando") ? ' style="background:#fefce8;border-color:#fde047"' : ""}><b>${sitN("aguardando")}</b><span>Aguardando decisão</span></div>
-        ${ehAdmin() ? `<div class="mp-kpi"><b>${(this.base().rotinas || []).length}</b><span>Rotinas automáticas</span></div>` : ""}
+        ${grupo("🧱 Estrutura", est)}
+        ${grupo("⚙️ O que acontece", [k(conta("decisao"), "Decisões"), k(docs, "Documentos"), k(conta("envio"), "Envios"), k(conta("cliente"), "Ações do cliente")])}
+        ${grupo("🔎 Situação", [k(procs.reduce((n, p) => n + (this.rede().saidas[p.id] || []).length, 0), "Ligações"),
+          k(sitN("solto"), "Soltos", sitN("solto") ? ' style="border-color:#94a3b8;border-style:dashed"' : ""),
+          k(sitN("aguardando"), "Aguardando decisão", sitN("aguardando") ? ' style="background:#fefce8;border-color:#fde047"' : "")])}
       </div>`;
       const alt = this.cfg.atualizadoEm ? ` Último ajuste: ${esc(this.cfg.atualizadoPor || "")} em ${esc(dataCurta(this.cfg.atualizadoEm))}.` : "";
       return `<div class="mp-topo">

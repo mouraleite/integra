@@ -27,7 +27,7 @@ const ROTEIRO = [
   { id: "senha_boleto", titulo: "Senha do boleto", regra: true, texto: `Senha do boleto: o PDF do boleto abre com o CPF ou CNPJ do titular, só os números (sem pontos, traços ou barra). Junto do botão do boleto aparece o botão "Copiar senha". Nunca escreva o CPF/CNPJ do cliente na conversa.` },
   { id: "privacidade", titulo: "Só os contratos do cliente", regra: true, texto: `Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.` },
   { id: "boleto", titulo: "Boleto (2ª via)", regra: true, texto: `Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).` },
-  { id: "extrato", titulo: "Extrato", regra: true, texto: `Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).` },
+  { id: "extrato", titulo: "Extrato", regra: true, texto: `Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo lote ou pelo nome do loteamento). Quando ele responder com o lote (ex.: "lote 05-16") ou o loteamento, chame extrato_contrato direto com o que ele disse, sem pedir o número do título.` },
   { id: "documentos", titulo: "Documentos do contrato", regra: true, texto: `Documentos do contrato (contrato de compra e venda, cessão de direitos, termo de confissão de dívida, aditamento): use documentos_contrato; aparece o botão que abre a lista para baixar. Se não houver documento digital, diga que o time envia pelo Atendimento. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual.` },
   { id: "sem_juros", titulo: "Contrato sem juros", regra: true, texto: `Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.` },
   { id: "quitacao", titulo: "Quitação e antecipação", regra: true, texto: `Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.` },
@@ -68,27 +68,57 @@ function separarSugestoes(txt) {
 }
 
 const obj = (props, req) => ({ type: "object", properties: props, required: req || Object.keys(props), additionalProperties: false });
+const DESC_TIT = "Número do título, ou o lote/unidade (ex.: 05-16) ou o nome do loteamento que o cliente disse.";
 const FERRAMENTAS = [
   { name: "ver_contratos", description: "Lista os contratos (títulos) do cliente com empreendimento, lote, situação, valor do contrato, quanto já pagou e o %, parcelas vencidas (com dias de atraso e encargos estimados), próximas parcelas a vencer, boletos já emitidos e o andamento da obra. Use antes de responder sobre parcelas, valores ou boletos.", strict: true, input_schema: obj({}) },
-  { name: "boleto_parcela", description: "2ª via do boleto de uma parcela. Parcela a vencer: devolve o boleto se já foi emitido (até 28 dias antes do vencimento). Parcela vencida: mostra ao cliente o botão para gerar o boleto atualizado. Use o título e o id da parcela que vieram de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" }, parcela: { type: "integer", description: "id da parcela" } }) },
-  { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
-  { name: "documentos_contrato", description: "Mostra ao cliente o botão que abre os documentos digitais do contrato (contrato, cessão de direitos, confissão de dívida, aditamento) para baixar. Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
-  { name: "extrato_contrato", description: "Mostra ao cliente o botão para baixar o extrato do contrato em PDF (parcelas pagas e em aberto). Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
-  { name: "reajuste_parcela", description: "Reajuste anual das parcelas de um contrato: índice do contrato, mês do próximo reajuste, percentual acumulado em 12 meses apurado pelo Banco Central (e se ainda está em apuração), o último reajuste aplicado e a parcela atual com a estimativa após o reajuste. Use o título que veio de ver_contratos; se o cliente tiver um só contrato, pode mandar o título vazio.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
-  { name: "trocar_vencimento", description: "Mostra ao cliente o botão para trocar o dia de vencimento das parcelas de um contrato (dias 10, 15 ou 20). Use quando o cliente quiser mudar a data de vencimento. Título vazio se ele só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
-  { name: "transferir_titularidade", description: "Transferência de titularidade do lote (cessão de direitos para outra pessoa): mostra ao cliente o botão para enviar o pedido e os documentos do novo titular, e devolve as regras e a taxa de cessão vigente. Título vazio se o cliente só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
+  { name: "boleto_parcela", description: "2ª via do boleto de uma parcela. Parcela a vencer: devolve o boleto se já foi emitido (até 28 dias antes do vencimento). Parcela vencida: mostra ao cliente o botão para gerar o boleto atualizado. Use o título e o id da parcela que vieram de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT }, parcela: { type: "integer", description: "id da parcela" } }) },
+  { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT } }) },
+  { name: "documentos_contrato", description: "Mostra ao cliente o botão que abre os documentos digitais do contrato (contrato, cessão de direitos, confissão de dívida, aditamento) para baixar. Use o título de ver_contratos ou o lote/loteamento que o cliente disse.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT } }) },
+  { name: "extrato_contrato", description: "Mostra ao cliente o botão para baixar o extrato do contrato em PDF (parcelas pagas e em aberto). Use o título de ver_contratos ou o lote/loteamento que o cliente disse.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT } }) },
+  { name: "reajuste_parcela", description: "Reajuste anual das parcelas de um contrato: índice do contrato, mês do próximo reajuste, percentual acumulado em 12 meses apurado pelo Banco Central (e se ainda está em apuração), o último reajuste aplicado e a parcela atual com a estimativa após o reajuste. Use o título que veio de ver_contratos; se o cliente tiver um só contrato, pode mandar o título vazio.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT + " Vazio se o cliente só tem um contrato." } }) },
+  { name: "trocar_vencimento", description: "Mostra ao cliente o botão para trocar o dia de vencimento das parcelas de um contrato (dias 10, 15 ou 20). Use quando o cliente quiser mudar a data de vencimento. Título vazio se ele só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT + " Vazio se o cliente só tem um contrato." } }) },
+  { name: "transferir_titularidade", description: "Transferência de titularidade do lote (cessão de direitos para outra pessoa): mostra ao cliente o botão para enviar o pedido e os documentos do novo titular, e devolve as regras e a taxa de cessão vigente. Título vazio se o cliente só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: DESC_TIT + " Vazio se o cliente só tem um contrato." } }) },
   { name: "cadastro_ver", description: "Dados de contato do cadastro do cliente, mascarados (e-mail, telefones e cidade do endereço), a data da última confirmação e se já passou do prazo de confirmar os dados. Use no primeiro contato da conversa para pedir que o cliente confirme se os dados continuam certos, e quando ele falar de e-mail, telefone ou endereço.", strict: true, input_schema: obj({}) },
   { name: "cadastro_trocar", description: "Abre na conversa o cartão da troca de endereço, telefone ou e-mail do cadastro. O cartão conduz as etapas (comprovante, código, autorização e termo para assinar). Use quando o cliente quiser mudar algum desses dados ou disser que estão errados.", strict: true,
     input_schema: obj({ tipo: { type: "string", enum: ["endereco", "telefone", "email"] } }) },
   { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
   { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
   { name: "agendar_envio", description: "Prepara um envio automático que o cliente quer receber: boleto da próxima parcela ou extrato (todo mês num dia, ou uma vez numa data). Mostra um cartão para o cliente conferir e tocar em Confirmar; nada é gravado sem o toque dele.", strict: true,
-    input_schema: obj({ tipo: { type: "string", enum: ["boleto", "extrato"] }, titulo: { type: "string", description: "Número do título (vazio se só tem um contrato)" }, dia: { type: "integer", description: "Dia do mês (1 a 28) para envio todo mês; 0 se for uma data única" }, data: { type: "string", description: "Data única AAAA-MM-DD; vazio se for todo mês" }, assunto: { type: "string", description: "Sempre vazio" } }) },
+    input_schema: obj({ tipo: { type: "string", enum: ["boleto", "extrato"] }, titulo: { type: "string", description: DESC_TIT + " Vazio se o cliente só tem um contrato." }, dia: { type: "integer", description: "Dia do mês (1 a 28) para envio todo mês; 0 se for uma data única" }, data: { type: "string", description: "Data única AAAA-MM-DD; vazio se for todo mês" }, assunto: { type: "string", description: "Sempre vazio" } }) },
   { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
     input_schema: obj({ assunto: { type: "string", enum: ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"] }, mensagem: { type: "string", description: "Resumo para o atendente de tudo o que o cliente já fez e contou na conversa e do que ele precisa, em 2 a 5 frases" }, titulo: { type: "string", description: "Número do título, ou vazio" } }) }
 ];
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+/* 22/12/2026: o cliente escolhe o contrato pelo que ele fala: número do título, lote/unidade ("05-16", "0516",
+   "lote 05-16", "quadra 5 lote 16") ou nome do loteamento. O histórico do app só traz texto, então na mensagem
+   seguinte a IA costuma ter só o lote, não o título. Devolve { c } quando acha um só; { amb } quando há mais de um. */
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const grupos = (t) => (String(t || "").match(/\d+/g) || []).map((n) => String(Number(n))).join("-");
+function acharContrato(L, ref) {
+  const lista = Array.isArray(L) ? L : [];
+  const r = String(ref == null ? "" : ref).trim();
+  if (!r) return lista.length === 1 ? { c: lista[0] } : (lista.length ? { amb: lista } : {});
+  const dig = r.replace(/\D/g, "");
+  let hit = lista.filter((x) => String(x.titulo) === r || (dig && String(x.titulo) === dig));
+  if (hit.length === 1) return { c: hit[0] };
+  const g = grupos(r);
+  if (g) {
+    hit = lista.filter((x) => (x.unidades || []).some((u) => grupos(u) === g || (dig.length >= 3 && String(u).replace(/\D/g, "") === dig)));
+    if (hit.length === 1) return { c: hit[0] };
+    if (hit.length > 1) return { amb: hit };
+  }
+  const pal = semAcento(r).replace(/\b(lote|lotes|loteamento|do|da|de|no|na|o|a|contrato|unidade|quadra|chacara|chacaras|residencial|jardim)\b/g, " ").replace(/[^a-z ]/g, " ").split(/\s+/).filter((w) => w.length >= 4);
+  if (pal.length) {
+    hit = lista.filter((x) => { const e = semAcento(x.empreendimento); return e && pal.some((w) => e.includes(w)); });
+    if (hit.length === 1) return { c: hit[0] };
+    if (hit.length > 1) return { amb: hit };
+  }
+  return lista.length === 1 ? { c: lista[0] } : {};
+}
+const opcoesDe = (L) => (L || []).map((x) => ({ titulo: x.titulo, empreendimento: x.empreendimento || "", lotes: x.unidades || [] }));
+const erroContrato = (o, L, txt) => ({ erro: txt || (o && o.amb ? "Mais de um contrato combina: pergunte qual (pelo lote ou pelo loteamento)." : "Contrato não encontrado: pergunte qual (pelo lote ou pelo loteamento)."), contratos_do_cliente: opcoesDe(o && o.amb ? o.amb : L) });
 
 /* 13/12/2026 (Z64): documentos padrões que o assistente gera sozinho. A ferramenta só entra quando algum modelo está
    liberado em Documentos padrões › Pelo assistente do app; ela confere a regra do modelo e prepara o cartão (nada é
@@ -97,7 +127,7 @@ function ferramentaDocPadrao(lib) {
   return { name: "documento_padrao", description: "Gera um documento padrão da Moura Leite para o cliente pelo app: " + lib.map((m) => m.tipo + " = " + m.nome).join("; ") +
     ". Confere se o contrato permite (ex.: termo de quitação só com o contrato quitado) e mostra ao cliente o cartão para gerar" +
     " (o cliente toca para gerar; nada sai sem o toque dele). Se não puder, devolve o motivo. Título vazio se o cliente só tem um contrato.", strict: true,
-    input_schema: obj({ tipo: { type: "string", enum: lib.map((m) => m.tipo) }, titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" },
+    input_schema: obj({ tipo: { type: "string", enum: lib.map((m) => m.tipo) }, titulo: { type: "string", description: DESC_TIT + " Vazio se o cliente só tem um contrato." },
       assunto: { type: "string", description: "Id do assunto da Base de conhecimento em andamento (o que aparece como [assunto:ID] no fluxo); vazio se nenhum." } }) };
 }
 function regraDocPadrao(lib) {
@@ -220,8 +250,8 @@ function criar(ctx) {
     }
     if (nome === "boleto_parcela") {
       const D = await lerContratos();
-      const c = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo));
-      if (!c) return { erro: "Título não encontrado entre os contratos do cliente." };
+      const oc = acharContrato(D.contratos, input.titulo), c = oc.c;
+      if (!c) return erroContrato(oc, D.contratos);
       const venc = (c.vencidas || []).find((x) => x.id === Number(input.parcela));
       if (venc) {
         acoes.push({ tipo: "boletos_vencidos", titulo: c.titulo });
@@ -235,31 +265,32 @@ function criar(ctx) {
       } catch (e) { return { boleto_disponivel: false, motivo: String(e.message || e).slice(0, 200) }; }
     }
     if (nome === "quitacao") {
-      const q = await quitacao(s, { titulo: String(input.titulo || "") });
-      acoes.push({ tipo: "antecipar", titulo: String(input.titulo || "") });
       const D = await lerContratos();
-      const ct = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo || ""));
+      const oc = acharContrato(D.contratos, input.titulo), ct = oc.c;
+      if (!ct) return erroContrato(oc, D.contratos);
+      const q = await quitacao(s, { titulo: String(ct.titulo) });
+      acoes.push({ tipo: "antecipar", titulo: String(ct.titulo) });
       return { contrato_sem_juros: ct ? ct.semJuros === true : null, data: hoje, total_para_quitar_hoje: q.quitacao, vencidas_atualizadas: q.totalVencidas, a_vencer_valor_original: q.totalAVencer, a_vencer_valor_presente: q.totalAVencerVp, qtd_vencidas: (q.vencidas || []).length, qtd_a_vencer: (q.aVencer || []).length, observacao: "simulação do dia; o cliente fecha pelo botão de antecipar ou com a central" };
     }
     if (nome === "documentos_contrato") {
       const D = await lerContratos();
-      const c = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo)) || ((D.contratos || []).length === 1 ? D.contratos[0] : null);
-      if (!c) return { erro: "Título não encontrado entre os contratos do cliente. Pergunte qual contrato." };
+      const oc = acharContrato(D.contratos, input.titulo), c = oc.c;
+      if (!c) return erroContrato(oc, D.contratos);
       acoes.push({ tipo: "documentos", titulo: c.titulo });
       return { mostrado_ao_cliente: "botão Ver documentos do contrato", titulo: c.titulo };
     }
     if (nome === "extrato_contrato") {
       const D = await lerContratos();
-      const c = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo)) || ((D.contratos || []).length === 1 ? D.contratos[0] : null);
-      if (!c) return { erro: "Título não encontrado entre os contratos do cliente. Pergunte qual contrato." };
+      const oc = acharContrato(D.contratos, input.titulo), c = oc.c;
+      if (!c) return erroContrato(oc, D.contratos);
       acoes.push({ tipo: "extrato", titulo: c.titulo });
       return { mostrado_ao_cliente: "botão Baixar extrato (PDF)", titulo: c.titulo };
     }
     if (nome === "reajuste_parcela") {
       const D = await lerContratos();
       const L = (D.contratos || []).filter((x) => !x.erro);
-      const c = L.find((x) => String(x.titulo) === String(input.titulo || "")) || (L.length === 1 ? L[0] : null);
-      if (!c) return { erro: "Título não encontrado. Pergunte de qual contrato (pelo nome do loteamento)." };
+      const oc = acharContrato(L, input.titulo), c = oc.c;
+      if (!c) return erroContrato(oc, L);
       if (c.reajuste && c.reajuste.sem) return { titulo: c.titulo, parcelas_sem_reajuste: true };
       if (!c.reajuste) return { titulo: c.titulo, sem_informacao: true, orientacao: "transferir para a central com abrir_atendimento" };
       const MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -280,20 +311,20 @@ function criar(ctx) {
     if (nome === "trocar_vencimento") {
       const D = await lerContratos();
       const L = (D.contratos || []).filter((x) => !x.erro && (x.vencidas || []).length + (x.qtdAVencer || 0) > 0);
-      const c = L.find((x) => String(x.titulo) === String(input.titulo || "")) || (L.length === 1 ? L[0] : null);
-      if (!c) return { erro: L.length ? "Pergunte de qual contrato (pelo nome do loteamento)." : "Não há contrato em aberto." };
+      const oc = acharContrato(L, input.titulo), c = oc.c;
+      if (!c) return L.length ? erroContrato(oc, L) : { erro: "Não há contrato em aberto." };
       acoes.push({ tipo: "vencimento", titulo: c.titulo });
       return { mostrado_ao_cliente: "botão Trocar vencimento", regras: "dias 10, 15 ou 20, diferente do atual; contrato em dia (sem parcela vencida); vale a partir da parcela do mês que vem, a deste mês não muda; o cliente assina o documento pelo celular (Clicksign) e a equipe lança no sistema", tem_parcela_vencida: (c.vencidas || []).length > 0 };
     }
     if (nome === "agendar_envio") {
       if (!["boleto", "extrato"].includes(input.tipo)) return { erro: "Só dá para agendar o boleto ou o extrato." };
       const tipo = input.tipo;
-      let titulo = String(input.titulo || "").replace(/\D/g, "");
+      let titulo = "";
       {
         const D = await lerContratos();
         const L = (D.contratos || []).filter((x) => !x.erro && x.situacao !== "quitado");
-        const c = L.find((x) => String(x.titulo) === titulo) || (L.length === 1 ? L[0] : null);
-        if (!c) return { erro: L.length ? "Pergunte de qual contrato (pelo nome do loteamento)." : "Não há contrato em aberto." };
+        const oc = acharContrato(L, input.titulo), c = oc.c;
+        if (!c) return L.length ? erroContrato(oc, L) : { erro: "Não há contrato em aberto." };
         titulo = String(c.titulo);
       }
       const dia = Math.floor(Number(input.dia) || 0), data = /^\d{4}-\d{2}-\d{2}$/.test(String(input.data || "")) ? String(input.data) : "";
@@ -305,8 +336,8 @@ function criar(ctx) {
     if (nome === "transferir_titularidade") {
       const D = await lerContratos();
       const L = (D.contratos || []).filter((x) => !x.erro);
-      const c = L.find((x) => String(x.titulo) === String(input.titulo || "")) || (L.length === 1 ? L[0] : null);
-      if (!c) return { erro: "Pergunte de qual contrato (pelo nome do loteamento)." };
+      const oc = acharContrato(L, input.titulo), c = oc.c;
+      if (!c) return erroContrato(oc, L);
       acoes.push({ tipo: "cessao", titulo: c.titulo });
       let taxa = null;
       try { taxa = taxaCessaoVigente ? await taxaCessaoVigente(hoje) : null; } catch (e) {}
@@ -322,8 +353,8 @@ function criar(ctx) {
     if (nome === "documento_padrao") {
       const D = await lerContratos();
       const lista = D.contratos || [];
-      const c = lista.find((x) => String(x.titulo) === String(input.titulo || "").replace(/\D/g, "")) || (lista.length === 1 ? lista[0] : null);
-      if (!c) return { erro: "informe o título: o cliente tem mais de um contrato", titulos: lista.map((x) => ({ titulo: x.titulo, lotes: x.unidades })) };
+      const oc = acharContrato(lista, input.titulo), c = oc.c;
+      if (!c) return erroContrato(oc, lista);
       const o = await docpadrao().opcoes(s, { titulo: c.titulo, assunto: String(input.assunto || "") });
       const m = (o.modelos || []).find((x) => x.tipo === input.tipo);
       if (!m) return { pode: false, motivo: "Este documento é emitido pela nossa central.", orientacao: "ofereça a central com abrir_atendimento" };
@@ -368,7 +399,7 @@ function criar(ctx) {
         return { bloqueado: true, motivo: "cliente com parcela vencida", orientacao: "explique que primeiro precisa regularizar o débito com a Moura Leite e diga para tocar em Ver propostas; depois de regularizar, o financiamento continua" };
       }
       const abertos = L.filter((c) => !(c.situacao === "quitado" && !c.qtdAVencer));
-      let c = L.find((x) => String(x.titulo) === String(input.titulo || "").replace(/\D/g, ""));
+      let c = String(input.titulo || "").trim() ? acharContrato(L, input.titulo).c : null;
       if (!c) c = abertos.length === 1 ? abertos[0] : (L.length === 1 ? L[0] : null);
       const lote = c ? [(c.unidades || []).join(", "), c.empreendimento, "título " + c.titulo].filter(Boolean).join(" · ") : "";
       const dados = dadosFinanciamento(input);
@@ -480,6 +511,8 @@ function criar(ctx) {
     else if (!subiu && resolveu && receitas.length && !s.visto_por) await IaReceitas.usadas("cliente", receitas.map((x) => x.id), corpo._receitas);
     resposta = String(rd.resp || "").replace(Modelos.SUBIR, "").trim(); recusou = rd.rec;
     // Sem tempo para subir: um degrau abaixo do Opus nunca fala que não sabe (cai na resposta padrão abaixo).
+    // 22/12/2026: motivo da resposta padrão no registro (sem texto do cliente): tempo, fraca ou recusa.
+    let padrao = rd.rec ? "recusa" : (fraca(rd) ? (Modelos.proximo(mod.nivel) && Date.now() - t0 >= 35000 ? "tempo" : "fraca") : "");
     if (fraca(rd) && Modelos.proximo(mod.nivel)) { resposta = ""; acoes.length = 0; }
     // 12/12/2026: teste do assunto: tira o bloco <etapa>N</etapa> e devolve o número ao simulador.
     let etapa = null;
@@ -493,10 +526,11 @@ function criar(ctx) {
       || /absurdo|rid[ií]culo|palha[cç]ada|p[eé]ssimo|cansad|n[aã]o resolve|j[aá] falei|de novo|reclama|procon|advogad|respeito|!!/.test(falasCli)
       || messages.filter((m) => m.role === "user").length >= 4;
     if (!liberaHumano) sep.sugestoes = sep.sugestoes.filter((x) => !/atendente|humano|central/i.test(x));
+    const usouPadrao = !!(recusou || !resposta);
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
     const tok = usosM.reduce((t, x) => { const u = x.u; t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += Modelos.custo(u, x.m); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
     await require("../../lib/claude-uso").porModelo(usosM);
-    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined, tarefa: tarefaIA, subiu: subiu || undefined, degrau: mod.nivel, receita: receitas.length ? 1 : undefined, cache_grava: usosM.reduce((t, x) => t + ((x.u && x.u.cache_creation_input_tokens) || 0), 0), modelos: usosM.map((x) => x.m).filter((x, i, l) => l.indexOf(x) === i) }, ip, s);
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined, tarefa: tarefaIA, subiu: subiu || undefined, padrao: usouPadrao ? (padrao || "vazia") : undefined, seg: Math.round((Date.now() - t0) / 1000), degrau: mod.nivel, receita: receitas.length ? 1 : undefined, cache_grava: usosM.reduce((t, x) => t + ((x.u && x.u.cache_creation_input_tokens) || 0), 0), modelos: usosM.map((x) => x.m).filter((x, i, l) => l.indexOf(x) === i) }, ip, s);
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
