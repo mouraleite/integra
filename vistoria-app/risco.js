@@ -290,9 +290,10 @@
       return;
     }
     const D = est.dados;
-    const todos = (D.itens || []).filter((t) => !t.subj && t.tipo !== "n").map((t) => Object.assign({}, t, { dias: diasAte(t.cancela) }));
+    // 22/12/2026: entrada Webro só com 15+ dias (mesma regra do servidor), mesmo se a lista guardada for de antes da regra.
+    const todos = (D.itens || []).filter((t) => !t.subj && t.tipo !== "n" && !(t.tipo === "w" && (Number(t.atraso) || 0) < 15)).map((t) => Object.assign({}, t, { dias: diasAte(t.cancela) }));
     const cols = colunas();
-    const comAtraso = todos.filter((t) => (Number(t.atraso) || 0) > est.minAtraso);
+    const comAtraso = est.minAtraso ? todos.filter((t) => (Number(t.atraso) || 0) >= est.minAtraso) : todos;
     const q = dobra(est.busca).trim();
     const base0 = q ? comAtraso.filter((t) => [t.emp, t.unidade, t.cliente, t.empresa].some((x) => dobra(x).indexOf(q) >= 0)) : comAtraso;
     const fAt = FILTROS.find((f) => f.id === est.filtro);
@@ -360,7 +361,7 @@
       <div class="card rk-atraso">
         <label for="rk-min">Atraso mínimo: <b id="rk-min-v">${est.minAtraso ? int(est.minAtraso) + " dias" : "todos"}</b></label>
         <input type="range" id="rk-min" min="0" max="180" step="5" value="${est.minAtraso}">
-        <small>${est.minAtraso ? `${int(comAtraso.length)} lotes com mais de ${int(est.minAtraso)} dias de atraso` : "Arraste para ver só quem tem mais dias de atraso"}</small>
+        <small>${est.minAtraso ? `${int(lista.length)} ${lista.length === 1 ? "lote" : "lotes"} com ${int(est.minAtraso)} dias ou mais de atraso${lista.length !== comAtraso.length ? ` (${int(comAtraso.length)} sem os filtros)` : ""}` : "Arraste para ver só quem tem mais dias de atraso"}</small>
       </div>
       <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês${fPrazo ? ` <small class="rk-graf-filtro">${esc(fPrazo.nome)} <button type="button" data-prazo="${fPrazo.id}">✕</button></small>` : ""}</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
         <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : ""}</small></div>
