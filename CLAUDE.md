@@ -142,11 +142,15 @@ Pergunta do Marcelo: como a Modelagem fica sem carregar novas planilhas M_. Plan
   - a conferência na tela fecha nas 11 empresas;
   - o DFC da planilha fica no botão "Ver a foto 0+12";
   - o Resumo mostra no alto o quadro "Caixa pelo Integra".
-- **Falta (etapa 5)**: DRE e Balanço pelo Integra. Decisões do Marcelo: receita por POC (obra executada), custo igual ao T_POC (custo incorrido × lotes vendidos ÷ total) e ponto de partida no balancete contábil do Sienge.
-  - Conferência de 21/12/2026, Integra (orçamento da obra no Sienge e pago de obra) × T_POC:
-    - Itatinga (16100): orçamento 2.620.563 × 2.620.565; incorrido até out/26 627.351 × 628.773 (POC 23,94 × 23,99%);
-    - Taguaí (17700): orçamento 6.201.676 × 6.564.664 (o T_POC soma a curva de obra enviada pelo Marcelo); incorrido 106.115 × 80.735 (o T_POC usa o Controle de estoque contábil).
-  - Esperando o Marcelo dizer qual fonte vale.
+- **DRE e Balanço pelo Integra** (etapa 5, 22/12/2026; `orion-modelagem-contabil-calc.js` = conta em partida dobrada, também roda no node; `orion-modelagem-contabil.js` = leituras e abas):
+  - Decisões do Marcelo: receita por POC (obra executada), custo igual ao T_POC (custo incorrido × lotes vendidos ÷ total), ponto de partida no balancete contábil do Sienge e POC = **pago de obra ÷ orçamento da obra, os dois do Sienge** (não o T_POC nem o Controle de estoque contábil).
+  - Parte do balancete de dois meses atrás (`mesSugerido`) e segue o caixa da simulação. A diferença até o saldo bancário fica na linha "Conciliação do caixa no ponto de partida".
+  - Contratos já vendidos: saldo a apropriar = principal da carteira (valor presente do Sienge, `customer-debt-balance`) − clientes líquido de adiantamentos no balancete; vira receita no avanço da obra. Só há saldo a apropriar em empresa com obra Em Andamento.
+  - Vendas novas: venda acumulada × obra executada da viabilidade. Impostos: corrente sobre o recebido, diferido na receita e realizado no principal recebido. Equivalência = lucro da investida × % da Parametrização de parceiro.
+  - A foto da planilha fica no botão "Ver a foto 0+12". Nada é gravado.
+  - **Falta conferir com números reais** contra M_ (Taguaí e Itatinga primeiro): em 22/12/2026 a sessão do navegador de teste estava expirada; só houve teste com dados fictícios.
+  - Conferência do POC de 21/12/2026 (Sienge × T_POC): Itatinga 23,94 × 23,99%; Taguaí orçamento 6.201.676 × 6.564.664 e incorrido 106.115 × 80.735.
+- **A conferir (22/12/2026)**: `viabRes` usa o fluxo de 100% do empreendimento (`monthly_cashflow`) e `pctDe` aplica a parte da empresa **dentro do empreendedor**. Em viabilidade com terrenista, a parte dele parece não sair do caixa das vendas novas (o M_ desconta "Repasse líquido ao terrenista"). Confirmar nas viabilidades reais antes de mudar: altera o menor caixa da Moura Leite.
 - Limitações: o comparativo dos Cenários fica em 2027–2035; a Modelagem lê o orçamento/forecast do Órion atual, não a seção nova de Orçamento e Forecast.
 
 ## Balanço Patrimonial gerencial (09/12/2026)
