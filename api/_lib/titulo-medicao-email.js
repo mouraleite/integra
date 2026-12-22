@@ -8,7 +8,7 @@
    (configuracoes "medicoes_integra/<doc>_<contrato>_<obra>_<medição>": valor da NF, forma de pagamento).
    Sai pela financeiro@; se a caixa não estiver liberada para o Integra, pela caixa padrão com a financeiro@ em cópia.
    A mesma medição não sai duas vezes (emailEnviadoEm no registro).
-   No mesmo envio, a medição entra na fila da aba Fiscal › Liberar Medição (liberacaoStatus "pendente" no registro),
+   No mesmo envio, a medição entra na fila da aba Fiscal › Consultar Liberações (liberacaoStatus "pendente" no registro),
    com os dados do e-mail, a lista de anexos da medição e as retenções lidas da NF. */
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
@@ -209,7 +209,7 @@ async function enviarMedicao(k, opcoes) {
     await gravarRegistro(id, Object.assign({}, k, {
       emailEnviadoEm: agora, emailPara: FISCAL, emailRemetente: remetente,
       credorId: credorId != null ? credorId : null, credorNome, credorCnpj,
-      // Fila do Fiscal (aba Liberar Medição).
+      // Fila do Fiscal (aba Consultar Liberações).
       liberacaoStatus: reg.liberacaoStatus || "pendente", liberacaoDesde: reg.liberacaoDesde || agora,
       contratoObjeto: (contrato && contrato.object) || "", empresaId: (contrato && contrato.companyId) || null,
       medicaoData: String(m.measurementDate || "").slice(0, 10), vencimento: String(m.dueDate || "").slice(0, 10),
@@ -222,7 +222,7 @@ async function enviarMedicao(k, opcoes) {
 
 const RET_ROTULOS = [["iss", "ISS"], ["irrf", "IRRF"], ["inss", "INSS"], ["pis", "PIS"], ["cofins", "COFINS"], ["csll", "CSLL"], ["csrf", "PIS/COFINS/CSLL"], ["outras", "Outras"]];
 
-/* Retenções lidas da NF no Medir contrato (o Fiscal confere na aba Liberar Medição). */
+/* Retenções lidas da NF no Medir contrato (o Fiscal confere na aba Consultar Liberações). */
 function retencoesHtml(r) {
   if (!r || typeof r !== "object") return "";
   const itens = RET_ROTULOS.filter(([k]) => Number(r[k]) > 0).map(([k, rot]) => rot + " " + brl(r[k]));

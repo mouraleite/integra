@@ -4161,7 +4161,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "construcao-fiscal": "Calcular impostos",
     "fiscal-inserir-nota": "Validar nota",
     "fiscal-enviar-nota": "Enviar nota ao fiscal",
-    "fiscal-liberar-medicao": "Liberar Medição",
+    "fiscal-liberar-medicao": "Consultar Liberações",
     "fiscal-rastrear-pedido": "Rastrear pedido",
     "plano-financeiro": "Plano Financeiro e Visões",
     "indexadores": "Indexadores Financeiros",

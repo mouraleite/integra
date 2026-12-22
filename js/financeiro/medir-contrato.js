@@ -339,7 +339,7 @@
         tipo: "nf",
         valor: valor > 0.004 ? valor : null,
         numero: String(numero || "").replace(/^0+(?=\d)/, ""),
-        retencoes: this.retencoesPdf(itens, texto),
+        retencoes: this.retencoesComLeitor(this.retencoesPdf(itens, texto), n),
         emissao: this.dataAbaixo(itens, "data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?$|data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o\\s*$")
           || this.dataPerto(texto, "data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?|emiss[aã]o"),
         cnpjFornecedor: n.cnpjPrestador || NotaFiscalCheck.cnpjApos(texto, /emitente|prestador/i) || "",
@@ -348,7 +348,7 @@
       };
     },
 
-    /* ---------- Retenções da NF (pré-preenchem a aba Fiscal › Liberar Medição) ----------
+    /* ---------- Retenções da NF (pré-preenchem a aba Fiscal › Consultar Liberações) ----------
        { iss, irrf, inss, pis, cofins, csll, csrf, outras, total, liquido, issRetido, issAliquota, fonte }.
        csrf = PIS/COFINS/CSLL retidos juntos (a DANFSe nacional só traz o total). null = não achou o campo. */
     RET_CAMPOS: ["iss", "irrf", "inss", "pis", "cofins", "csll", "csrf", "outras"],
@@ -457,6 +457,18 @@
         r.liquido = tag(["ValorLiquidoNfse"]);
       }
       return r;
+    },
+
+    /* O leitor da Conferência fiscal (NotaFiscalCheck.lerPdfItens) entende mais modelos de NF: o que ele achar vale. */
+    retencoesComLeitor(r, n) {
+      if (!n) return r;
+      const out = Object.assign({}, r);
+      ["irrf", "inss", "pis", "cofins", "csll", "csrf"].forEach((k) => { if (n[k] != null) out[k] = n[k]; });
+      if (n.issRetido != null) { out.issRetido = !!n.issRetido; out.iss = n.issRetido ? (n.valorIss || out.iss || 0) : 0; }
+      if (n.aliquotaIss != null) out.issAliquota = n.aliquotaIss;
+      if (n.totalRetencoes != null) out.total = n.totalRetencoes;
+      if (n.liquido != null) out.liquido = n.liquido;
+      return out;
     },
 
     totalRetencoes(r) {

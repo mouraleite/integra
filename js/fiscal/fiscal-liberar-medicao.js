@@ -1,4 +1,4 @@
-/* Fiscal › Liberar Medição (22/12/2026).
+/* Fiscal › Consultar Liberações (22/12/2026; criada como "Liberar Medição", renomeada porque a liberação é feita no Sienge).
    Fila das medições de contrato lançadas pelo Integra (Contas a Pagar › Título Via Medição) que já foram autorizadas
    e cujo e-mail "NF para liberação" saiu para o Fiscal. Cada medição chega com os dados do e-mail, os documentos
    anexados à medição no Sienge e as retenções lidas da NF, para o Fiscal conferir e concluir.
@@ -6,7 +6,10 @@
    A API do Sienge não libera medição (só consulta a liberação): a liberação, que gera o título, é feita no Sienge com
    os dados desta tela; "Concluir" confere no Sienge (GET /supply-contracts/measurements/clearing) o título gerado,
    compara o valor dele com o líquido esperado e fecha o item com as retenções conferidas.
-   Conferir e concluir exigem o nível Editar da permissão Fiscal › Liberar medição. */
+   Informações da nota (ao abrir): lidas da NF anexada à medição (NotaFiscalCheck: código do serviço LC 116, descrição,
+   retenções) e CNAE do prestador no cadastro do CNPJ (NotaFiscalCheck.receita), com a atividade e a regra de retenção
+   da Conferência fiscal. Nada disso é gravado ao abrir.
+   Conferir e marcar como liberada exigem o nível Editar da permissão Fiscal › Consultar liberações. */
 (function () {
   const COLECAO = "medicoes_integra";
   const RET = [["iss", "ISS"], ["irrf", "IRRF"], ["inss", "INSS"], ["pis", "PIS"], ["cofins", "COFINS"], ["csll", "CSLL"], ["csrf", "PIS/COFINS/CSLL (juntos)"], ["outras", "Outras retenções"]];
@@ -16,7 +19,7 @@
     st: null,
 
     novo() {
-      return { aba: "pendente", estado: "inicio", erro: "", itens: [], abertoId: "", busca: "", sienge: {}, salvando: "", msg: {} };
+      return { aba: "pendente", estado: "inicio", erro: "", itens: [], abertoId: "", busca: "", sienge: {}, nota: {}, salvando: "", msg: {} };
     },
 
     esc(v) {
@@ -93,7 +96,8 @@
 
     /* Retenções em uso: as conferidas pelo Fiscal; senão, as lidas da NF. */
     retencoes(it) {
-      const base = (it.retencoesFiscal && typeof it.retencoesFiscal === "object") ? it.retencoesFiscal : (it.retencoes || {});
+      const nf = this.st.nota[it.id] && this.st.nota[it.id].retencoes;
+      const base = (it.retencoesFiscal && typeof it.retencoesFiscal === "object") ? it.retencoesFiscal : (it.retencoes || nf || {});
       return Object.assign({}, base);
     },
     totalRet(r) { return Math.round(RET.reduce((t, [k]) => t + (this.num(r[k]) || 0), 0) * 100) / 100; },
@@ -140,6 +144,106 @@
       return r;
     },
 
+    async baixarAnexo(it, numero) {
+      const headers = {};
+      if (typeof window.getBasicAuthHeader === "function") headers.Authorization = window.getBasicAuthHeader();
+      const res = await fetch(this.baseSienge() + "/supply-contracts/measurements/attachments?" + this.qs(it) + "&attachmentNumber=" + encodeURIComponent(numero), { headers });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.arrayBuffer();
+    },
+
+    /* Texto embaixo do rótulo, na mesma coluna (DANFSe: rótulo em cima, valor embaixo). linhas > 1 junta o bloco. */
+    textoAbaixo(itens, rotulo, linhas) {
+      const re = new RegExp("^(?:" + rotulo + ")", "i");
+      const r = (itens || []).find((x) => re.test(String(x.s || "").replace(/\s+/g, " ").trim()));
+      if (!r) return "";
+      const coluna = (itens || []).filter((v) => v !== r && v.y - r.y >= 2 && v.y - r.y <= 25 + (linhas || 1) * 10
+        && v.x + (v.w || 0) >= r.x - 15 && v.x <= r.x + Math.max(r.w || 0, 80) + 15).sort((a, b) => a.y - b.y || a.x - b.x);
+      if (!coluna.length) return "";
+      const out = [coluna[0]];
+      for (let i = 1; i < coluna.length && out.length < (linhas || 1); i++) {
+        if (coluna[i].y - out[out.length - 1].y > 12 || /^[A-ZÀ-Ú0-9 ()\/.,-]{12,}$/.test(String(coluna[i].s || "").trim())) break;
+        out.push(coluna[i]);
+      }
+      return out.map((v) => String(v.s || "").trim()).join(" ").replace(/\s+/g, " ").trim();
+    },
+
+    /* Lê a NF anexada à medição e o CNAE do prestador. Só na tela; não grava. */
+    async lerNota(id) {
+      const it = this.item(id);
+      const s = this.st;
+      if (!it || s.nota[id]) return;
+      const N = window.NotaFiscalCheck;
+      s.nota[id] = { carregando: true };
+      this.pintarDetalhe();
+      const r = { servico: {}, retencoes: null, empresa: null, atividade: null, avisos: [] };
+      try {
+        if (!N) throw new Error("leitor de nota fiscal não carregado");
+        const anexos = (it.anexos || []).slice().sort((a, b) => {
+          const nf = (x) => /nf|nota|danf|xml/i.test(String(x.name) + " " + String(x.descricao || "")) && !/boleto/i.test(String(x.name) + " " + String(x.descricao || "")) ? 0 : 1;
+          return nf(a) - nf(b);
+        });
+        let n = null;
+        for (const a of anexos) {
+          if (/boleto/i.test(String(a.name) + " " + String(a.descricao || ""))) continue;
+          const buf = await this.baixarAnexo(it, a.attachmentNumber);
+          const inicio = new TextDecoder("latin1").decode(new Uint8Array(buf.slice(0, 64))).trim();
+          if (/^<\?xml|^</.test(inicio)) {
+            const xml = new TextDecoder("utf-8").decode(new Uint8Array(buf));
+            n = N.lerXml(xml);
+            if (n) {
+              const tag = (t) => ((xml.match(new RegExp("<(?:\\w+:)?(?:" + t + ")>([^<]+)<", "i")) || [])[1] || "").trim();
+              Object.assign(r.servico, { cnaeNf: tag("CodigoCnae|cCNAE|CNAE"), codigo: tag("cTribNac|ItemListaServico") || n.codigo || "",
+                codigoMunicipal: tag("cTribMun|CodigoTributacaoMunicipio"), nbs: tag("cNBS"), descricao: tag("xDescServ|Discriminacao") || n.descricao || "",
+                complementares: tag("xInfComp|InformacoesComplementares"), arquivo: a.name });
+              break;
+            }
+            continue;
+          }
+          if (!/^%PDF/.test(inicio)) continue;
+          const itens = await N.itensDoPdf(buf);
+          const texto = N.textoPdf(itens);
+          if (/nosso n[uú]mero/i.test(texto) && /benefici[aá]rio|cedente/i.test(texto)) continue; // boleto
+          n = N.lerPdfItens(itens);
+          if (!n) continue;
+          const cnaeTxt = (texto.match(/CNAE[^\d\n]{0,20}(\d{2}[\d.\-\/ ]{3,10}\d)/i) || [])[1] || "";
+          Object.assign(r.servico, {
+            cnaeNf: cnaeTxt.replace(/\s+/g, ""),
+            codigo: this.textoAbaixo(itens, "C[oó]digo de Tributa[cç][aã]o Nacional") || n.codigo || "",
+            descricaoCodigo: this.textoAbaixo(itens, "SERVI[CÇ]O PRESTADO", 2),
+            nbs: this.textoAbaixo(itens, "C[oó]digo da NBS"),
+            local: this.textoAbaixo(itens, "Local da Presta[cç][aã]o"),
+            descricao: this.textoAbaixo(itens, "Descri[cç][aã]o do Servi[cç]o|Discrimina[cç][aã]o (?:dos )?Servi[cç]os?", 6) || n.descricao || "",
+            complementares: this.textoAbaixo(itens, "INFORMA[CÇ][OÕ]ES COMPLEMENTARES", 6),
+            arquivo: a.name
+          });
+          break;
+        }
+        if (n) {
+          const ret = { fonte: "NF anexada", issRetido: !!n.issRetido, iss: n.issRetido ? (n.valorIss || 0) : 0, issAliquota: n.aliquotaIss || null };
+          ["irrf", "inss", "pis", "cofins", "csll", "csrf"].forEach((k) => { if (n[k] != null) ret[k] = n[k]; });
+          r.retencoes = ret;
+          r.nota = { valor: n.valorServico, liquido: n.liquido, totalRetencoes: n.totalRetencoes, numero: n.numero };
+        } else {
+          r.avisos.push((it.anexos || []).length ? "Não consegui ler a nota fiscal anexada (pode ser imagem digitalizada)." : "A medição não tem a nota fiscal anexada.");
+        }
+        const cnpj = String(it.credorCnpj || (n && n.cnpjPrestador) || "").replace(/\D/g, "");
+        if (cnpj.length === 14) {
+          try { r.empresa = await N.receita(cnpj); } catch (e) { r.avisos.push("Não consegui consultar o CNAE do prestador: " + ((e && e.message) || e)); }
+        }
+        const at = N.atividadeDe(n ? { codigo: r.servico.codigo || n.codigo, descricao: r.servico.descricao || n.descricao } : null, r.empresa);
+        r.atividade = at && at.atividade ? at.atividade : null;
+        r.servicoLc = at && at.servico ? at.servico : null;
+        r.conflito = at ? at.conflito : "";
+      } catch (e) {
+        r.avisos.push("Não consegui ler a nota: " + ((e && e.message) || e));
+      }
+      // As retenções da tela vêm da NF só quando ainda não há nenhuma gravada para a medição.
+      const recarregar = !it.retencoesFiscal && !it.retencoes;
+      s.nota[id] = r;
+      this.pintarDetalhe(recarregar);
+    },
+
     async abrirAnexo(id, numero) {
       const it = this.item(id);
       if (!it) return;
@@ -168,6 +272,7 @@
       this.st.abertoId = this.st.abertoId === id ? "" : id;
       this.render();
       if (this.st.abertoId && !this.st.sienge[id]) this.verificarSienge(id);
+      if (this.st.abertoId) this.lerNota(id);
       const el = document.getElementById("lbm-detalhe");
       if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
     },
@@ -211,14 +316,14 @@
       this.st.salvando = "";
       if (!sg || sg.erro) { this.st.msg[id] = "Não consegui consultar o Sienge: " + ((sg && sg.erro) || "sem resposta") + ". Tente de novo."; this.pintarDetalhe(); return; }
       if (!sg.titulos.length) {
-        this.st.msg[id] = "A medição ainda não foi liberada no Sienge. Faça a liberação no Sienge com os dados e as retenções desta tela e clique de novo em Concluir.";
+        this.st.msg[id] = "A medição ainda não foi liberada no Sienge. Faça a liberação no Sienge com os dados e as retenções desta tela e clique de novo em Marcar como liberada.";
         this.pintarDetalhe();
         return;
       }
       const somaTit = sg.titulos.reduce((t, x) => t + (this.num(x.valor) || 0), 0);
       const temValor = sg.titulos.some((x) => x.valor != null);
       const diverge = temValor && Math.abs(somaTit - liquido) >= 0.01;
-      const msg = "Concluir a liberação da medição nº " + it.measurementNumber + " do " + it.documentId + " " + it.contractNumber + "?\n\n"
+      const msg = "Marcar como liberada a medição nº " + it.measurementNumber + " do " + it.documentId + " " + it.contractNumber + "?\n\n"
         + "Título(s) no Sienge: " + sg.titulos.map((t) => t.id + (t.valor != null ? " (" + this.moeda(t.valor) + ")" : "")).join(", ") + "\n"
         + "Líquido esperado: " + this.moeda(liquido) + " (NF " + this.moeda(this.valorNf(it)) + " − retenções " + this.moeda(this.totalRet(ret)) + ")"
         + (diverge ? "\n\nATENÇÃO: o valor do título é diferente do líquido esperado. Confira as retenções lançadas no Sienge." : "");
@@ -240,7 +345,7 @@
         this.st.abertoId = "";
         this.st.salvando = "";
         this.render();
-        this.avisar("Liberação concluída: título " + sg.titulos.map((t) => t.id).join(", ") + ".");
+        this.avisar("Medição marcada como liberada: título " + sg.titulos.map((t) => t.id).join(", ") + ".");
       } catch (e) {
         this.st.salvando = "";
         this.st.msg[id] = "Não salvou: " + ((e && e.message) || e);
@@ -366,6 +471,7 @@
           ${this.campo("Boleto", boleto ? this.moeda(boleto) + (Math.abs(boleto - nf) >= 0.01 ? " (diferença " + this.moeda(nf - boleto) + ")" : "") : "—")}
         </div>
       </section>
+      ${this.notaHtml(it)}
       <section class="ctit-bloco">
         <h3>Documentos</h3>
         <div class="mdc-acoes">${anexos}</div>
@@ -381,17 +487,50 @@
       <section class="ctit-bloco">
         <h3>Sienge</h3>
         <div class="mdc-acoes"><span>${situacao}</span> <button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.verificarSienge('${this.esc(it.id)}')"><i data-lucide="refresh-cw"></i> Verificar</button></div>
-        ${concluida ? `<p>Liberação concluída por ${this.esc(it.liberadoPor || "—")} em ${this.dataBr(it.liberadoEm)}${it.divergenciaTitulo ? ` <span class="ctit-aviso">(valor do título diferente do líquido esperado: ${this.moeda(it.valorTitulos)} × ${this.moeda(it.liquidoEsperado)})</span>` : ""}.</p>`
-          : `<p class="tvm-sem">A integração do Sienge não libera medição: faça a liberação no Sienge com os dados e as retenções acima (ela gera o título) e clique em Concluir. O Integra confere o título gerado e compara com o líquido.</p>`}
+        ${concluida ? `<p>Marcada como liberada por ${this.esc(it.liberadoPor || "—")} em ${this.dataBr(it.liberadoEm)}${it.divergenciaTitulo ? ` <span class="ctit-aviso">(valor do título diferente do líquido esperado: ${this.moeda(it.valorTitulos)} × ${this.moeda(it.liquidoEsperado)})</span>` : ""}.</p>`
+          : `<p class="tvm-sem">A liberação é feita no Sienge, com os dados e as retenções acima (ela gera o título). Depois clique em Marcar como liberada: o Integra confere o título gerado e compara com o líquido.</p>`}
         ${s.msg[it.id] ? `<p class="ctit-aviso">${this.esc(s.msg[it.id])}</p>` : ""}
         <div class="mdc-acoes">
           ${concluida
             ? `<button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.reabrir('${this.esc(it.id)}')"${pode ? "" : " disabled"}><i data-lucide="undo-2"></i> Voltar para A liberar</button>`
-            : `<button type="button" class="btn btn-primary cc-atualizar" onclick="LiberarMedicaoApp.concluir('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}><i data-lucide="check-circle-2"></i> Concluir liberação</button>
+            : `<button type="button" class="btn btn-primary cc-atualizar" onclick="LiberarMedicaoApp.concluir('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}><i data-lucide="check-circle-2"></i> Marcar como liberada</button>
                <button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.salvarConferencia('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}>Salvar retenções</button>`}
-          ${pode ? "" : `<span class="ctit-aviso">Conferir e concluir exigem o nível Editar da permissão Liberar medição.</span>`}
+          ${pode ? "" : `<span class="ctit-aviso">Conferir e marcar como liberada exigem o nível Editar da permissão Consultar liberações.</span>`}
         </div>
       </section></div>`;
+    },
+
+    notaHtml(it) {
+      const n = this.st.nota[it.id];
+      const N = window.NotaFiscalCheck;
+      let corpo;
+      if (!n || n.carregando) corpo = `<p class="tvm-sem">Lendo a nota fiscal anexada e o cadastro do CNPJ…</p>`;
+      else {
+        const sv = n.servico || {};
+        const e = n.empresa;
+        const cnaeFmt = (c) => (N && c && /^\d{7}$/.test(String(c).replace(/\D/g, "")) ? N.cnaeFmt(c) : String(c || ""));
+        const cnae = sv.cnaeNf
+          ? this.esc(cnaeFmt(sv.cnaeNf)) + ` <small class="tvm-sem">(da NF)</small>`
+          : (e && e.cnae ? this.esc(cnaeFmt(e.cnae) + " · " + (e.cnaeDesc || "")) + ` <small class="tvm-sem">(principal no cadastro do CNPJ; a NF não traz o CNAE)</small>` : "–");
+        const sec = e && (e.secundarios || []).length
+          ? `<details class="lbm-sec"><summary>${e.secundarios.length} CNAE(s) secundário(s)</summary>${e.secundarios.map((c) => this.esc(cnaeFmt(c.codigo) + " · " + (c.descricao || ""))).join("<br>")}</details>` : "";
+        const at = n.atividade;
+        const regra = at ? [at.inss ? "INSS 11%" : "", at.irrf ? "IRRF " + String(at.irrf).replace(".", ",") + "%" : "", at.csrf ? "PIS/COFINS/CSLL 4,65%" : ""].filter(Boolean).join(" · ") : "";
+        const linha = (rot, val) => val ? `<div class="tvm-campo"><span class="ctit-label">${this.esc(rot)}</span><strong>${val}</strong></div>` : "";
+        corpo = `<div class="mdc-grade">
+            ${linha("CNAE", cnae + sec)}
+            ${linha("Código do serviço (LC 116)", this.esc([sv.codigo, sv.codigoMunicipal ? "municipal " + sv.codigoMunicipal : ""].filter(Boolean).join(" · ")) + (sv.descricaoCodigo ? "<br><small>" + this.esc(sv.descricaoCodigo) + "</small>" : ""))}
+            ${linha("Código NBS", this.esc(sv.nbs))}
+            ${linha("Local da prestação", this.esc(sv.local))}
+            ${linha("Atividade (Conferência fiscal)", at ? this.esc(at.nome) + (regra ? `<br><small class="tvm-sem">costuma reter: ${this.esc(regra)}</small>` : `<br><small class="tvm-sem">sem retenção federal pela regra</small>`) : "")}
+          </div>
+          ${sv.descricao ? `<p><span class="ctit-label">Serviço prestado</span><br>${this.esc(sv.descricao)}</p>` : ""}
+          ${sv.complementares ? `<p><span class="ctit-label">Informações complementares da NF</span><br>${this.esc(sv.complementares)}</p>` : ""}
+          ${n.conflito ? `<p class="ctit-aviso">O serviço da NF não bate com as atividades (CNAE) do prestador: confira o enquadramento.</p>` : ""}
+          ${(n.avisos || []).map((a) => `<p class="ctit-aviso">${this.esc(a)}</p>`).join("")}
+          ${sv.arquivo ? `<p class="tvm-sem">Lido de ${this.esc(sv.arquivo)}.</p>` : ""}`;
+      }
+      return `<section class="ctit-bloco"><h3>Nota fiscal e serviço</h3>${corpo}</section>`;
     },
 
     corpoHtml() {
@@ -401,11 +540,11 @@
       return `<div id="lbm-tabela">${this.tabelaHtml()}</div><div id="lbm-det">${this.detalheHtml()}</div>`;
     },
 
-    pintarDetalhe() {
+    pintarDetalhe(descartarDigitado) {
       const el = document.getElementById("lbm-det");
       if (!el) return;
       // Mantém o que foi digitado nas retenções.
-      const digitado = this.st.abertoId ? this.lerRetencoesTela() : null;
+      const digitado = this.st.abertoId && !descartarDigitado && document.getElementById("lbm-ret-iss") ? this.lerRetencoesTela() : null;
       el.innerHTML = this.detalheHtml();
       if (digitado) {
         RET.forEach(([k]) => { const i = document.getElementById("lbm-ret-" + k); if (i && digitado[k] != null) i.value = digitado[k].toFixed(2).replace(".", ","); });
