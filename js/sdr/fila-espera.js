@@ -74,6 +74,16 @@
 #${ROOT} .fe-btns .is-ok { border-color: #105436; color: #105436; }
 #${ROOT} .fe-btns .is-rm { color: #b91c1c; }
 #${ROOT} .fe-vazio { color: #64748b; font-size: .86rem; padding: 18px 0; text-align: center; }
+#${ROOT} .fe-kpi small { display: block; font-size: .72rem; color: #94a3b8; margin-top: 2px; }
+.fe-id { display: inline-flex; align-items: center; gap: 4px; font-size: .7rem; font-weight: 700; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+.fe-id.cv { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
+#${ROOT} .fe-empty { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; margin-top: 14px; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 18px 20px; background: #fbfdfc; }
+#${ROOT} .fe-empty h4 { margin: 0 0 4px; font-size: 1rem; color: #105436; }
+#${ROOT} .fe-empty p { margin: 0 0 12px; color: #64748b; font-size: .84rem; }
+#${ROOT} .fe-passos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+#${ROOT} .fe-passo { display: flex; gap: 8px; align-items: flex-start; font-size: .82rem; color: #334155; }
+#${ROOT} .fe-passo b { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #105436; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: .74rem; }
+@media (max-width: 900px) { #${ROOT} .fe-empty, #${ROOT} .fe-passos { grid-template-columns: 1fr; } }
 .fe-ov { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 10050; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .fe-pop { background: #fff; border-radius: 14px; width: min(760px, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,.3); }
 .fe-pop-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; }
@@ -103,6 +113,7 @@
 .fe-cli { border: 1px solid #bbf7d0; background: #f0fdf4; border-radius: 8px; padding: 8px 11px; font-size: .85rem; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .fe-cli span { display: flex; flex-direction: column; line-height: 1.25; }
 .fe-cli small { color: #64748b; font-size: .74rem; }
+.fe-cli span.fe-id { display: inline-flex; flex-direction: row; width: auto; margin: 2px 6px 2px 0; vertical-align: middle; }
 .fe-emps { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 260px; overflow: auto; padding: 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .fe-emp { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; border: 1px solid transparent; cursor: pointer; }
 .fe-emp:hover { background: #f1f5f9; }
@@ -243,7 +254,7 @@
         hoje: ativos.filter((f) => servemHoje(f, this.emps, this.geo).length).length,
         venc: ativos.filter((f) => f.ate && f.ate <= lim).length
       };
-      const kpi = (id, rot, v, alerta) => `<button type="button" class="fe-kpi${alerta && v ? " is-alerta" : ""}${this.kpi === id ? " on" : ""}" data-fekpi="${id}"><span>${rot}</span><strong>${v}</strong></button>`;
+      const kpi = (id, rot, v, alerta, dica) => `<button type="button" class="fe-kpi${alerta && v ? " is-alerta" : ""}${this.kpi === id ? " on" : ""}" data-fekpi="${id}" title="Clique para filtrar"><span>${rot}</span><strong>${v}</strong>${dica ? `<small>${dica}</small>` : ""}</button>`;
       const L = this.linhas();
       const linhas = L.map((f) => {
         const it = this.interesseTxt(f);
@@ -253,7 +264,7 @@
         const venc = f.status === "ativo" && f.ate && f.ate <= lim;
         const st = f.status === "ativo" ? "" : `<span class="fe-chip cinza">${f.status === "atendido" ? "Atendido" : "Removido"}</span> `;
         return `<tr>
-          <td title="${esc(f.cliente_nome)} · ${esc(f.cliente_id)}">${st}<span class="fe-nome">${esc(f.cliente_nome || "")}</span><span class="fe-mini">${esc(f.cliente_id)}</span></td>
+          <td title="${esc(f.cliente_nome)} · ${esc(f.cliente_id)}">${st}<span class="fe-nome">${esc(f.cliente_nome || "")}</span><span class="fe-mini">${this.idTag(f.cliente_id)}</span></td>
           <td title="${esc(f.cidade || "")}">${esc(f.cidade ? f.cidade + (f.uf ? "/" + f.uf : "") : "—")}</td>
           <td title="${esc(it.title)}">${esc(it.txt)}</td>
           <td title="${esc(hoje.map((x) => x.emp.nome + ": " + x.lotes + " lote(s)" + (x.km != null ? " · " + x.km + " km" : "")).join("\n"))}">${nl ? `<span class="fe-chip ok">${nl} lote${nl > 1 ? "s" : ""}</span>` : `<span class="fe-mini" style="margin:0">nenhum</span>`}</td>
@@ -266,12 +277,20 @@
       }).join("");
       el.innerHTML = `<div class="fe-card">
         <div class="fe-topo"><div><h3>Fila de espera</h3>
-          <p class="fe-sub">Clientes aguardando lote. Quando um lote volta a ficar disponível (reserva técnica não conta) e serve para alguém da fila, abre o aviso para quem cadastrou; se não for visto em ${DIAS_TODOS} dias, aparece para todo o SDR.</p></div>
+          <p class="fe-sub">Clientes do Sienge e leads do CV aguardando lote. Quando um lote volta ao estoque e serve para alguém da fila, o Integra avisa quem cadastrou.</p></div>
           <div class="fe-acoes"><button type="button" class="btn btn-outline" data-featual>Atualizar</button><button type="button" class="btn btn-primary" data-fenovo>+ Incluir na fila</button></div></div>
-        <div class="fe-kpis">${kpi("", "Na fila", k.tot)}${kpi("pend", "Com aviso pendente", k.pend, true)}${kpi("hoje", "Com lote disponível hoje", k.hoje)}${kpi("venc", "Vencendo em 7 dias", k.venc, true)}</div>
-        <div class="fe-filtros"><input type="search" id="fe-busca" placeholder="Buscar cliente, CPF/CNPJ, cidade ou operador" value="${esc(this.filtro)}">
-          <label><input type="checkbox" data-fetodos ${this.todos ? "checked" : ""}> Mostrar atendidos e removidos</label></div>
-        ${this.carregando ? `<div class="fe-vazio">Carregando a fila…</div>` : L.length ? `<div class="fe-tab-wrap"><table class="cc-table">
+        <div class="fe-kpis">${kpi("", "Na fila", k.tot, false, "clientes aguardando")}${kpi("pend", "Com aviso pendente", k.pend, true, "lote voltou: falta retornar")}${kpi("hoje", "Com lote disponível hoje", k.hoje, false, "dá para oferecer agora")}${kpi("venc", "Vencendo em 7 dias", k.venc, true, "interesse perto do fim")}</div>
+        ${!this.carregando && !this.fila.length ? `<div class="fe-empty"><div>
+            <h4>A fila está vazia</h4>
+            <p>Cadastre quem quer um lote que hoje está esgotado. O Integra acompanha o estoque e avisa quando surgir um lote que serve.</p>
+            <div class="fe-passos">
+              <div class="fe-passo"><b>1</b><span>Busque o cliente no Sienge ou o lead no CV (nº do lead, e-mail ou telefone).</span></div>
+              <div class="fe-passo"><b>2</b><span>Marque os empreendimentos de interesse ou um raio a partir da cidade dele.</span></div>
+              <div class="fe-passo"><b>3</b><span>Quando um lote voltar, o aviso abre para você; sem retorno em ${DIAS_TODOS} dias, vai para todo o SDR.</span></div>
+            </div></div>
+            <button type="button" class="btn btn-primary" data-fenovo>+ Incluir o primeiro cliente</button></div>` : `<div class="fe-filtros"><input type="search" id="fe-busca" placeholder="Buscar cliente, CPF/CNPJ, cidade ou operador" value="${esc(this.filtro)}">
+          <label><input type="checkbox" data-fetodos ${this.todos ? "checked" : ""}> Mostrar atendidos e removidos</label></div>`}
+        ${!this.carregando && !this.fila.length ? "" : this.carregando ? `<div class="fe-vazio">Carregando a fila…</div>` : L.length ? `<div class="fe-tab-wrap"><table class="cc-table">
           <colgroup><col style="width:250px"><col style="width:140px"><col style="width:230px"><col style="width:110px"><col style="width:90px"><col style="width:95px"><col style="width:110px"><col style="width:115px"><col style="width:230px"></colgroup>
           <thead><tr><th>Cliente</th><th>Cidade</th><th>Interesse</th><th>Disponível hoje</th><th>Pedido em</th><th>Válido até</th><th>Cadastrado por</th><th>Avisos</th><th></th></tr></thead>
           <tbody>${linhas}</tbody></table></div>` : `<div class="fe-vazio">${this.fila.length ? "Nada com esse filtro." : "Ninguém na fila ainda. Use “+ Incluir na fila”."}</div>`}
@@ -344,8 +363,8 @@
         <div class="fe-pop-corpo">
           <section class="fe-sec">
             <div class="fe-sec-tit"><span class="fe-n">1</span>Cliente</div>
-            ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b><small>${F.cli.lead || /^CV-/.test(String(F.cli.id)) ? "lead do CV nº " + esc(String(F.cli.id).replace(/^CV-/, "")) + " (ainda não é cliente no Sienge)" : "código " + esc(F.cli.id)}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · sem cidade no cadastro (o raio não funciona)"}</small></span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
-              : `<div class="fe-busca"><input id="fe-q" placeholder="Nome, CPF/CNPJ, código do Sienge ou nº do lead do CV (#24837)" autocomplete="off" value="${esc(F.q || "")}"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
+            ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b><small>${this.idTag(F.cli.id)} ${F.cli.lead || /^CV-/.test(String(F.cli.id)) ? "lead (ainda não é cliente no Sienge)" : ""}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · sem cidade no cadastro (o raio não funciona)"}</small></span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
+              : `<div class="fe-busca"><input id="fe-q" placeholder="Nome, CPF/CNPJ, ID Sienge, ou ID CV (#nº do lead), e-mail ou telefone" autocomplete="off" value="${esc(F.q || "")}"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
                  <div id="fe-sugbox">${this.sugHtml()}</div>`}
           </section>
           <section class="fe-sec">
@@ -398,15 +417,20 @@
         if (t.hasAttribute("data-fesalva")) { guarda(); return this.salvar(); }
       };
     },
+    /* 22/12/2026 (Israel): de qual sistema vem o código, para facilitar a busca: "ID Sienge" ou "ID CV" (lead). */
+    idTag(id) {
+      const s = String(id == null ? "" : id);
+      if (!s) return "";
+      return /^CV-/.test(s) ? `<span class="fe-id cv" title="Número do lead no CV">ID CV ${esc(s.slice(3))}</span>` : `<span class="fe-id" title="Código do cliente no Sienge">ID Sienge ${esc(s)}</span>`;
+    },
     sugHtml() {
       const F = this.form || {}, L = F.sug || [];
       const fmt = (d) => { d = so(d); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d; };
       const msg = F.sugMsg ? `<div class="fe-sug-msg">${esc(F.sugMsg)}</div>` : "";
       if (!L.length) return msg;
-      const temLead = L.some((c) => c.lead);
       return `<div class="fe-sug">${L.map((c, i) => c.lead
-        ? `<button type="button" data-fesug="${i}"><span class="fe-tag cv">Lead CV</span> <b>#${esc(c.idlead)}</b> - ${esc(c.nome)}${c.cidade ? " · " + esc(c.cidade) + (c.uf ? "/" + esc(c.uf) : "") : ""}${c.situacao ? ` <small>· ${esc(c.situacao)}${c.motivo ? ": " + esc(c.motivo) : ""}</small>` : ""}</button>`
-        : `<button type="button" data-fesug="${i}">${temLead ? `<span class="fe-tag">Sienge</span> ` : ""}<b>${esc(c.id)}</b> - ${esc(c.name)}${c.cpf || c.cnpj ? " - " + esc(fmt(c.cpf || c.cnpj)) : ""}</button>`).join("")}</div>${msg}`;
+        ? `<button type="button" data-fesug="${i}">${this.idTag("CV-" + c.idlead)} ${esc(c.nome)}${c.cidade ? " · " + esc(c.cidade) + (c.uf ? "/" + esc(c.uf) : "") : ""}${c.situacao ? ` <small>· ${esc(c.situacao)}${c.motivo ? ": " + esc(c.motivo) : ""}</small>` : ""}</button>`
+        : `<button type="button" data-fesug="${i}">${this.idTag(c.id)} ${esc(c.name)}${c.cpf || c.cnpj ? " - " + esc(fmt(c.cpf || c.cnpj)) : ""}</button>`).join("")}</div>${msg}`;
     },
     pintarSug() { const b = document.getElementById("fe-sugbox"); if (b) b.innerHTML = this.sugHtml(); },
     filtrarBase() {
@@ -431,7 +455,8 @@
       const tot = C.totalCount || 0, lidos = C.loadedCount || base.length;
       F.sugMsg = carregando ? `Varrendo a base de clientes… ${lidos ? lidos.toLocaleString("pt-BR") + (tot ? " de " + tot.toLocaleString("pt-BR") : "") : ""}`.trim()
         : C.status === "error" && !base.length ? "Não foi possível carregar a base de clientes. Use o botão Buscar."
-        : !L.length ? "Nenhum cliente encontrado." : L.length > 50 ? `Mostrando 50 de ${L.length.toLocaleString("pt-BR")}. Digite mais para refinar.` : "";
+        : !L.length ? "Nenhum cliente do Sienge com esse nome. Lead do CV: clique em Buscar com o nº do lead, o e-mail ou o telefone (o CV não busca por nome)."
+        : (L.length > 50 ? `Mostrando 50 de ${L.length.toLocaleString("pt-BR")}. Digite mais para refinar. ` : "") + "Lista do Sienge. Lead do CV: Buscar com o nº do lead, o e-mail ou o telefone.";
       this.pintarSug();
       // Base ainda carregando: refaz a busca até terminar (os nomes vão aparecendo).
       if (carregando) this._tbase = setTimeout(() => this.filtrarBase(), 1000);
@@ -464,8 +489,8 @@
         const L = (r.data || []).slice(0, 12).concat(leads.map((l) => Object.assign({ lead: true }, l)));
         F.sugMsg = "";
         const porNome = !/^\d+$/.test(termo.replace(/[\s().+-]/g, "")) && termo.indexOf("@") < 0;
-        if (!L.length) { this.pintarSug(); return this.erroForm(porNome ? "Nenhum cliente no Sienge com esse nome. Lead do CV: busque pelo número (#24837), e-mail ou telefone (o CV não busca por nome)." : "Nenhum cliente no Sienge nem lead no CV."); }
-        if (porNome) F.sugMsg = "Não achou? Lead do CV se busca pelo número (#24837), e-mail ou telefone.";
+        if (!L.length) { this.pintarSug(); return this.erroForm(porNome ? "Nenhum cliente no Sienge com esse nome. Lead do CV: busque pelo número (#nº do lead), e-mail ou telefone (o CV não busca por nome)." : "Nenhum cliente no Sienge nem lead no CV."); }
+        if (porNome) F.sugMsg = "Não achou? Lead do CV se busca pelo número (#nº do lead), e-mail ou telefone.";
         if (L.length === 1) return this.escolherCliente(L[0]);
         F.sug = L; this.pintarSug();
       } catch (e) { F.sugMsg = ""; this.pintarSug(); this.erroForm("Não foi possível buscar: " + ((e && e.message) || e)); }
@@ -576,7 +601,7 @@
         const outro = dono && dono !== eu;
         const fo = fonesHtml(this.fones[String(f.cliente_id)]);
         return `<div class="fe-al">
-          <div class="fe-al-top"><strong>${esc(f.cliente_nome || "")} <span style="color:#64748b;font-weight:400">· ${esc(f.cliente_id || "")}${f.cidade ? " · " + esc(f.cidade) : ""}</span></strong>
+          <div class="fe-al-top"><strong>${esc(f.cliente_nome || "")} <span style="color:#64748b;font-weight:400">· ${this.idTag(f.cliente_id)}${f.cidade ? " · " + esc(f.cidade) : ""}</span></strong>
             ${outro ? `<span class="fe-al-tag">da fila de ${esc(dono.split("@")[0])} · sem retorno há mais de ${DIAS_TODOS} dias</span>` : ""}</div>
           <div><span class="fe-al-lote">🏡 ${esc(a.empreendimento || a.enterprise_id || "")} · lote ${esc(a.lote || a.unidade)}${a.km != null ? " · " + esc(String(a.km).replace(".", ",")) + " km da cidade do cliente" : ""}</span></div>
           <div class="fe-al-info">Voltou ao estoque em ${esc(dataBr(a.criado_em))}${fo ? " · " + fo : ""}${f.obs ? " · Obs.: " + esc(f.obs) : ""}</div>

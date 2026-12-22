@@ -25,6 +25,7 @@ const { dados } = require("../../lib/dados-servidor");
 const { adminDoPedido, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const COL = "comercial";
+const LEITURA_UNIDADES_V = 2;
 const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas", DOC_DISP = "cv_disponiveis";
 const ORCAMENTO_MS = 45000;
 const RESERVAS_CADA_MS = 2 * 3600 * 1000;
@@ -136,7 +137,9 @@ async function rodar(opcoes) {
   }
 
   // 2) unidades, uma vez por dia
-  if (!L.unidades || L.unidades.dia !== hoje) L.unidades = { dia: hoje, pagina: 0, total: null, m: {}, feito: false };
+  // 22/12/2026: "v" muda quando a leitura das situações muda; a leitura do dia é refeita (a de hoje veio sem nenhum
+  // lote à venda porque o CV passou a mandar a situação como código).
+  if (!L.unidades || L.unidades.dia !== hoje || L.unidades.v !== LEITURA_UNIDADES_V) L.unidades = { dia: hoje, v: LEITURA_UNIDADES_V, pagina: 0, total: null, m: {}, feito: false };
   const U = L.unidades;
   if (U.feito) { await salvar(); return Object.assign(log, log.etapa ? {} : { nada: "Tudo lido." }); }
   try {

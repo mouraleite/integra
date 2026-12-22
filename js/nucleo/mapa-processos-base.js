@@ -9019,6 +9019,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "Estoque do CV: a situação da unidade vem como código (1 disponível, 3 vendida, 4 bloqueada, 5 reservada); leitura do CV sem nenhum lote à venda é ignorada e fica o Sienge",
       "Lote com 20.000 m² ou mais (área bruta) não entra como disponível"
      ],
      "origem": [
@@ -9320,6 +9321,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "Cada cartão leva o nome do empreendimento (centro de custo) da base de estoque",
       "Mostra só a unidade, sem nome nem CPF do comprador"
      ],
      "origem": [
@@ -9376,6 +9378,7 @@ window.MAPA_PROCESSOS_BASE = {
       "CV CRM"
      ],
      "travas": [
+      "Todo cliente aparece com o código e o sistema de origem: ID Sienge ou ID CV (lead); lead do CV se busca pelo número, e-mail ou telefone (o CV não busca por nome)",
       "Acesso controlado também no banco (RLS)",
       "Busca de lead no CV só para quem tem o menu SDR"
      ],

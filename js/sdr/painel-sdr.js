@@ -170,7 +170,8 @@
       const ids = new Set(Object.keys(por));
       const semId = resL.filter((x) => !ids.has(String(x[6] || ""))).map((x) => [norm(x[7]).replace(/[^A-Z0-9]+/g, " ").trim(), chaveUn(x[8])]).filter((x) => x[0].length > 4);
       const reservadoPorNome = (e, k) => { const n = norm(e.nome).replace(/[^A-Z0-9]+/g, " "); return semId.some(([en, uk]) => uk === k && (n.indexOf(en) >= 0 || en.indexOf(n.split(" ").slice(-3).join(" ")) >= 0)); };
-      const cvE = disp && disp.e && !disp.vazio ? disp.e : null;
+      // 22/12/2026: leitura do CV sem nenhum lote à venda em nenhum empreendimento é leitura com defeito: fica o Sienge.
+      const cvE = disp && disp.e && !disp.vazio && Object.values(disp.e).some((x) => x && Array.isArray(x.d) && x.d.length) ? disp.e : null;
       this.fonteCv = { disponiveis: cvE ? disp.em : null, reservas: res && res.em ? res.em : null };
       Object.values(por).forEach((e) => {
         const c = cvE && cvE[e.id];
@@ -187,7 +188,15 @@
       this.emps = Object.values(por).filter((e) => e.lotes.length && !incorp.has(e.id)).sort((a, b) => b.lotes.length - a.lotes.length || a.nome.localeCompare(b.nome, "pt-BR"));
       this.emps.forEach((e) => e.lotes.sort(ordemLote));
       // 15/12/2026: loteamentos sem nenhum lote disponível (esgotados): são os que vão para a Fila de espera.
+      // 22/12/2026: nome de todo empreendimento (centro de custo) para os cartões de "Lotes que podem cair".
+      this.nomesEmp = {}; Object.values(por).forEach((e) => { this.nomesEmp[e.id] = e.nome; });
       this.empsEsgotados = Object.values(por).filter((e) => !e.lotes.length && !incorp.has(e.id)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    },
+    /* Nome do empreendimento no cartão: o da base de estoque pelo centro de custo; sem ele, "Centro de custo NNNNN". */
+    nomeCair(g) {
+      const id = String((g && g.empId) || "");
+      const n = (this.nomesEmp && this.nomesEmp[id]) || (g && g.emp !== "Sem empreendimento" ? g.emp : "");
+      return n ? (id && !String(n).includes(id) ? id + " · " : "") + nomeEmp(n) : (id ? "Centro de custo " + id : "Sem empreendimento");
     },
     empAtual() { return (this.emps || []).find((e) => e.id === this.empSel) || null; },
     cidadeDoEmp(e) { const p = String((e && e.nome) || "").split(" - "); return p.length > 1 ? p[0].trim() : ""; },
@@ -531,7 +540,7 @@
       const selo = (f) => f <= 0 ? `<span class="sp-selo v">já pode cair</span>` : f <= 7 ? `<span class="sp-selo s">${f} dia${f > 1 ? "s" : ""}</span>` : `<span class="sp-selo t">${f} dias</span>`;
       return `<div class="sp-card">${titulo.replace("próximos 30 dias</h3>", "próximos 30 dias · " + total + " lote" + (total > 1 ? "s" : "") + "</h3>")}
         <div class="sp-cair-grid">${C.grupos.map((g) => { const n = C.interesse[String(g.empId)] || 0; return `<div class="sp-cair-emp">
-          <div class="sp-cair-cab"><b>${esc(g.emp)}</b><small>${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
+          <div class="sp-cair-cab"><b>${esc(this.nomeCair(g))}</b><small>${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
           ${n ? `<span class="sp-cair-int">${n} na fila de espera</span>` : ""}
           <table class="cc-table"><thead><tr><th>Unidade</th><th>Motivo</th><th>Pode cair em</th><th></th></tr></thead><tbody>
           ${g.itens.map((it) => `<tr><td>${esc(it.unidade)}</td><td>${esc(it.motivos.join(" + "))}</td><td>${br(it.data)}</td><td>${selo(it.faltam)}</td></tr>`).join("")}
