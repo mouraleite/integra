@@ -117,12 +117,18 @@
       });
       return (this.vvMemo[k] = { cat, fluxo, ind, vgvVend, vgvTotal, lotes, planos: curto + longo > 0 ? { curto: (curto / (curto + longo)) * 100, longo: (longo / (curto + longo)) * 100 } : null });
     },
+    /** TIR anual em % a partir da mensal; null quando não existe ou passa de 10.000% a.a. (quem quase não investe, ex.: parceiro do Jardim dos Ipês III: a tela mostra "–"). 22/12/2026, pedido do Marcelo. */
+    tirLegivel(tirM) {
+      if (tirM == null || !isFinite(tirM) || tirM <= -1) return null;
+      const a = (Math.pow(1 + tirM, 12) - 1) * 100;
+      return a > 10000 ? null : a;
+    },
     /** Indicadores de um fluxo mensal da viabilidade (mesmas contas do cálculo da viabilidade), para as visões empreendedor e parceiro. */
     vvIndFluxo(cf, doc, receita) {
       const V = window.OrionViabilidadeCalc;
       const tma = (Number(doc.taxa_desconto_vpl) || 12) / 100, tm = Math.pow(1 + tma, 1 / 12) - 1;
       let tirM = V.irr ? V.irr(cf) : null, tirA = null;
-      if (tirM == null || !isFinite(tirM) || tirM <= -1) tirM = null; else tirA = (Math.pow(1 + tirM, 12) - 1) * 100;
+      tirA = this.tirLegivel(tirM); if (tirA == null) tirM = null;
       let mtirM = 0, mtirA = 0; const mv = V.mirr ? V.mirr(cf, tm, tm) : null;
       if (mv && !isNaN(mv)) { mtirA = (Math.pow(1 + mv, 12) - 1) * 100; mtirM = mv * 100; }
       let acc = 0, mn = cf.length ? cf[0] : 0, idx = 0; const acum = cf.map((v) => (acc += v));
