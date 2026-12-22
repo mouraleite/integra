@@ -3,7 +3,8 @@
  * Uma tela só da Pessoas (tab "orion-novo-pessoal"), com três abas:
  *   - Quadro de pessoas (orion-novo-pessoal-quadro.js): uma linha por pessoa ou vaga, a empresa toda, por ciclo;
  *   - Premissas de pessoal (este arquivo): dissídio, salário mínimo de SP (pró-labore), encargos, benefícios e eventos por
- *     regime, tabelas do INSS e do IR, componente → plano financeiro e centros reembolsáveis;
+ *     regime, tabelas do INSS e do IR, componente → plano financeiro e centros reembolsáveis (reembolso.centros[]:
+ *     { cc, ccObra, planoSpe, quem }; os textos antigos obra e spe ficam gravados, sem efeito);
  *   - Orçamento de pessoal detalhado (orion-novo-pessoal-detalhe.js): diretoria › departamento › centro › pessoa.
  * As contas ficam em orion-novo-pessoal-calc.js (OrionNovoPessoalCalc, funções puras).
  *
@@ -90,6 +91,7 @@
   .npe-selo.is-vaga { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
   .npe-selo.is-estudo { background: #f1f5f9; color: #475569; border: 1px dashed #94a3b8; }
   .npe-selo.is-sem { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .npe-falta + .npe-falta { margin-top: -4px; }
   .npe-selo.is-05 { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
   `;
 
@@ -444,24 +446,120 @@
         <div class="cc-scroll" style="max-height:none;max-width:900px"><table class="cc-table npe-tab"><colgroup><col style="width:280px"><col></colgroup>
         <thead><tr><th>Componente</th><th>Plano financeiro</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     },
+    // ---------- centros reembolsáveis (22/12/2026: devolução da SPE, a mesma regra do acerto do Mútuo) ----------
+    centrosSienge() { return (window.AppState && (window.AppState.cachedCostCenters || window.AppState.costCenters)) || []; },
+    empDoCentro(cc) { const c = this.centrosSienge().find((x) => String(x.id) === String(cc)); return c ? String(c.idCompany != null ? c.idCompany : c.companyId || '') : ''; },
+    nomeEmpresa(id) { const c = id ? ((window.AppState && window.AppState.companies) || []).find((x) => String(x.id) === String(id)) : null; return c ? String(c.tradeName || c.name || '') : ''; },
+    /** Quem devolve o custo de um centro reembolsável (texto): a SPE dona do centro da obra. "" = não é reembolsável ou falta a obra. */
+    quemDevolve(cc, P) {
+      const x = M().centroReembolso(cc, P || this.premissa());
+      return !x || !x.ccObra ? '' : x.quem || this.nomeEmpresa(this.empDoCentro(x.ccObra)) || this.nomeCc(x.ccObra) || 'centro ' + x.ccObra;
+    },
+    /** Selo REEMBOLSÁVEL com o nome de quem devolve. */
+    seloRee(cc) {
+      const q = this.quemDevolve(cc);
+      return `<span class="npe-selo is-ree" title="${esc(q ? `${q} devolve o custo à Moura Leite no mesmo mês` : 'Falta escolher a obra em Premissas de pessoal › Centros reembolsáveis')}">REEMBOLSÁVEL${q ? ' · ' + esc(q) : ' · falta a obra'}</span>`;
+    },
+    /** Contas da devolução de um centro que o cadastro de Departamentos não libera para Pessoas: [{cc, plano}]. */
+    contasPresas(x, P) {
+      const cad = this.D && this.D.cad, dp = this.depPessoas(), re = (P || {}).reembolso || {};
+      if (!cad || !dp) return [];
+      const l = [[x.cc, re.plano]].concat(x.ccObra ? [[x.ccObra, x.planoSpe || M().PLANO_SPE], [x.cc, M().PLANO_ENTRADA]] : []);
+      return l.filter(([cc, pl]) => pl && !C().lancamentoPermitido(cad, dp.id, cc, pl)).map(([cc, plano]) => ({ cc: String(cc), plano: String(plano) }));
+    },
+    /** Pessoas e vagas do quadro que passam pelo centro no ano. */
+    genteDoCc(cc) {
+      const l = this.q ? this.q().pessoas : ((this.D.q && this.D.q.itens.pessoas) || []);
+      return l.map((p, i) => ({ p, i })).filter(({ p }) => !p.excluido && (String(p.cc) === String(cc) || (p.movs || []).some((m) => m.tipo === 'transferencia' && String(m.cc) === String(cc))));
+    },
     premReembolso() {
-      const P = this.pf.P, re = P.reembolso || (P.reembolso = { plano: '', centros: [] });
-      const ro = this.pode();
-      const rows = (re.centros || []).map((x, i) => `<tr><td><b>${esc(x.cc)}</b> ${esc(this.nomeCc(x.cc))}</td><td class="is-cel">${this.inP(`reembolso.centros.${i}.obra`, 'txt', { ph: 'obra' })}</td><td class="is-cel">${this.inP(`reembolso.centros.${i}.spe`, 'txt', { ph: 'SPE que reembolsa' })}</td><td class="is-cel">${ro ? `<button type="button" class="btn btn-outline" style="height:28px;padding:0 8px" onclick="OrionNovoPessoalApp.tirarItem('reembolso.centros',${i})">✕</button>` : ''}</td></tr>`).join('');
-      return `<div class="npe-bloco"><h4>Funcionário reembolsável</h4><p class="npe-exp">Centro de custo da MLDU criado para a obra de uma SPE: a MLDU contrata e paga, e a SPE reembolsa. Toda pessoa num destes centros é reembolsável: o custo total dela vai <b>inteiro</b> para o plano abaixo, no centro dela, e nada vai para o 05.04. O plano de Despesas Reembolsáveis fica fora do grupo 05.04 da Visão DFC.</p>
-        <label class="npe-l" style="max-width:520px;margin-bottom:12px">Plano das despesas reembolsáveis${this.selPlano('reembolso.plano')}</label>
-        <div class="cc-scroll" style="max-height:none"><table class="cc-table npe-tab"><colgroup><col><col style="width:220px"><col style="width:220px"><col style="width:50px"></colgroup>
-        <thead><tr><th>Centro de custo (MLDU)</th><th>Obra</th><th>SPE que reembolsa</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="text-align:center;padding:14px">Nenhum centro reembolsável.</td></tr>'}</tbody></table></div>
-        ${ro ? `<div style="margin-top:10px;max-width:520px" id="npe-ree-inc"></div>` : ''}
-        <p class="onc-mini" style="font-size:0.72rem;color:#64748b;margin-top:8px">O cadastro de centros do Integra não liga o centro da MLDU à obra da SPE, por isso não há sugestão automática: Pessoas inclui os centros aqui.</p></div>`;
+      const P = this.pf.P, re = P.reembolso || (P.reembolso = { plano: '', centros: [] }), ro = this.pode();
+      const nomeP = ({ p, i }) => (p.vaga ? `Vaga · ${p.cargo || 'sem cargo'}` : this.nomeVis(p, i));
+      const rows = (re.centros || []).map((x, i) => {
+        const g = this.genteDoCc(x.cc), quem = this.quemDevolve(x.cc, P), antigo = !x.ccObra && (x.obra || x.spe) ? `anotado antes: ${[x.obra, x.spe].filter(Boolean).join(' · ')}` : '';
+        const nomes = g.map(nomeP).join(', ');
+        return `<tr${x.ccObra ? '' : ' class="is-alerta"'}><td title="${esc(x.cc + ' ' + this.nomeCc(x.cc))}"><b>${esc(x.cc)}</b> ${esc(this.nomeCc(x.cc))}</td>
+          <td class="npe-quebra">${quem ? `<b>${esc(quem)}</b>` : 'Escolha a obra ao lado'}${antigo ? `<br><span class="onc-mini">${esc(antigo)}</span>` : ''}</td>
+          <td class="is-cel">${this.ccBotao(x.ccObra || '', ro ? `OrionNovoPessoalApp.escolherCc(this,{obra:${i}})` : '')}</td>
+          <td class="is-cel">${x.ccObra ? this.selPlano(`reembolso.centros.${i}.planoSpe`).replace('<option value="">— não lançar —</option>', '') : ''}</td>
+          <td class="npe-quebra" title="${esc(nomes)}">${g.length ? `<b>${g.length}</b> · ${esc(nomes)}` : '<span class="onc-mini">ninguém no quadro</span>'}</td>
+          <td class="is-cel">${ro ? `<button type="button" class="btn btn-outline" style="height:28px;padding:0 8px" title="Tirar da lista" onclick="OrionNovoPessoalApp.tirarItem('reembolso.centros',${i})">✕</button>` : ''}</td></tr>`;
+      }).join('');
+      // avisos: obra a escolher, obra da própria MLDU, conta presa no cadastro e centro de obra da MLDU com gente, fora da lista
+      const av = [], cs = re.centros || [];
+      if (cs.length && !re.plano) av.push('Escolha a <b>conta da despesa na Moura Leite</b>: sem ela o custo reembolsável não é lançado.');
+      const semObra = cs.filter((x) => !x.ccObra);
+      if (semObra.length) av.push(`Sem o centro da obra na SPE: <b>${semObra.map((x) => esc(x.cc)).join(', ')}</b>. A despesa é lançada, mas a devolução não.`);
+      cs.filter((x) => x.ccObra && this.empDoCentro(x.ccObra) && this.empDoCentro(x.ccObra) === this.empDoCentro(x.cc)).forEach((x) => av.push(`O centro da obra <b>${esc(x.ccObra)}</b> é da mesma empresa do centro ${esc(x.cc)}: escolha o centro da SPE.`));
+      const presas = [...new Set([].concat(...cs.map((x) => this.contasPresas(x, P).map((y) => y.plano))))];
+      if (presas.length) av.push(`Conta não liberada para o departamento Pessoas no cadastro de Departamentos: <b>${presas.map((p) => esc(p + ' ' + this.nomePl(p))).join(', ')}</b>. A Controladoria precisa liberar antes de lançar.`);
+      const naLista = new Set(cs.map((x) => String(x.cc))), pessoas = this.q ? this.q().pessoas : [];
+      const fora = [...new Set(pessoas.filter((p) => !p.excluido).map((p) => String(p.cc || '')))].filter((cc) => cc && !naLista.has(cc) && !/^[79]/.test(cc) && /\bMLDU\b/i.test(this.nomeCc(cc)));
+      if (fora.length) av.push(`Há gente em centro de obra da MLDU que não está na lista: <b>${fora.map((cc) => esc(cc + ' ' + this.nomeCc(cc))).join(', ')}</b>. Se a SPE devolve esse custo, inclua o centro.`);
+      const entrada = M().PLANO_ENTRADA;
+      return `<div class="npe-bloco"><h4>Funcionário reembolsável: a Moura Leite paga e a SPE devolve</h4>
+        <ol class="npe-exp" style="margin:0 0 10px;padding-left:18px;line-height:1.6">
+          <li><b>No Quadro</b>, cadastre a pessoa normalmente e escolha o centro da MLDU na obra. Não há nada a marcar na pessoa.</li>
+          <li><b>Aqui</b>, confira se esse centro está na lista e qual SPE devolve. Toda pessoa do centro entra sozinha.</li>
+          <li><b>No Lançar</b>, o Integra põe a despesa na Moura Leite, a despesa na SPE e a entrada da devolução, no mesmo mês e com o mesmo valor (a regra do acerto do Mútuo).</li></ol>
+        ${av.map((t) => `<div class="npe-falta">${t}</div>`).join('')}
+        <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:12px"><label class="npe-l" style="width:420px;max-width:100%">Conta da despesa na Moura Leite${this.selPlano('reembolso.plano')}</label>
+          <div class="npe-l">Conta da entrada na Moura Leite<span style="height:36px;display:flex;align-items:center;font-weight:400;color:#1c2e24">${esc(entrada + ' ' + this.nomePl(entrada))}</span></div></div>
+        <div class="cc-scroll" style="max-height:none"><table class="cc-table npe-tab"><colgroup><col><col style="width:190px"><col style="width:260px"><col style="width:240px"><col style="width:220px"><col style="width:46px"></colgroup>
+        <thead><tr><th>Centro da MLDU (onde a pessoa está)</th><th>Quem devolve</th><th>Centro da obra na SPE</th><th>Conta da despesa na SPE</th><th>Pessoas neste centro</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" style="text-align:center;padding:14px;white-space:normal">Nenhum centro reembolsável. Use "Trazer do Mútuo" ou inclua um centro abaixo.</td></tr>'}</tbody></table></div>
+        ${ro ? `<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="width:520px;max-width:100%" id="npe-ree-inc"></div>
+          <button type="button" class="btn btn-outline" style="height:40px" title="Traz os centros de folha e a SPE de cada um das configurações do Mútuo (Financeiro)" onclick="OrionNovoPessoalApp.trazerDoMutuo()"${this.lendoMutuo ? ' disabled' : ''}>${this.lendoMutuo ? 'Lendo o Mútuo…' : 'Trazer do Mútuo'}</button></div>` : ''}</div>`;
     },
     ligarReembolso() {
       const box = document.getElementById('npe-ree-inc');
       if (!box || !window.MlSelectUnico) return;
       const ja = ((this.pf.P.reembolso || {}).centros || []).map((x) => String(x.cc));
       const items = Object.keys((this.D.cad && this.D.cad.nomesCc) || {}).filter((cc) => ja.indexOf(cc) < 0).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).map((cc) => ({ id: cc, label: this.nomeCc(cc) }));
-      box.innerHTML = window.MlSelectUnico.html({ id: 'npe-ree-cc', label: 'Incluir centro reembolsável', items, selectedId: '', largura: '520px' });
-      window.MlSelectUnico.bind('npe-ree-cc', { onSelect: (id) => { if (!id) return; const re = this.pf.P.reembolso; re.centros = (re.centros || []).concat([{ cc: id, obra: '', spe: '' }]); this.pf.sujo = true; this.render(); } });
+      box.innerHTML = window.MlSelectUnico.html({ id: 'npe-ree-cc', label: 'Incluir centro da MLDU', items, selectedId: '', largura: '100%' });
+      window.MlSelectUnico.bind('npe-ree-cc', { onSelect: (id) => { if (!id) return; const re = this.pf.P.reembolso; re.centros = (re.centros || []).concat([{ cc: id, ccObra: '', planoSpe: M().PLANO_SPE }]); this.pf.sujo = true; this.render(); } });
+      if (window.lucide) window.lucide.createIcons(); // a seta da lista entra depois do render
+    },
+    /** Na escolha da obra só aparecem centros de outra empresa (a SPE); sem a empresa no cadastro, o centro aparece. */
+    centroDeOutraEmpresa(i, cc) {
+      const x = ((this.pf.P.reembolso || {}).centros || [])[i], a = x ? this.empDoCentro(x.cc) : '', b = this.empDoCentro(cc);
+      return !a || !b || a !== b;
+    },
+    /** Centro da obra na SPE escolhido na lista: guarda também o nome de quem devolve. */
+    setObraRee(i, cc) {
+      const x = ((this.pf.P.reembolso || {}).centros || [])[i];
+      if (!x || !this.pode()) return;
+      if (M().ehReembolsavel(cc, this.pf.P)) return toast('Esse é um centro reembolsável da lista. Escolha o centro da obra na SPE.', 'error');
+      x.ccObra = String(cc); x.quem = this.nomeEmpresa(this.empDoCentro(cc)); if (!x.planoSpe) x.planoSpe = M().PLANO_SPE;
+      this.pf.sujo = true; this.render();
+    },
+    /** Lê as empresas e centros do Mútuo (configuracoes "mutuo/estrutura", só leitura) e põe na lista os centros de folha. Só vale ao gravar as premissas. */
+    async trazerDoMutuo() {
+      if (!this.pode() || this.lendoMutuo) return;
+      this.lendoMutuo = true; this.render();
+      let msg = '', tipo = 'success';
+      try {
+        if (!window.DadosNucleo || !window.DadosNucleo.lerConfiguracao) throw new Error('O banco do Integra não está disponível.');
+        let v = await window.DadosNucleo.lerConfiguracao('mutuo/estrutura');
+        if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+        const l = ((v && v.acerto) || []).filter((c) => c.tipo === 'folha' && c.titulo && Number(c.titulo.costCenterId));
+        if (!l.length) throw new Error('O Mútuo não tem centros de folha gravados (Financeiro › Mútuo › Configurações).');
+        const re = this.pf.P.reembolso || (this.pf.P.reembolso = { plano: '', centros: [] });
+        re.centros = re.centros || [];
+        let novos = 0, completos = 0; const difs = [];
+        l.forEach((c) => (c.ccIds || []).forEach((id) => {
+          const cc = String(id), ccObra = String(c.titulo.costCenterId), planoSpe = String(c.titulo.paymentCategoriesId || M().PLANO_SPE);
+          const quem = String((((v.empresas || {})[c.empresa]) || {}).nome || '') || this.nomeEmpresa(this.empDoCentro(ccObra));
+          const x = re.centros.find((y) => String(y.cc) === cc);
+          if (!x) { re.centros.push({ cc, ccObra, planoSpe, quem }); novos++; }
+          else if (!x.ccObra) { Object.assign(x, { ccObra, planoSpe, quem }); completos++; }
+          else if (String(x.ccObra) !== ccObra || String(x.planoSpe || M().PLANO_SPE) !== planoSpe) difs.push(cc);
+        }));
+        if (!re.plano) { const p = String((l[0].planosDespesa || [])[0] || ''); if (p && this.nomePl(p)) { re.plano = p; completos++; } }
+        if (novos || completos) this.pf.sujo = true;
+        msg = novos || completos ? `${novos} centro(s) incluído(s)${completos ? ` e ${completos} campo(s) completado(s)` : ''}. Confira e clique em Gravar premissas.` : 'A lista já está igual ao Mútuo.';
+        if (difs.length) { msg = `${novos || completos ? msg + ' ' : ''}Diferente do Mútuo e mantido como está: ${difs.join(', ')}.`; tipo = 'warning'; }
+      } catch (e) { msg = e.message || String(e); tipo = 'error'; }
+      this.lendoMutuo = false; this.render(); toast(msg, tipo);
     },
     regimeBenef(i, r, on) {
       const b = this.pf.P.beneficios[i]; const s = new Set(b.regimes || []);
