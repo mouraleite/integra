@@ -125,8 +125,11 @@
     const o = {}, dig = (c) => { const [e, x] = c.split('|'), n = x.replace(/\D/g, '').replace(/^0+/, ''); return n.length >= 5 ? `${e}|${n}` : c; };
     // a mesma conta em mais de um cadastro do Sienge (037837670-5 e 37837670-5) soma no maior saldo
     const por = {}; Object.keys(i).sort((x, y) => Math.abs(i[y]) - Math.abs(i[x])).forEach((k) => { const d = dig(k); if (por[d]) { i[por[d]] += i[k]; delete i[k]; } else por[d] = k; });
-    const livre = new Set(Object.keys(i)), l = Object.keys(a).filter((c) => { const k = i[c] != null ? c : por[dig(c)]; if (!k) return true; mais(o, k, a[c]); livre.delete(k); return false; });
-    l.forEach((c) => { const j = [...livre].find((k) => k.split('|')[0] === c.split('|')[0] && Math.abs(a[c]) > 0.004 && Math.abs(a[c] - i[k]) < 0.005); if (j) { livre.delete(j); o[j] = a[c]; } else mais(o, c, a[c]); });
+    const livre = new Set(Object.keys(i)), alvo = (c) => (i[c] != null ? c : por[dig(c)]), emp = (c) => c.split('|')[0];
+    const passa = (l, acha) => l.filter((c) => { const k = acha(c); if (!k) return true; mais(o, k, a[c]); livre.delete(k); return false; });
+    let l = passa(Object.keys(a), (c) => { const k = alvo(c); return k && Math.abs(a[c] - i[k]) < 1 ? k : ''; });   // mesma conta, mesmo saldo
+    l = passa(l, (c) => (Math.abs(a[c]) > 0.004 ? [...livre].find((k) => emp(k) === emp(c) && Math.abs(a[c] - i[k]) < 0.005) : ''));   // aplicação: só o saldo casa
+    passa(l, alvo).forEach((c) => mais(o, c, a[c]));
     return o;
   }
 

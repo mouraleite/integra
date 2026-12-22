@@ -719,11 +719,11 @@
           <span class="bp-fonte">${conferir ? 'Mês da carga do Power BI: dá para calcular e comparar, não para fechar.' : ensaio ? `${rotM(mes)} ainda não terminou: dá para calcular e conferir como ensaio; nada é gravado.` : nFech === N ? `<b>${rotM(mes)} completo</b>: já aparece em todas as abas.` : `${nFech} de ${N} passos fechados.`}</span></div>
         ${this.lendo && this.passo ? `<p class="bp-fonte">${esc(this.passo)}</p>` : ''}
         ${this.msg ? `<p class="bp-msg">${esc(this.msg)}</p>` : ''}
-        <div class="cc-scroll bp-quadro-scroll"><table class="cc-table bp-tab bp-quadro"><colgroup><col><col style="width:140px"><col style="width:125px"><col style="width:125px"><col style="width:130px"><col style="width:235px"></colgroup>
+        <div class="cc-scroll bp-quadro-scroll"><table class="cc-table bp-tab bp-quadro"><colgroup><col><col style="width:130px"><col style="width:155px"><col style="width:155px"><col style="width:135px"><col style="width:235px"></colgroup>
           <thead><tr><th>Passo</th><th>Situação</th><th class="is-right">Valor</th><th class="is-right">${conferir ? 'Power BI' : rotM(histMes)}</th><th>Conferência</th><th></th></tr></thead>
           <tbody>${linhasQuadro}
           <tr class="bp-total"><td>Saldo (PL) dos passos calculados</td><td>${tot.n} de ${N - 1}</td><td class="is-right">${tot.n ? fmt(tot.v) : '–'}</td><td class="is-right">${fmt(totH)}</td><td></td><td></td></tr></tbody></table></div>
-        <p class="bp-nota">Individual, carteira a valor presente, todas as empresas. Clique num passo para ver o detalhe${adm ? ', a conferência e os valores que são digitados' : ''}.</p>
+        <p class="bp-nota">Individual, carteira a valor presente, todas as empresas; Distribuições do mês não entram no saldo. Clique num passo para ver o detalhe${adm ? ', a conferência e os valores que são digitados' : ''}.</p>
       </div>${det}`;
     }
   };
