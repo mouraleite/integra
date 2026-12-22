@@ -351,7 +351,7 @@
         ? (it.anexos || []).map((a) => `<button type="button" class="btn btn-secondary lbm-anexo" onclick="LiberarMedicaoApp.abrirAnexo('${this.esc(it.id)}','${this.esc(a.attachmentNumber)}')">
             <i data-lucide="paperclip"></i> ${this.esc(a.name)}</button>`).join("")
         : `<span class="ctit-aviso">A medição não tem documentos anexados no Sienge.</span>`;
-      return `<section class="ctit-bloco" id="lbm-detalhe">
+      return `<div id="lbm-detalhe"><section class="ctit-bloco">
         <h3>Medição nº ${this.esc(it.measurementNumber)} · ${this.esc(it.documentId + " " + it.contractNumber)} · ${this.esc(it.credorNome || "")}</h3>
         <div class="mdc-grade">
           ${this.campo("Credor", this.esc((it.credorId != null ? it.credorId + " - " : "") + (it.credorNome || "—")))}
@@ -365,17 +365,22 @@
           ${this.campo("Forma de pagamento", this.esc(it.formaPagamento || "—"))}
           ${this.campo("Boleto", boleto ? this.moeda(boleto) + (Math.abs(boleto - nf) >= 0.01 ? " (diferença " + this.moeda(nf - boleto) + ")" : "") : "—")}
         </div>
+      </section>
+      <section class="ctit-bloco">
         <h3>Documentos</h3>
         <div class="mdc-acoes">${anexos}</div>
+      </section>
+      <section class="ctit-bloco">
         <h3>Retenções <small class="tvm-sem">${this.esc(fonte)}</small></h3>
-        <div class="mdc-grade">${retInputs}
-          <label class="tvm-campo lbm-check"><span class="ctit-label">ISS retido na fonte</span>
-            <span><input type="checkbox" id="lbm-iss-retido"${r.issRetido ? " checked" : ""}${travado}> sim${r.issAliquota ? " · alíquota " + this.esc(String(r.issAliquota).replace(".", ",")) + "%" : ""}</span></label>
-        </div>
+        <div class="mdc-grade">${retInputs}</div>
+        <label class="lbm-check"><input type="checkbox" id="lbm-iss-retido"${r.issRetido ? " checked" : ""}${travado}>
+          ISS retido na fonte${r.issAliquota ? " (alíquota da NF " + this.esc(String(r.issAliquota).replace(".", ",")) + "%)" : ""}</label>
         <p class="mdc-resumo" id="lbm-totais">Total de retenções <strong>${this.moeda(tr)}</strong> · Líquido a pagar <strong>${this.moeda(liquido)}</strong>
           ${boleto && Math.abs(boleto - liquido) >= 0.01 ? ` <span class="ctit-aviso">O boleto (${this.moeda(boleto)}) difere do líquido em ${this.moeda(boleto - liquido)}.</span>` : ""}</p>
+      </section>
+      <section class="ctit-bloco">
         <h3>Sienge</h3>
-        <p>${situacao} <button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.verificarSienge('${this.esc(it.id)}')"><i data-lucide="refresh-cw"></i> Verificar</button></p>
+        <div class="mdc-acoes"><span>${situacao}</span> <button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.verificarSienge('${this.esc(it.id)}')"><i data-lucide="refresh-cw"></i> Verificar</button></div>
         ${concluida ? `<p>Liberação concluída por ${this.esc(it.liberadoPor || "—")} em ${this.dataBr(it.liberadoEm)}${it.divergenciaTitulo ? ` <span class="ctit-aviso">(valor do título diferente do líquido esperado: ${this.moeda(it.valorTitulos)} × ${this.moeda(it.liquidoEsperado)})</span>` : ""}.</p>`
           : `<p class="tvm-sem">A integração do Sienge não libera medição: faça a liberação no Sienge com os dados e as retenções acima (ela gera o título) e clique em Concluir. O Integra confere o título gerado e compara com o líquido.</p>`}
         ${s.msg[it.id] ? `<p class="ctit-aviso">${this.esc(s.msg[it.id])}</p>` : ""}
@@ -386,7 +391,7 @@
                <button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.salvarConferencia('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}>Salvar retenções</button>`}
           ${pode ? "" : `<span class="ctit-aviso">Conferir e concluir exigem o nível Editar da permissão Liberar medição.</span>`}
         </div>
-      </section>`;
+      </section></div>`;
     },
 
     corpoHtml() {
