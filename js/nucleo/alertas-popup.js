@@ -302,6 +302,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há Contatado, Não serve, Ver diagnóstico e Decidir depois.</p>`
     },
     {
+      id: "reneg-baixa-acordo",
+      nome: "Pedido de baixa do acordo",
+      quando: "No login e a cada 15 minutos, enquanto houver pedido sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
+      logica: "O operador pede a baixa de uma proposta de acordo gravada (sem sinal pago) para recomeçar a simulação. Nada é apagado: Cancelar a proposta muda o status para cancelada e registra a ocorrência; Recusar limpa o pedido e avisa nas ocorrências.",
+      quem: "Só o ADMINISTRADOR PRINCIPAL.",
+      titulo: "Pedidos de baixa do acordo",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO · título 9044</strong><span>Pedido por OPERADOR EXEMPLO em 22/12/2026 10:00</span><span>Motivo: refazer a simulação com o sinal por boleto</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Abrir a ficha, Cancelar a proposta e Recusar.</p>`
+    },
+    {
       id: "reneg-resposta-operador",
       nome: "Resposta do gestor ao pedido de liberação",
       quando: "Assim que o gestor escreve ao operador ou decide (libera ou recusa) um pedido de liberação de acordo dele. Abre uma vez por resposta.",
@@ -376,7 +386,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["aditamento-vencimento", "lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila"],
+  COM_CHAVE: ["aditamento-vencimento", "lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila", "reneg-baixa-acordo"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

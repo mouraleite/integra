@@ -26548,7 +26548,7 @@ window.renegCancelarPropostaGravada = async function() {
   if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago) return;
   if (!window.renegPodeCancelarProposta()) { alert("Só o administrador pode cancelar uma proposta gravada."); return; }
   const motivo = typeof window.renegPedirMotivoCancelamento === "function"
-    ? await window.renegPedirMotivoCancelamento(p)
+    ? await window.renegPedirMotivoCancelamento(p, { motivo: p.baixaPedida ? "Baixa pedida por " + (p.baixaPedida.por || "") + ": " + (p.baixaPedida.motivo || "") : "" })
     : String(prompt("Motivo do cancelamento da proposta gravada em " + renegIsoBr(p.dataBase) + ":") || "").trim();
   if (!motivo || motivo.length < 5) return;
   const u = (window.AppState && AppState.currentUser) || {};
@@ -26565,6 +26565,43 @@ window.renegCancelarPropostaGravada = async function() {
   alert("Proposta cancelada e registrada nas ocorrências.");
   const voltar = document.getElementById("btn-back-to-details-reneg");
   if (voltar) voltar.click();
+};
+// 22/12/2026: o operador pede a baixa da proposta gravada (sem sinal pago) para recomeçar; o administrador cancela.
+window.renegPedirBaixaAcordo = async function() {
+  const p = renegPropostaAtual();
+  if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago) { alert("Esta proposta não pode mais ter a baixa pedida (sinal já pago ou proposta encerrada)."); return; }
+  if (p.baixaPedida) { alert("A baixa já foi pedida e está com o administrador."); return; }
+  const motivo = typeof window.renegPedirMotivoCancelamento === "function"
+    ? await window.renegPedirMotivoCancelamento(p, { baixa: true })
+    : String(prompt("Motivo do pedido de baixa do acordo:") || "").trim();
+  if (!motivo || motivo.length < 5) return;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const baixaPedida = { em: new Date().toISOString(), por: u.name || u.nome || u.email || "", email: String(u.email || "").toLowerCase(), motivo: motivo.slice(0, 300) };
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  try {
+    if (!tabReneg) throw new Error("Supabase indisponível");
+    await tabReneg.gravar(p.id, { baixaPedida: baixaPedida }, { merge: true });
+  } catch (e) { alert("Não consegui pedir a baixa: " + ((e && e.message) || e)); return; }
+  p.baixaPedida = baixaPedida;
+  try { renegGravarPropostasLocais(window._renegPropostasMap); } catch (e) {}
+  window.renegRegistrarOcorrenciaBaixa(p, "pedida", baixaPedida.motivo);
+  alert("Pedido de baixa enviado ao administrador. Quando ele der a baixa, você pode gravar uma proposta nova.");
+  try { renegMontarAvisoProposta(p); } catch (e) {}
+};
+window.renegRegistrarOcorrenciaBaixa = function(p, etapa, motivo) {
+  try {
+    if (!p || !p.customerId || !window.AppState) return;
+    const cid = String(p.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const user = AppState.currentUser || {};
+    const titulo = String(p.saleId || "").replace(/^B-/i, "").split("-")[0];
+    const texto = (etapa === "pedida" ? "Baixa do acordo pedida por " : "Pedido de baixa do acordo RECUSADO por ") + (user.name || user.nome || user.email || "—") + " - título " + (titulo || "—") + ".\nMotivo do pedido: " + (motivo || "—") + ".";
+    lista.unshift({ id: "reneg-baixa-" + p.id + "-" + etapa + "-" + Date.now(), date: new Date().toISOString(), author: user.name || user.nome || user.email || "",
+      canal: "Integra", iniciativa: "Ativo", text: texto, saleId: titulo || "", prazoAceite: "", promiseStatus: null });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {}
 };
 // Nome antigo (botão de telas abertas antes da atualização): agora cancela, com as mesmas regras.
 window.renegDescartarPropostaGravada = window.renegCancelarPropostaGravada;
@@ -26699,13 +26736,19 @@ function renegMontarAvisoProposta(p, pago) {
       + "Com o aceite, clique em \"Cliente aceitou: gerar proposta com QR Code\". "
       + (window.renegPodeCancelarProposta()
         ? '<button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (administrador)</button>'
-        : '<span style="margin-left:6px;color:#64748b;font-size:0.85em;">A proposta gravada não pode ser alterada. Para cancelar, fale com o administrador.</span>');
+        : '');
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
     if (window.renegTituloEmTeste()) {
       box.innerHTML += ' <button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="renegConfirmarSinalTeste()">🧪 Confirmar pagamento do sinal (teste)</button>';
     }
     if (window.renegPodeCancelarProposta()) box.innerHTML += ' <button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (administrador)</button>';
+  }
+  // 22/12/2026: pedido de baixa do acordo (operador) → administrador cancela. Nada é apagado.
+  if (["aguardando_aceite", "ativa"].indexOf(p.status) >= 0 && !p.sinalPago) {
+    const bp = p.baixaPedida;
+    if (bp) box.innerHTML += '<div style="margin-top:6px;color:#9a3412;font-weight:600;">⏳ Baixa do acordo pedida por ' + escapeHtmlSafe(bp.por || bp.email || "—") + " em " + renegIsoBr(String(bp.em || "").slice(0, 10)) + ". Motivo: " + escapeHtmlSafe(bp.motivo || "—") + (window.renegPodeCancelarProposta() ? " Use Cancelar proposta para dar a baixa." : " Aguardando o administrador.") + "</div>";
+    else if (!window.renegPodeCancelarProposta()) box.innerHTML += '<div style="margin-top:6px;"><span style="color:#64748b;font-size:0.85em;">A proposta gravada não pode ser alterada.</span> <button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegPedirBaixaAcordo()">Pedir baixa do acordo</button></div>';
   }
   if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O lançamento no Sienge pede uma confirmação extra.</div>';
   if (window.RenegEtapas) window.RenegEtapas.pintarNoAviso(box, p);

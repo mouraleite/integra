@@ -187,15 +187,19 @@
     });
   }
 
-  /* Motivo do cancelamento da proposta gravada (só administrador; app.js renegCancelarPropostaGravada). */
-  function renegPedirMotivoCancelamento(p) {
+  /* Motivo do cancelamento da proposta gravada (só administrador; app.js renegCancelarPropostaGravada).
+     22/12/2026: também o pedido de baixa do operador (op.baixa) e o motivo já preenchido (op.motivo). */
+  function renegPedirMotivoCancelamento(p, op) {
+    op = op || {};
     return new Promise((resolve) => {
-      const corpo = '<div class="rg-alerta-vermelho">A proposta gravada em ' + esc(br(p.dataBase)) + " (sinal de " + brl(p.sinalValue) + " + " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue)
-        + ") será CANCELADA. Ela não pode ser excluída nem alterada: fica registrada nas ocorrências do cliente.</div>"
-        + '<label class="pa-rot" for="rg-motivo" style="display:block;margin-top:12px;font-weight:700;">Motivo do cancelamento</label><textarea id="rg-motivo" class="form-control" rows="3" maxlength="300" style="width:100%"></textarea>'
+      const resumo = "A proposta gravada em " + esc(br(p.dataBase)) + " (sinal de " + brl(p.sinalValue) + " + " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + ")";
+      const corpo = (op.baixa
+        ? '<div class="rg-alerta-vermelho">' + resumo + " vai para o administrador dar a baixa. Depois da baixa, você pode gravar uma proposta nova. Nada é apagado: fica registrado nas ocorrências do cliente.</div>"
+        : '<div class="rg-alerta-vermelho">' + resumo + " será CANCELADA. Ela não pode ser excluída nem alterada: fica registrada nas ocorrências do cliente.</div>")
+        + '<label class="pa-rot" for="rg-motivo" style="display:block;margin-top:12px;font-weight:700;">' + (op.baixa ? "Motivo do pedido de baixa" : "Motivo do cancelamento") + '</label><textarea id="rg-motivo" class="form-control" rows="3" maxlength="300" style="width:100%">' + esc(op.motivo || "") + "</textarea>"
         + '<div id="rg-motivo-erro" style="color:#b91c1c;margin-top:6px;" hidden>Escreva o motivo (pelo menos 5 letras).</div>';
       let motivo = null;
-      const j = abrirJanela("Cancelar proposta gravada", corpo, '<button type="button" class="btn btn-primary" style="background:#dc2626" data-rg-cancelar>Cancelar a proposta</button>', () => resolve(motivo));
+      const j = abrirJanela(op.baixa ? "Pedir baixa do acordo" : "Cancelar proposta gravada", corpo, '<button type="button" class="btn btn-primary" style="background:#dc2626" data-rg-cancelar>' + (op.baixa ? "Pedir a baixa" : "Cancelar a proposta") + "</button>", () => resolve(motivo));
       j.el.querySelector("[data-rg-cancelar]").onclick = () => {
         const v = String(j.el.querySelector("#rg-motivo").value || "").trim();
         if (v.length < 5) { j.el.querySelector("#rg-motivo-erro").hidden = false; return; }
@@ -509,6 +513,60 @@
   window.renegModalGravar = renegModalGravar;
   window.renegConfirmarLancamentoTeste = renegConfirmarLancamentoTeste;
   window.renegPedirMotivoCancelamento = renegPedirMotivoCancelamento;
+
+  /* 22/12/2026: pop-up do ADMINISTRADOR PRINCIPAL com os pedidos de baixa do acordo (extra.baixaPedida). */
+  const BaixaPopup = {
+    adiados: new Set(),
+    async verificar(daTela) {
+      if (!window.sb || typeof window.crmAdminPrincipal !== "function" || !window.crmAdminPrincipal()) return;
+      if (!daTela && typeof window.PopupAtivo === "function" && window.PopupAtivo("reneg-baixa-acordo") === false) return;
+      if (document.getElementById("rg-baixa-pop")) return;
+      let r;
+      try { r = await window.sb.from("reneg_propostas").select("id, customer_id, customer_name, sale_id, status, sinal_pago, extra").in("status", ["aguardando_aceite", "ativa"]).eq("sinal_pago", false).not("extra->baixaPedida", "is", null).limit(100); }
+      catch (e) { return; }
+      if (!r || r.error) return;
+      const lista = (r.data || []).filter((x) => x.extra && x.extra.baixaPedida && !this.adiados.has(x.id));
+      if (lista.length) this.abrir(lista);
+    },
+    abrir(lista) {
+      const linhas = lista.map((x) => { const b = x.extra.baixaPedida || {}; return '<div class="apa-item" style="display:flex;flex-direction:column;gap:3px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-bottom:8px;"><strong>' + esc(x.customer_name || x.customer_id) + " · título " + esc(billDe(x.sale_id)) + "</strong>"
+        + "<span>Pedido por " + esc(b.por || b.email || "—") + " em " + esc(br(b.em)) + " " + esc(String(b.em || "").slice(11, 16)) + "</span><span>Motivo: " + esc(b.motivo || "—") + "</span>"
+        + '<span style="display:flex;gap:6px;margin-top:4px;"><button type="button" class="btn btn-primary" data-rgb-abrir="' + esc(x.customer_id) + '" data-rgb-sale="' + esc(x.sale_id) + '">Abrir a ficha</button><button type="button" class="btn btn-outline" style="color:#b91c1c;border-color:#fecaca" data-rgb-recusar="' + esc(x.id) + '">Recusar</button></span></div>'; }).join("");
+      const j = abrirJanela("Pedidos de baixa do acordo", "<p>O operador pediu a baixa da proposta para recomeçar a simulação. Abra a ficha, entre na renegociação e use Cancelar proposta (o motivo já vem preenchido). Nada é apagado.</p>" + linhas,
+        '<button type="button" class="btn btn-outline" data-rgb-depois>Decidir depois</button>');
+      j.el.id = "rg-baixa-pop";
+      j.el.onclick = async (ev) => {
+        const b = ev.target.closest("button"); if (!b) return;
+        if (b.hasAttribute("data-rgb-depois")) { lista.forEach((x) => this.adiados.add(x.id)); j.fechar(false); return; }
+        if (b.dataset.rgbAbrir) { lista.forEach((x) => this.adiados.add(x.id)); j.fechar(false); if (typeof window.openCustomerFromRelacionamento === "function") window.openCustomerFromRelacionamento(b.dataset.rgbAbrir, null, billDe(b.dataset.rgbSale)); return; }
+        if (b.dataset.rgbRecusar) {
+          const x = lista.find((y) => y.id === b.dataset.rgbRecusar); if (!x) return;
+          b.disabled = true;
+          try {
+            const tab = window.DadosCobranca && window.DadosCobranca.tabela("reneg_propostas");
+            if (!tab) throw new Error("Supabase indisponível");
+            const u = (window.AppState && AppState.currentUser) || {};
+            await tab.gravar(x.id, { baixaPedida: null, baixaRecusada: { em: new Date().toISOString(), por: u.name || u.nome || u.email || "", pedido: x.extra.baixaPedida } }, { merge: true });
+            if (typeof window.renegRegistrarOcorrenciaBaixa === "function") window.renegRegistrarOcorrenciaBaixa({ id: x.id, customerId: x.customer_id, saleId: x.sale_id }, "recusada", (x.extra.baixaPedida || {}).motivo);
+            b.closest(".apa-item").remove();
+            if (!j.el.querySelector("[data-rgb-recusar]")) j.fechar(false);
+          } catch (e) { b.disabled = false; alert("Não consegui recusar: " + ((e && e.message) || e)); }
+        }
+      };
+    },
+    iniciar() {
+      if (this._ini) return; this._ini = true;
+      let n = 0;
+      const tentar = () => { n++; if (!(window.AppState && AppState.currentUser && window.sb)) { if (n < 30) setTimeout(tentar, 1000); return; } this.verificar(); setInterval(() => this.verificar(), 15 * 60 * 1000); };
+      setTimeout(tentar, 6000);
+    }
+  };
+  window.RenegBaixaPopup = BaixaPopup;
+  window.PopupPrevias = window.PopupPrevias || {};
+  window.PopupPrevias["reneg-baixa-acordo"] = function () {
+    BaixaPopup.abrir([{ id: "previa", customer_id: "0", customer_name: "CLIENTE EXEMPLO", sale_id: "9044", extra: { baixaPedida: { em: new Date().toISOString(), por: "OPERADOR EXEMPLO", motivo: "refazer a simulação com o sinal por boleto" } } }]);
+  };
+  BaixaPopup.iniciar();
   window.RenegEtapas = { ETAPAS, HUMANAS, abrirDocumentos, pintarNoAviso, abrirStatus, atualizarBotaoStatus, concluir, ligar };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();
