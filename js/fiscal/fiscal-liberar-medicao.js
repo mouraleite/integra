@@ -83,13 +83,42 @@
           lista.push(Object.assign({ id: d.id }, r));
         });
         lista.sort((a, b) => String(a.vencimento || "").localeCompare(String(b.vencimento || "")) || String(a.id).localeCompare(String(b.id)));
-        s.itens = lista;
+        s.itens = await this.semExcluidasNoSienge(lista);
         s.estado = "ok";
       } catch (e) {
         s.estado = "erro";
         s.erro = "Não consegui ler a fila: " + ((e && e.message) || e);
       }
       this.render();
+    },
+
+    /* Tira da fila as medições "a liberar" que não existem mais no Sienge (excluídas lá) ou foram reprovadas.
+       Uma consulta por contrato; se a consulta falhar, o item fica (na dúvida, mostra). Não grava nada. */
+    async semExcluidasNoSienge(lista) {
+      const pend = lista.filter((it) => it.liberacaoStatus !== "concluida");
+      const contratos = {};
+      pend.forEach((it) => { contratos[[it.documentId, it.contractNumber, it.buildingId].join("|")] = it; });
+      const fora = new Set();
+      for (const [ch, it] of Object.entries(contratos)) {
+        try {
+          const todas = [];
+          for (let p = 0; p < 10; p++) {
+            const r = await this.get("/supply-contracts/measurements/all?documentId=" + encodeURIComponent(it.documentId)
+              + "&contractNumber=" + encodeURIComponent(it.contractNumber) + "&buildingId=" + encodeURIComponent(it.buildingId)
+              + "&limit=200&offset=" + todas.length);
+            const l = (r && r.results) || [];
+            todas.push.apply(todas, l);
+            if (l.length < 200) break;
+          }
+          const vivas = {};
+          todas.forEach((m) => { vivas[String(m.measurementNumber)] = m; });
+          pend.filter((x) => [x.documentId, x.contractNumber, x.buildingId].join("|") === ch).forEach((x) => {
+            const m = vivas[String(x.measurementNumber)];
+            if (!m || /DISAPPROV|REPROV/i.test(String(m.statusApproval || ""))) fora.add(x.id);
+          });
+        } catch (e) { /* sem resposta do Sienge: mantém */ }
+      }
+      return lista.filter((it) => !fora.has(it.id));
     },
 
     item(id) { return this.st.itens.find((x) => x.id === id) || null; },
