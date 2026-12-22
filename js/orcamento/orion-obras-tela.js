@@ -139,7 +139,8 @@
       const g = (this.grupos || []).find((x) => x.id === r.id) || r, cache = this.cache[g.chave];
       if (!cache) return r.kpis || {};
       if (visao === "mldu" && this.semMldu(g)) return { vendas_acumuladas: null, perc_vendido: null, exposicao_max_caixa: null, exposicao_caixa_vgv: null };
-      const k = `${g.chave}|${cache.em}|${visao}${visao === "mldu" ? "|" + this.mlduSig() : ""}`;
+      const PPk = window.ParametrizacaoParceiroApp, npk = PPk && Array.isArray(PPk.items) ? PPk.items.length : 0; // 22/12/2026: a Parametrização de Parceiro pode chegar depois da 1ª pintura
+      const k = `${g.chave}|${cache.em}|${npk}|${visao}${visao === "mldu" ? "|" + this.mlduSig() : ""}`;
       this._kpisV = this._kpisV || {};
       if (!(k in this._kpisV)) { try { const acts = this.actsDe(g, visao, true); this._kpisV[k] = acts ? this.C().kpisGrupo(acts, this.tmaDe(g.membros.map((m) => m.cc))) : r.kpis || {}; } catch (e) { this._kpisV[k] = r.kpis || {}; } }
       return this._kpisV[k];
