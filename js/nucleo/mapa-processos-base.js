@@ -9040,6 +9040,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "Estoque do CV lido ao vivo (cadastros/empreendimentos, 60 s de cache, relê a cada 2 min com a tela aberta); enquanto lê, mostra a última foto; empreendimento que o CV não respondeu fica com o Sienge",
       "Estoque do CV: a situação da unidade vem como código (1 disponível, 3 vendida, 4 bloqueada, 5 reservada); leitura do CV sem nenhum lote à venda é ignorada e fica o Sienge",
       "Lote com 20.000 m² ou mais (área bruta) não entra como disponível"
      ],

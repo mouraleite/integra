@@ -8,7 +8,8 @@
      Progresso da leitura em comercial/cv_leitura.
 
    /api/cv-estoque  (login do Integra, conferido no gateway)
-     GET ?acao=disponiveis                        -> unidades à venda no CV por empreendimento (Painel do SDR)
+     GET ?acao=disponiveis                        -> unidades à venda no CV por empreendimento (foto gravada)
+     GET ?acao=ao-vivo                            -> o mesmo, lido no CV agora (cadastros/empreendimentos; 60 s de cache)
      GET ?acao=divergencias | ?acao=reservas      -> documento gravado (reservas: em andamento em l; vendas do SDR em vsdr)
      GET ?acao=campos     (só administrador)      -> nomes dos campos do CV e valores das situações (sem dados pessoais)
      GET ?acao=campos-leads (só administrador)    -> campos de responsável dos leads das vendas SDR da planilha do RH
@@ -289,6 +290,50 @@ async function campos(o) {
 /* 13/12/2026: botão Atualizar / atualização ao abrir a tela Reservas CV. Não chama o CV se a última leitura tem menos
    de 5 minutos; com outra leitura em andamento (trava), só informa o progresso; senão lê (ou continua) as reservas. */
 const RECENTE_MS = 5 * 60 * 1000;
+/* 22/12/2026: estoque do CV ao vivo (Painel do SDR). A lista de empreendimentos traz unidades_disponiveis (rápida);
+   o detalhe de cada um com estoque traz as unidades e a situação (1 = disponível). Até 4 leituras ao mesmo tempo.
+   Empreendimento cuja leitura falhou fica fora (a tela usa o Sienge para ele). Regrava a foto cv_disponiveis
+   a cada 10 min no máximo (Fila de espera e celular). */
+const AO_VIVO_MS = 60000, FOTO_MS = 10 * 60000;
+let cacheVivo = null, fotoEm = 0;
+async function lerCv(req, caminho, q, o) {
+  for (let t = 0; t < 3; t++) {
+    const r = await req(caminho, q);
+    if (r.status >= 200 && r.status < 300 && r.json) return r.json;
+    if (r.status !== 429 && r.status < 500) throw new Error("CV respondeu " + r.status);
+    await esperar((o && o.espera) != null ? o.espera : 1500 * (t + 1));
+  }
+  throw new Error("O CV não respondeu (limite de consultas).");
+}
+async function aoVivo(o) {
+  o = o || {};
+  const req = o.cv || cvRequest, agora = Date.now();
+  if (!o.forcar && cacheVivo && agora - cacheVivo.t < AO_VIVO_MS) return cacheVivo.v;
+  const lista = await lerCv(req, "/v1/cadastros/empreendimentos", {}, o);
+  if (!Array.isArray(lista)) throw new Error("Lista de empreendimentos do CV sem formato esperado.");
+  const e = {}, falhas = [];
+  lista.forEach((x) => { const id = String((x && x.idempreendimento_int) || "").trim(); if (id) e[id] = { d: [], t: 0 }; });
+  const fila = lista.filter((x) => x && x.idempreendimento != null && Number(x.unidades_disponiveis) > 0 && String(x.idempreendimento_int || "").trim());
+  let i = 0;
+  const trabalhador = async () => {
+    while (i < fila.length) {
+      const x = fila[i++], id = String(x.idempreendimento_int).trim();
+      try {
+        const r = Core.disponiveisDoDetalhe(await lerCv(req, "/v1/cadastros/empreendimentos/" + encodeURIComponent(x.idempreendimento), { limite_dados_unidade: 5000 }, o));
+        e[id] = { d: r.d, t: r.t };
+      } catch (err) { delete e[id]; falhas.push(id); }
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(trabalhador));
+  const v = { em: new Date(agora).toISOString(), aoVivo: true, e, falhas };
+  cacheVivo = { t: agora, v };
+  if (!falhas.length && agora - fotoEm > FOTO_MS && fila.length) {
+    fotoEm = agora;
+    try { await (o.gravar || gravarDoc)(DOC_DISP, { em: v.em, dia: Cal.todayIsoSP(new Date(agora)), e, fonte: "ao-vivo" }); } catch (err) { console.warn("[cv-estoque] foto: " + err.message); }
+  }
+  return v;
+}
+
 async function atualizar(o) {
   o = o || {};
   const agora = o.agora || new Date();
@@ -338,6 +383,10 @@ module.exports = async function handler(req, res) {
     const metodo = String(req.method || "").toUpperCase();
     const acao = String((req.query && req.query.acao) || "");
     if (metodo === "GET" && acao === "divergencias") return res.status(200).json((await lerDoc(DOC_DIV)) || { vazio: true });
+    if (metodo === "GET" && acao === "ao-vivo") {
+      try { return res.status(200).json(await aoVivo({ forcar: String((req.query && req.query.forcar) || "") === "1" })); }
+      catch (e) { console.warn("[cv-estoque] ao vivo: " + e.message); return res.status(200).json(Object.assign({ aoVivo: false, erroAoVivo: true }, (await lerDoc(DOC_DISP)) || { vazio: true })); }
+    }
     if (metodo === "GET" && acao === "disponiveis") return res.status(200).json((await lerDoc(DOC_DISP)) || { vazio: true });
     if (metodo === "GET" && acao === "reservas") return res.status(200).json((await lerDoc(DOC_RES)) || { vazio: true });
     const corpo = metodo === "POST" ? await lerBody(req) : {};
@@ -360,4 +409,5 @@ module.exports.rodar = rodar;
 module.exports.campos = campos;
 module.exports.sondarLeads = sondarLeads;
 module.exports.atualizar = atualizar;
+module.exports.aoVivo = aoVivo;
 module.exports.podeReservas = podeReservas;

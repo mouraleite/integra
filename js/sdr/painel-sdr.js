@@ -140,11 +140,23 @@
 
     raiz() { return document.getElementById(ROOT); },
 
-    async carregarEmps() {
+    /* 22/12/2026: opcoes.aoVivo lê o estoque do CV agora (/api/cv-estoque?acao=ao-vivo); sem ele usa a última foto
+       (rápida). As linhas do Sienge ficam guardadas: a atualização ao vivo não relê o estoque_comercial. */
+    async carregarEmps(opcoes) {
+      const op = opcoes || {};
       const por = {};
-      for (let de = 0; de < 40000; de += 1000) {
-        const r = await window.sb.from("estoque_comercial").select("id, enterprise_name, enterprise_id, name, commercial_stock, area, rel_fin, quitado").order("id").range(de, de + 999);
-        if (r.error) throw r.error;
+      if (!this._linhasSienge || op.releSienge) {
+        const linhas = [];
+        for (let de = 0; de < 40000; de += 1000) {
+          const r = await window.sb.from("estoque_comercial").select("id, enterprise_name, enterprise_id, name, commercial_stock, area, rel_fin, quitado").order("id").range(de, de + 999);
+          if (r.error) throw r.error;
+          linhas.push(...(r.data || []));
+          if (!r.data || r.data.length < 1000) break;
+        }
+        this._linhasSienge = linhas;
+      }
+      {
+        const r = { data: this._linhasSienge };
         (r.data || []).forEach((l) => {
           if ((Number(l.area) || 0) >= 20000) return;
           const raw = String(l.commercial_stock || "").trim().toUpperCase();
@@ -155,13 +167,12 @@
           e.total++;
           if (!vendido && raw === "D") e.lotes.push({ id: String(l.id), nome: String(l.name || "").trim(), area: Number(l.area) || 0 });
         });
-        if (!r.data || r.data.length < 1000) break;
       }
       // 15/12/2026: o estoque vem do CV (unidades à venda na leitura do dia) e sai todo lote com reserva em andamento
       // no CV, para o SDR não oferecer lote que já está reservado. Empreendimento que não está no CV fica com o Sienge
       // (também sem os lotes reservados no CV).
       const [disp, res] = await Promise.all([
-        fetch("/api/cv-estoque?acao=disponiveis", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch("/api/cv-estoque?acao=" + (op.aoVivo ? "ao-vivo" + (op.forcar ? "&forcar=1" : "") : "disponiveis"), { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch("/api/cv-estoque?acao=reservas", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       ]);
       const resL = (res && Array.isArray(res.l)) ? res.l : [];
@@ -172,7 +183,7 @@
       const reservadoPorNome = (e, k) => { const n = norm(e.nome).replace(/[^A-Z0-9]+/g, " "); return semId.some(([en, uk]) => uk === k && (n.indexOf(en) >= 0 || en.indexOf(n.split(" ").slice(-3).join(" ")) >= 0)); };
       // 22/12/2026: leitura do CV sem nenhum lote à venda em nenhum empreendimento é leitura com defeito: fica o Sienge.
       const cvE = disp && disp.e && !disp.vazio && Object.values(disp.e).some((x) => x && Array.isArray(x.d) && x.d.length) ? disp.e : null;
-      this.fonteCv = { disponiveis: cvE ? disp.em : null, reservas: res && res.em ? res.em : null };
+      this.fonteCv = { disponiveis: cvE ? disp.em : null, aoVivo: !!(cvE && disp.aoVivo), lendo: !op.aoVivo, reservas: res && res.em ? res.em : null };
       Object.values(por).forEach((e) => {
         const c = cvE && cvE[e.id];
         if (c) {
@@ -338,11 +349,14 @@
     fonteTxt() {
       const f = this.fonteCv || {}, em = (d) => esc(new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
       const n = { CV: 0, Sienge: 0 }; (this.emps || []).forEach((e) => { n[e.fonte === "CV" ? "CV" : "Sienge"]++; });
-      const origem = !n.Sienge ? `Lotes do <b>CV</b>${f.disponiveis ? " (atualizado " + em(f.disponiveis) + ")" : ""}`
-        : !n.CV ? `Lotes do <b>Sienge</b> (o CV ainda não mandou a situação das unidades)`
-        : `Lotes do <b>CV</b>${f.disponiveis ? " (atualizado " + em(f.disponiveis) + ")" : ""}; os marcados “Sienge” vêm do Sienge`;
-      const res = f.reservas ? `já sem os lotes com reserva em andamento no CV` : `<b style="color:#b45309">reservas do CV não lidas: pode haver lote reservado na lista</b>`;
-      return origem + ", " + res + ".";
+      // 22/12/2026: estoque do CV ao vivo; enquanto lê, mostra a última foto.
+      const quando = f.disponiveis ? (f.aoVivo ? ` · <b style="color:#166534">ao vivo</b> às ${esc(new Date(f.disponiveis).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))}` : " (foto de " + em(f.disponiveis) + ")") : "";
+      const lendo = f.lendo ? ` <span style="color:#64748b">· lendo o CV agora…</span>` : ` <a href="#" id="sp-atualizar-cv" style="font-weight:600">Atualizar</a>`;
+      const origem = !n.Sienge ? `Lotes do <b>CV</b>${quando}`
+        : !n.CV ? `Lotes do <b>Sienge</b> (${f.lendo ? "o CV ainda está sendo lido" : "o CV não respondeu agora"})`
+        : `Lotes do <b>CV</b>${quando}; os marcados “Sienge” vêm do Sienge`;
+      return origem + ", " + (f.reservas ? `já sem os lotes com reserva em andamento no CV` : `<b style="color:#b45309">reservas do CV não lidas: pode haver lote reservado na lista</b>`) + "." + lendo;
+
     },
 
     async abrirLote(id) {
@@ -601,6 +615,7 @@
         };
         inp.onblur = () => setTimeout(() => { this.sug = []; this.pintarSug(); }, 150);
       }
+      const ac = r.querySelector("#sp-atualizar-cv"); if (ac) ac.onclick = (ev) => { ev.preventDefault(); this.lerAoVivo(true); };
       const bc = r.querySelector("#sp-cli-btn"); if (bc) bc.onclick = () => this.buscarCliente(inp ? inp.value : "");
       r.querySelectorAll("[data-cidf]").forEach((b) => { b.onclick = () => { this.cidF = b.dataset.cidf; this.render(); }; });
       r.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = async () => { await this.abrirEmp(b.dataset.emp); if (this.cliRes && !this.cliRes.erro) { await this.distanciaCliente(); this.render(); } }; });
@@ -620,6 +635,24 @@
         try { await this.carregarEmps(); } catch (e) { this.emps = []; this.empsErro = "Não consegui ler o estoque: " + (e.message || e); }
         this.render();
       }
+      this.lerAoVivo(false);
+      // 22/12/2026: relê o CV a cada 2 min enquanto o painel estiver na tela.
+      if (!this._timerVivo) this._timerVivo = setInterval(() => {
+        const r = this.raiz();
+        const digitando = document.activeElement && r && r.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+        if (r && r.offsetParent !== null && document.visibilityState === "visible" && !digitando) this.lerAoVivo(false);
+      }, 120000);
+    },
+
+    /** 22/12/2026: troca a foto pelo estoque do CV lido agora. forcar = botão Atualizar (ignora o cache de 60 s). */
+    async lerAoVivo(forcar) {
+      if (this._lendoVivo || !this._linhasSienge) return;
+      this._lendoVivo = true;
+      if (this.fonteCv) { this.fonteCv.lendo = true; this.render(); }
+      try { await this.carregarEmps({ aoVivo: true, forcar }); }
+      catch (e) { if (this.fonteCv) this.fonteCv.lendo = false; }
+      this._lendoVivo = false;
+      this.render();
     }
   };
 
