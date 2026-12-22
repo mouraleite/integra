@@ -498,8 +498,7 @@
         <div class="mdc-acoes">
           ${concluida
             ? `<button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.reabrir('${this.esc(it.id)}')"${pode ? "" : " disabled"}><i data-lucide="undo-2"></i> Voltar para A liberar</button>`
-            : `<button type="button" class="btn btn-primary cc-atualizar" onclick="LiberarMedicaoApp.concluir('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}><i data-lucide="check-circle-2"></i> Marcar como liberada</button>
-               <button type="button" class="btn btn-secondary" onclick="LiberarMedicaoApp.salvarConferencia('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}>Salvar retenções</button>`}
+            : `<button type="button" class="btn btn-primary cc-atualizar" onclick="LiberarMedicaoApp.concluir('${this.esc(it.id)}')"${pode && !s.salvando ? "" : " disabled"}><i data-lucide="check-circle-2"></i> Marcar como liberada</button>`}
           ${pode ? "" : `<span class="ctit-aviso">Conferir e marcar como liberada exigem o nível Editar da permissão Consultar liberações.</span>`}
         </div>
       </section></div>`;
