@@ -91,7 +91,7 @@
     somaAno(o, a) { let t = 0; Object.keys(o || {}).forEach((k) => { if (k.slice(0, 4) === String(a)) t += o[k] || 0; }); return t; }
   });
 
-  /** Resumo: caixa pelo Integra (mesma simulação), no alto; o quadro da planilha fica embaixo como foto. */
+  /** Resumo: caixa pelo Integra (mesma simulação); o quadro da planilha fica no botão da foto. */
   A.htmlResumoIntegra = function (v, d) {
     const falta = this.faltaCaixa(v);
     if (falta.erro) return `<div class="mf-card mf-erro">Caixa pelo Integra: ${this.esc(falta.erro)}</div>`;
@@ -103,11 +103,15 @@
     const linhas = ents.map((e) => { const X = R[e.chave]; return `<tr ${d ? '' : `onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"`}><td class="l"><b>${this.esc(e.nome)}</b></td>${td(X.saldoIni)}${td(fim(X, 2027))}${td(fim(X, 2030))}${td(fim(X, 2035))}<td class="${X.menor.v < 0 ? 'mf-neg' : ''}">${this.fv(X.menor.v)} <small>${this.rotMes(X.menor.k)}</small></td><td>${X.negativos || '—'}</td></tr>`; }).join('');
     return `<div class="mf-card"><h3>Caixa pelo Integra</h3><p>${this.esc(this.textoPonte())} 100% de cada empresa, em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}. Menor caixa e meses negativos: da projeção (a partir de ${this.rotMes(this.ponte.kProj)}). O detalhe fica nas abas DFC e Caixa projetado.</p>
       <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th><th>Saldo inicial</th><th>Caixa dez/27</th><th>Caixa dez/30</th><th>Caixa dez/35</th><th>Menor caixa</th><th>Meses c/ caixa negativo</th></tr></thead><tbody>${linhas}</tbody></table></div></div>
-      <p style="margin:12px 0 4px"><b>Foto da planilha M_ (${this.esc(v.nome || '')})</b>: números dos arquivos carregados, como estão.</p>`;
+      <p style="margin:12px 0 4px"><button type="button" class="btn btn-outline mf-btn" onclick="OrionModelagemApp.setResumoFoto(true)">Ver a foto 0+12 da planilha (${this.esc(v.nome || '')})</button></p>`;
   };
   const oR = A.htmlResumo, oGe = A.htmlGeral;
-  if (typeof oR === 'function') A.htmlResumo = function (d) { return this.htmlResumoIntegra(this.versaoAtual(), d) + oR.call(this, d); };
-  if (typeof oGe === 'function') A.htmlGeral = function (v) { return this.htmlResumoIntegra(v, null) + oGe.call(this, v); };
+  // 22/12/2026: o Resumo mostra só os números do Integra; a tabela da planilha fica no botão da foto
+  const voltarResumo = '<p><button type="button" class="btn btn-primary mf-btn" onclick="OrionModelagemApp.setResumoFoto(false)">‹ Voltar ao Resumo do Integra</button> <b>Foto da planilha M_</b>: números dos arquivos carregados, como estão (não se atualizam).</p>';
+  A.resumoFoto = false;
+  A.setResumoFoto = function (x) { this.resumoFoto = !!x; this.render(); };
+  if (typeof oR === 'function') A.htmlResumo = function (d) { return this.resumoFoto ? voltarResumo + oR.call(this, d) : this.htmlResumoIntegra(this.versaoAtual(), d); };
+  if (typeof oGe === 'function') A.htmlGeral = function (v) { return this.resumoFoto ? voltarResumo + oGe.call(this, v) : this.htmlResumoIntegra(v, null); };
 
   // a aba DFC (empresa e Visão geral) passa a ser a do Integra; a foto da planilha fica num botão
   const voltar = '<p><button type="button" class="btn btn-primary mf-btn" onclick="OrionModelagemApp.setDfcFoto(false)">‹ Voltar ao DFC do Integra</button> <b>Foto da planilha M_</b>: números dos arquivos carregados, como estão (não se atualizam).</p>';

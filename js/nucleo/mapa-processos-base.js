@@ -14526,12 +14526,8 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "No DFC e DFC gerencial, monta entradas, saídas, líquido e geração de caixa (realizado até o mês fechado + orçado), cheio e MLDU."
       },
       {
-       "tipo": "operador",
-       "texto": "Na Modelagem, o administrador escolhe a pasta da modelagem no computador."
-      },
-      {
        "tipo": "sistema",
-       "texto": "Lê os arquivos de cada empresa e grava uma versão nova (as anteriores ficam guardadas)."
+       "texto": "Na Modelagem, calcula caixa, DFC, DRE e Balanço de cada empresa com o Sienge, o DFC gerencial, a carteira e as viabilidades."
       },
       {
        "tipo": "sistema",
@@ -14543,13 +14539,12 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "fim",
-       "texto": "Consulta feita; só a carga da modelagem grava."
+       "texto": "Consulta feita."
       }
      ],
      "automacoes": [],
      "documentos": [
-      "Excel do Orçado × Realizado, comparativo de versões e DFC gerencial",
-      "Arquivos da modelagem (lidos)"
+      "Excel do Orçado × Realizado, comparativo de versões e DFC gerencial"
      ],
      "integracoes": [
       "Sienge",
