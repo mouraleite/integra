@@ -839,9 +839,9 @@ const FinanciamentoApp = {
         <div class="crm-card-content" style="padding:0;">
           <div class="cc-scroll" style="max-height:420px;border:0;border-radius:0 0 8px 8px;">
             <table class="cc-table is-confortavel fin-abertos-table">
-              <colgroup><col style="width:24%"><col style="width:12%"><col style="width:70px"><col style="width:90px"><col><col style="width:96px"></colgroup>
+              <colgroup><col style="width:28%"><col style="width:110px"><col><col style="width:130px"><col style="width:96px"></colgroup>
               <thead>
-                <tr><th>Cliente</th><th>Contrato</th><th class="is-center">Título</th><th>Unidade</th><th>Etapa</th><th class="is-center">Atualizado</th></tr>
+                <tr><th>Cliente</th><th>Título · Lote</th><th>Etapa</th><th class="is-center">Prazo</th><th class="is-center">Atualizado</th></tr>
               </thead>
               <tbody id="fin-abertos-tbody"></tbody>
             </table>
@@ -1611,7 +1611,7 @@ const FinanciamentoApp = {
         : "";
     }
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;white-space:normal;">Nenhum financiamento em aberto. Pesquise um cliente e clique em Iniciar financiamento.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:30px;white-space:normal;">Nenhum financiamento em aberto. Pesquise um cliente e clique em Iniciar financiamento.</td></tr>';
       return;
     }
     const lista = rows.slice().sort((a, b) => {
@@ -1620,19 +1620,33 @@ const FinanciamentoApp = {
       return ia - ib;
     });
     // 17/12/2026: lista separada por empresa e, dentro dela, por empreendimento (vencidas primeiro em cada grupo).
+    // 22/12/2026: linha mais limpa: cliente com contrato embaixo, título e lote juntos, etapa com número e barra
+    // de progresso, prazo em selo (vencida em vermelho) e sem a linha inteira pintada.
+    const etapasCat = this.catalogoEtapas().filter((s) => s && s.selectable !== false && !s.hasChildren);
+    const totalEtapas = this.folhasEtapa(this.catalogoEtapas()).length || 10;
     const linhaHtml = ({ key, proc }) => {
       const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
       const vencida = ordem.has(String(key));
       const cliente = proc.customerName || proc.customerId || "—";
-      const etapa = this.etapaLabel(proc);
+      const rotulo = this.etapaLabel(proc);
+      const m = String(rotulo).match(/^(\d+)\.\s*(.*)$/);
+      const num = m ? Number(m[1]) : (this.numeroDaEtapa(proc.currentStageId) || 0);
+      const nomeEtapa = m ? m[2] : rotulo;
+      const pct = num ? Math.round(((num - 1) / totalEtapas) * 100) : 0;
       const extrato = this.contratoCaixaExtrato(proc.contratoCaixa);
-      return `<tr class="is-clicavel${vencida ? " is-alerta" : ""}" tabindex="0" role="button" onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();FinanciamentoApp.abrirAberto('${safeKey}')}">
-        <td title="${this.esc(cliente)}" style="font-weight:700;">${this.esc(cliente)}</td>
-        <td>${this.esc(proc.contractNumber || proc.contractId || "—")}${extrato ? `<small class="fin-abertos-caixa" title="Contrato CAIXA ${this.esc(proc.contratoCaixa)} · no extrato aparece ${this.esc(extrato)}">CAIXA ${this.esc(extrato)}</small>` : ""}</td>
-        <td class="is-center" style="font-weight:700;">${this.esc(proc.titulo || "—")}</td>
-        <td>${this.esc(this.formatUnidade(proc.unit || "—"))}</td>
-        <td title="${this.esc(etapa)}">${this.esc(etapa)}${vencida ? '<span class="cc-selo-alerta">VENCIDA</span>' : ""}</td>
-        <td class="is-center">${this.esc(this.fmtDate(proc.updatedAt || proc.startedAt))}</td>
+      const etapaObj = etapasCat.find((s) => String(s.id) === String(proc.currentStageId));
+      let prazo = null;
+      try { prazo = etapaObj ? this.prazoEtapa(proc, etapaObj) : null; } catch (e) { prazo = null; }
+      const rest = prazo && Number.isFinite(Number(prazo.restantes)) ? Number(prazo.restantes) : null;
+      const selo = vencida
+        ? `<span class="fin-ab-prazo is-venc">Vencida${rest != null && rest < 0 ? " há " + Math.abs(rest) + "d" : ""}</span>`
+        : (rest != null ? `<span class="fin-ab-prazo${rest <= 2 ? " is-perto" : ""}">${rest === 0 ? "Vence hoje" : rest + (rest === 1 ? " dia" : " dias")}</span>` : '<span class="fin-ab-prazo">—</span>');
+      return `<tr class="is-clicavel fin-ab-linha${vencida ? " is-venc" : ""}" tabindex="0" role="button" onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();FinanciamentoApp.abrirAberto('${safeKey}')}">
+        <td title="${this.esc(cliente)}"><div class="fin-ab-nome">${this.esc(cliente)}</div><div class="fin-ab-sub">${this.esc(proc.contractNumber || proc.contractId || "—")}${extrato ? ` <span class="fin-ab-caixa" title="Contrato CAIXA ${this.esc(proc.contratoCaixa)}">CAIXA ${this.esc(extrato)}</span>` : ""}</div></td>
+        <td><div class="fin-ab-tit">${this.esc(proc.titulo || "—")}</div><div class="fin-ab-sub">${this.esc(this.formatUnidade(proc.unit || "—"))}</div></td>
+        <td title="${this.esc(rotulo)}"><div class="fin-ab-etapa"><span class="fin-ab-num">${num || "–"}</span><div class="fin-ab-etapa-txt"><div class="fin-ab-etapa-nome">${this.esc(nomeEtapa)}</div><div class="fin-ab-barra" aria-label="Etapa ${num} de ${totalEtapas}"><i style="width:${pct}%"></i></div></div></div></td>
+        <td class="is-center">${selo}</td>
+        <td class="is-center fin-ab-data">${this.esc(this.fmtDate(proc.updatedAt || proc.startedAt))}</td>
       </tr>`;
     };
     const empresas = new Map();
@@ -1653,10 +1667,10 @@ const FinanciamentoApp = {
     Array.from(empresas.keys()).sort(porNome).forEach((nEmp) => {
       const obras = empresas.get(nEmp);
       const todas = Array.from(obras.values()).reduce((acc, g) => acc.concat(g.rows), []);
-      html += `<tr class="fin-abertos-empresa"><td colspan="6"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nEmp)}">${this.esc(nEmp)}</span><span class="fin-grp-info">${qtd(todas.length)}${seloVenc(nVencidas(todas))}</span></div></td></tr>`;
+      html += `<tr class="fin-abertos-empresa"><td colspan="5"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nEmp)}">${this.esc(nEmp)}</span><span class="fin-grp-info">${qtd(todas.length)}${seloVenc(nVencidas(todas))}</span></div></td></tr>`;
       Array.from(obras.keys()).sort(porNome).forEach((nObra) => {
         const g = obras.get(nObra);
-        html += `<tr class="fin-abertos-obra"><td colspan="6"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nObra)}">${this.empreendimentoCcHtml(g.obra)}</span><span class="fin-grp-info">${qtd(g.rows.length)}${seloVenc(nVencidas(g.rows))}</span></div></td></tr>`;
+        html += `<tr class="fin-abertos-obra"><td colspan="5"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nObra)}">${this.empreendimentoCcHtml(g.obra)}</span><span class="fin-grp-info">${qtd(g.rows.length)}${seloVenc(nVencidas(g.rows))}</span></div></td></tr>`;
         html += g.rows.map(linhaHtml).join("");
       });
     });
@@ -6052,8 +6066,32 @@ const FinanciamentoApp = {
             #financiamento-root .fin-cab-siopi input { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 8px; font-size: 0.82rem; font-weight: 700; color: #1c2e24; background: #fff; }
             #financiamento-root .fin-cab-siopi small { grid-column: 1 / -1; color: #105436; font-size: 0.72rem; font-weight: 800; }
             #financiamento-root .fin-cab-siopi small:empty { display: none; }
-            #financiamento-root .fin-abertos-empresa td { background: #105436; color: #fff; font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: .03em; padding: 8px 14px; }
-            #financiamento-root .fin-abertos-obra td { background: #eef6f1; color: #105436; font-weight: 800; font-size: 0.78rem; padding: 6px 14px 6px 24px; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-empresa td { background: #fff; color: #105436; font-weight: 800; font-size: 0.74rem; text-transform: uppercase; letter-spacing: .05em; padding: 14px 14px 6px; border-top: 0; border-bottom: 2px solid #105436; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-empresa:hover td { background: #fff; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-obra td { background: #f6faf8; color: #1f3b2d; font-weight: 700; font-size: 0.8rem; padding: 7px 14px; border-bottom: 1px solid #e3ece6; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-obra:hover td { background: #f6faf8; }
+            #financiamento-root .fin-abertos-table .fin-grp-nome .fin-cc-id { background: #e3f1e8; color: #105436; border-radius: 6px; padding: 1px 7px; margin-right: 6px; font-size: 0.72rem; }
+            #financiamento-root .fin-abertos-table .fin-grp-qtd { background: #f1f5f9; color: #475569; border: 0; }
+            #financiamento-root .fin-abertos-table .fin-grp-venc { background: #fde2e0; color: #b91c1c; border: 0; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha td { background: #fff; color: #1f2937; padding: 9px 14px; vertical-align: middle; border-bottom: 1px solid #eef2f0; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha:hover td { background: #f4faf6; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha td:first-child { padding-left: 22px; box-shadow: none; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha.is-venc td:first-child { box-shadow: inset 3px 0 0 #e74c3c; }
+            #financiamento-root .fin-ab-nome { font-weight: 700; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-ab-sub { font-size: 0.72rem; color: #6b7280; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-ab-caixa { display: inline-block; background: #e3f1e8; color: #105436; font-weight: 800; border-radius: 5px; padding: 0 6px; margin-left: 4px; font-size: 0.68rem; }
+            #financiamento-root .fin-ab-tit { font-weight: 800; color: #105436; font-variant-numeric: tabular-nums; }
+            #financiamento-root .fin-ab-etapa { display: flex; align-items: center; gap: 10px; min-width: 0; }
+            #financiamento-root .fin-ab-num { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #105436; color: #fff; font-weight: 800; font-size: 0.76rem; display: inline-flex; align-items: center; justify-content: center; }
+            #financiamento-root .fin-ab-linha.is-venc .fin-ab-num { background: #e74c3c; }
+            #financiamento-root .fin-ab-etapa-txt { min-width: 0; flex: 1; }
+            #financiamento-root .fin-ab-etapa-nome { font-size: 0.8rem; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-ab-barra { height: 4px; background: #e5e7eb; border-radius: 99px; margin-top: 5px; overflow: hidden; max-width: 260px; }
+            #financiamento-root .fin-ab-barra i { display: block; height: 100%; background: linear-gradient(90deg, #6cc794, #105436); border-radius: 99px; }
+            #financiamento-root .fin-ab-prazo { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; background: #eef6f1; color: #105436; white-space: nowrap; }
+            #financiamento-root .fin-ab-prazo.is-perto { background: #fff1e6; color: #c2410c; }
+            #financiamento-root .fin-ab-prazo.is-venc { background: #fde2e0; color: #b91c1c; }
+            #financiamento-root .fin-ab-data { color: #6b7280; font-size: 0.78rem; }
             #financiamento-root .fin-abertos-empresa span, #financiamento-root .fin-abertos-obra span { float: right; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: .9; }
             #financiamento-root .fin-grupo-venc { color: #fecaca; }
             #financiamento-root .fin-abertos-obra .fin-grupo-venc { color: #b91c1c; }
