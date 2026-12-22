@@ -2961,7 +2961,7 @@ const FinanciamentoApp = {
         try {
           // Ambiente de teste: o arquivo fica só no Integra e não sobe para a unidade no Sienge.
           const resp = teste
-            ? Object.assign(await this.guardarArquivoNoIntegra(proc, stageId, file, "anexo"), { soIntegra: true })
+            ? Object.assign(await this.guardarArquivoNoIntegra(proc, stageId, file, "anexo", tag, files.length > 1 ? i + 1 : 0), { soIntegra: true })
             : await window.anexosUploadUnitAttachment({
               file: file,
               tagLabel: tag,
@@ -2989,7 +2989,7 @@ const FinanciamentoApp = {
             lista.push(Object.assign({
               id: "a-" + Date.now() + "-" + i,
               tag: tag,
-              fileName: resp.fileName || file.name,
+              fileName: resp.fileName || this.nomePadrao(proc, tag, "", this.extDoArquivo(file), files.length > 1 ? i + 1 : 0),
               em: new Date().toISOString(),
               unitId: resp.unitId || ""
             }, resp.soIntegra ? { semSienge: true, testeSemSienge: true, storagePath: resp.storagePath, url: resp.url } : {}));
@@ -3003,7 +3003,7 @@ const FinanciamentoApp = {
             if (creditoCaixaCarta != null) {
               proc.valorLiberadoCaixa = creditoCaixaCarta;
               proc.valorLiberadoCaixaAtualizadoEm = new Date().toISOString();
-              proc.valorLiberadoCaixaArquivo = file.name || resp.fileName || "";
+              proc.valorLiberadoCaixaArquivo = resp.fileName || this.nomePadrao(proc, tag, "", this.extDoArquivo(file), files.length > 1 ? i + 1 : 0);
               proc.valorLiberadoCaixaErro = "";
             } else {
               proc.valorLiberadoCaixaErro = erroLeituraCarta || "Não consegui identificar o valor na Carta SIOPI.";
@@ -3339,8 +3339,31 @@ const FinanciamentoApp = {
     return /\.vercel\.app$/.test(host) && host !== "integra-mouraleite.vercel.app";
   },
 
+  /* 22/12/2026 (Israel): todo arquivo do Financiamento tem o nome do padrão do Assistente de Anexos
+     ("<centro de custo> <unidade> - <tag> <dd.mm.aaaa>.<ext>"), sem o nome original do arquivo nem o do cliente.
+     Mesma origem de centro de custo e unidade do envio à unidade no Sienge (anexosUploadUnitAttachment). */
+  nomePadrao(proc, tag, dateIso, ext, seq) {
+    const p = proc || {};
+    const n = Number(seq) || 0;
+    const tagArq = String(tag || "Documento").trim() + (n >= 2 ? " (" + n + ")" : "");
+    const iso = String(dateIso || "").slice(0, 10);
+    const o = { costCenterId: p.costCenterId || p.empId || "", unitName: p.unitName || p.unit || "", tag: tagArq, dateIso: iso, ext: String(ext || "pdf").toLowerCase() };
+    if (typeof window.anexosNomePadraoArquivo === "function") return window.anexosNomePadraoArquivo(o);
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const h = new Date();
+    const data = m ? m[3] + "." + m[2] + "." + m[1] : String(h.getDate()).padStart(2, "0") + "." + String(h.getMonth() + 1).padStart(2, "0") + "." + h.getFullYear();
+    const unidade = String(o.unitName).replace(/^Quadra-Lote:\s*/i, "").replace(/-/g, " ").trim();
+    const base = [String(o.costCenterId).trim(), unidade].filter(Boolean).join(" ");
+    const bruto = (base ? base + " - " : "") + tagArq.replace(/[\\/]+/g, " ") + " " + data + "." + o.ext;
+    return typeof anexosSafeFileName === "function" ? anexosSafeFileName(bruto) : bruto.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+  },
+  extDoArquivo(file) {
+    const e = ((String((file && file.name) || "").match(/\.([A-Za-z0-9]{1,8})$/) || [])[1] || "pdf").toLowerCase();
+    return e === "jpeg" ? "jpg" : e;
+  },
+
   /* Guarda o arquivo só no Integra (Storage), sem enviar ao Sienge. */
-  async guardarArquivoNoIntegra(proc, stageId, file, prefixo) {
+  async guardarArquivoNoIntegra(proc, stageId, file, prefixo, tag, seq) {
     const fc = window.firebaseCollections;
     if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) {
       throw new Error("O armazenamento do arquivo não está disponível.");
@@ -3354,7 +3377,8 @@ const FinanciamentoApp = {
     await fc.uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
     try {
       const url = await fc.getDownloadURL(storageRef);
-      return { id: id, storagePath: path, url: url, storageRef: storageRef, fileName: file.name };
+      const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+      return { id: id, storagePath: path, url: url, storageRef: storageRef, fileName: this.nomePadrao(proc, tag || "Documento", hoje, ext, seq) };
     } catch (e) {
       if (fc.deleteObject) { try { await fc.deleteObject(storageRef); } catch (e2) {} }
       throw e;
@@ -3377,7 +3401,7 @@ const FinanciamentoApp = {
     if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
     dizer("");
     try {
-      const guardado = await this.guardarArquivoNoIntegra(proc, stageId, file, "contrato");
+      const guardado = await this.guardarArquivoNoIntegra(proc, stageId, file, "contrato", "Contrato de financiamento");
       proc.anexos = proc.anexos || {};
       const lista = Array.isArray(proc.anexos[stageId]) ? proc.anexos[stageId] : [];
       lista.push({
@@ -3385,7 +3409,7 @@ const FinanciamentoApp = {
         tag: "Contrato de financiamento",
         tipo: "contrato-financiamento",
         semSienge: true,
-        fileName: file.name,
+        fileName: guardado.fileName,
         storagePath: guardado.storagePath,
         url: guardado.url,
         em: new Date().toISOString()
@@ -3819,9 +3843,11 @@ const FinanciamentoApp = {
       });
       const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[sid]);
       (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
-        const nome = String(anexo && anexo.fileName || "").trim();
-        if (!nome) return;
+        const nomeGuardado = String(anexo && anexo.fileName || "").trim();
+        if (!nomeGuardado) return;
         const soIntegra = anexo.tipo === "contrato-financiamento" || anexo.semSienge === true;
+        // Arquivo só no Integra: mostra o nome do padrão (os antigos guardavam o nome original, às vezes com o do cliente).
+        const nome = soIntegra ? this.nomePadrao(proc, anexo.tag || "Documento", String(anexo.em || "").slice(0, 10), (nomeGuardado.match(/\.([A-Za-z0-9]{1,8})$/) || [])[1] || "pdf") : nomeGuardado;
         const idAnexo = /^[a-zA-Z0-9_-]+$/.test(String(anexo.id || "")) ? this.esc(anexo.id) : "";
         linhas.push({
           etapa: rotuloEtapa,
@@ -5511,8 +5537,7 @@ const FinanciamentoApp = {
     if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) {
       throw new Error("O armazenamento do PDF não está disponível.");
     }
-    const numero = String(proc.contractNumber || proc.contractId).replace(/[^\w.-]+/g, "-");
-    const nome = options.fileName || ("termo-simulacao-saldo-devedor-" + numero + "-" + dados.emissao + ".pdf");
+    const nome = options.fileName || this.nomePadrao(proc, options.siengeTag || "Termo de simulação de saldo devedor", dados.emissao, "pdf");
     const id = "termo-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     const path = "financiamentos/" + encodeURIComponent(String(proc.customerId))
       + "/" + encodeURIComponent(String(proc.contractId))

@@ -5966,6 +5966,7 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [
       "Não conclui etapa sem o requisito",
       "Anexos pendentes precisam ir à unidade no Sienge",
+      "Todo arquivo do Financiamento (no Sienge ou só no Integra) tem o nome do padrão do Assistente de Anexos, sem o nome do cliente",
       "Desfazer só no mesmo dia e pelo mesmo operador"
      ],
      "origem": [
