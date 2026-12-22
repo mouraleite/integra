@@ -220,7 +220,7 @@
       });
       const cols = [['Tipo', 170], ['Empreendimento', 240], ['Id', 60, 'is-center'], ['Empresa', 170], ['% MLDU', 70, 'is-right'], ['% rateio', 70, 'is-right']];
       return this.lmTabela('c', 'Contas a pagar', cols, Object.values(tipos), meses, this.lmTot(meses, 'P_Pagar'),
-        cp.length ? 'Clique no tipo para abrir os empreendimentos. Tipos da tela Contas a Pagar do Power BI. Meses fechados pelo Integra: Distratos, Obras e Aquisição de Áreas pelos títulos em aberto no Sienge; Repasse = caixa das SPEs com sócios.' : 'A carga em uso não traz o tipo da conta a pagar: suba o "BP histórico" de novo para ver Distratos, Obras, Repasse e Aquisição de áreas.');
+        cp.length ? 'Clique no tipo para abrir os empreendimentos. Tipos da tela Contas a Pagar do Power BI. Meses fechados pelo Integra: Distratos, Obras e Aquisição de Áreas pelos títulos em aberto no Sienge; Repasse pelos títulos lançados com vencimento no mês seguinte.' : 'A carga em uso não traz o tipo da conta a pagar: suba o "BP histórico" de novo para ver Distratos, Obras, Repasse e Aquisição de áreas.');
     },
     lmAbrir(k) { const s = this.lmAbertos || (this.lmAbertos = new Set()); if (s.has(k)) s.delete(k); else s.add(k); this.render(); },
     lmAbrirTodos(id, on) { const s = this.lmAbertos || (this.lmAbertos = new Set()); ((this._lmGrupos || {})[id] || []).forEach(([k, inv]) => (on !== inv ? s.add(k) : s.delete(k))); this.render(); },

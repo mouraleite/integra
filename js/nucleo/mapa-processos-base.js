@@ -14590,6 +14590,107 @@ window.MAPA_PROCESSOS_BASE = {
      ]
     },
     {
+     "id": "orcamento-e-orion.fechar-balanco-patrimonial",
+     "nome": "Fechar o mês do Balanço Patrimonial",
+     "objetivo": "Calcular, conferir com os relatórios do Sienge e fechar o balanço gerencial do mês, na mesma ordem em que os relatórios são tirados.",
+     "gatilho": "manual",
+     "onde": "Órion (transição) > Balanço Patrimonial > Fechamentos e carga",
+     "quem": "Administrador; os demais só consultam",
+     "etapas": [
+      {
+       "tipo": "operador",
+       "texto": "Escolhe o mês e tira no Sienge o relatório do passo (13 passos: carteira, atrasados, distratos, obras, áreas, obras a realizar, disponibilidade, participações, distribuições, estoque, repasse, áreas para lotear e benfeitorias)."
+      },
+      {
+       "tipo": "integracao",
+       "texto": "Calcular lê o Sienge (contratos, títulos, saldos, vendas e unidades) e o Integra (estoque comercial e saldo das obras) e monta a prévia do passo."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "O passo tem valor que não está no Sienge?",
+       "sim": "Digita os valores",
+       "nao": "Segue para a conferência",
+       "simPara": "e4",
+       "naoPara": "e5"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Digita os valores que vêm de fora (empresas da Ellenco, áreas, benfeitorias e obras sem orçamento)."
+      },
+      {
+       "tipo": "operador",
+       "texto": "Conferir: escolhe o Excel do Sienge do passo; o arquivo é lido no navegador e não é enviado."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Recusa arquivo de outro relatório ou de outro mês e mostra Integra, arquivo e diferença por centro, conta ou obra."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Bate com o arquivo?",
+       "sim": "Fecha o passo",
+       "nao": "Recalcula ou fecha com observação",
+       "simPara": "e8",
+       "naoPara": "e8"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Fecha o passo (com observação, se houver diferença); reabrir guarda a foto anterior."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Guarda a foto do passo e os totais da conferência, sem nomes de clientes ou credores."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Com os 13 passos fechados, o mês entra em todas as abas do Balanço Patrimonial."
+      },
+      {
+       "tipo": "fim",
+       "texto": "Mês fechado."
+      }
+     ],
+     "automacoes": [],
+     "documentos": [],
+     "integracoes": [
+      "Sienge",
+      "Supabase"
+     ],
+     "travas": [
+      "Só administrador calcula, fecha e reabre.",
+      "Mês em andamento e mês da carga do Power BI: calcula e confere, não fecha.",
+      "O passo não fecha com valor digitado faltando.",
+      "O mês só aparece nas abas com todos os passos fechados."
+     ],
+     "origem": [
+      "js/orcamento/orion-bp-calc.js",
+      "js/orcamento/orion-bp-conferir.js",
+      "js/orcamento/orion-bp-carga.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.consultar-telas-gerenciais",
+       "tipo": "dispara",
+       "texto": "O mês fechado aparece nas abas do Balanço Patrimonial."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "compartilha",
+       "texto": "O estoque do balanço usa os lotes e as áreas do estoque comercial."
+      },
+      {
+       "para": "caixa-e-banco.estimar-repasse-parceiros",
+       "tipo": "compartilha",
+       "texto": "Os títulos de repasse do mês seguinte entram em Contas a pagar."
+      },
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "compartilha",
+       "texto": "Obras a realizar usa o saldo do orçamento das obras acompanhadas."
+      }
+     ]
+    },
+    {
      "id": "orcamento-e-orion.book-resultados",
      "nome": "Gerar o Book de resultados",
      "objetivo": "Montar o livro gerencial para os sócios por mês, trimestre, semestre ou ano, e gerar a apresentação em PowerPoint e PDF.",

@@ -14230,6 +14230,14 @@ div.cem-previa { white-space: normal; }
 .bp-selo.bp-s-prev { background: #fef3c7; color: #92400e; }
 .bp-selo.bp-s-fech { background: #105436; color: #fff; }
 .bp-selo.bp-s-lendo { background: #dbeafe; color: #1e40af; }
+.bp-selo.bp-s-falta { background: #fee2e2; color: #991b1b; }
+.bp-quadro td small { display: block; font-size: 0.66rem; color: #64748b; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.bp-quadro td small.bp-tarde { color: #b45309; margin-left: 0; font-weight: 600; }
+.bp-quadro tr.bp-sub td { padding: 3px 6px; font-size: 0.68rem; }
+.bp-quadro-scroll { max-height: none; }
+.bp-conf { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin: 8px 0 12px; }
+.bp-conf h5 { margin: 0 0 4px; font-size: 0.8rem; color: #105436; }
+.bp-conf summary { cursor: pointer; font-size: 0.78rem; color: #1c2e24; padding: 6px 0; }
 .bp-tarde { color: #b45309; font-size: 0.68rem; font-weight: 600; margin-left: 6px; }
 .bp-avisos { margin: 6px 0 10px; padding-left: 18px; font-size: 0.76rem; color: #92400e; }
 .bp-avisos li { margin: 2px 0; }
