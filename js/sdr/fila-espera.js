@@ -458,7 +458,9 @@
         const [r, leads] = await Promise.all([q, leadsP]); if (r.error) throw r.error;
         const L = (r.data || []).slice(0, 12).concat(leads.map((l) => Object.assign({ lead: true }, l)));
         F.sugMsg = "";
-        if (!L.length) { this.pintarSug(); return this.erroForm("Nenhum cliente no Sienge nem lead no CV."); }
+        const porNome = !/^\d+$/.test(termo.replace(/[\s().+-]/g, "")) && termo.indexOf("@") < 0;
+        if (!L.length) { this.pintarSug(); return this.erroForm(porNome ? "Nenhum cliente no Sienge com esse nome. Lead do CV: busque pelo número (#24837), e-mail ou telefone (o CV não busca por nome)." : "Nenhum cliente no Sienge nem lead no CV."); }
+        if (porNome) F.sugMsg = "Não achou? Lead do CV se busca pelo número (#24837), e-mail ou telefone.";
         if (L.length === 1) return this.escolherCliente(L[0]);
         F.sug = L; this.pintarSug();
       } catch (e) { F.sugMsg = ""; this.pintarSug(); this.erroForm("Não foi possível buscar: " + ((e && e.message) || e)); }
@@ -488,7 +490,7 @@
       const raio = F.raio === "" ? null : Math.round(Number(F.raio));
       if (raio != null && !(raio >= 1 && raio <= 500)) return this.erroForm("O raio vai de 1 a 500 km.");
       if (!F.emps.length && !raio) return this.erroForm("Escolha pelo menos um empreendimento ou informe o raio.");
-      if (raio && !F.cli.cidade) return this.erroForm("O cliente não tem cidade no cadastro do Sienge: escolha empreendimentos em vez do raio.");
+      if (raio && !F.cli.cidade) return this.erroForm(/^CV-/.test(String(F.cli.id)) ? "O lead não tem cidade no CV: escolha empreendimentos em vez do raio." : "O cliente não tem cidade no cadastro do Sienge: escolha empreendimentos em vez do raio.");
       if (F.ate && F.ate < F.pedido_em) return this.erroForm("“Interesse até” não pode ser antes do pedido.");
       if (!F.id && this.fila.some((f) => f.status === "ativo" && String(f.cliente_id) === F.cli.id)) return this.erroForm("Esse cliente já está na fila. Use Editar na linha dele.");
       const u = usuario();

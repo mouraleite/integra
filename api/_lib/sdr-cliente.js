@@ -110,7 +110,9 @@ async function score(sb, id, deps) {
 }
 
 /* 22/12/2026 (chamado da Stefany): lead do CV para a fila de espera, para quem ainda não é cliente no Sienge.
-   Número do lead → /v1/comercial/leads/{id}; nome, e-mail ou telefone → lista de leads do CV filtrada aqui.
+   Testado no CV real em 22/12/2026: GET /v1/comercial/leads/{id} responde 405; a lista /v1/comercial/leads
+   filtra por idlead, email e telefone (resposta em "leads"), mas IGNORA nome (devolve a base toda, 57 mil).
+   Por isso: número, e-mail ou telefone → CV; nome → só Sienge (a tela avisa).
    Devolve no máximo 12 leads com o que a fila precisa (nome, cidade/UF, contato, situação e motivo). */
 const pegaListaCv = (j) => (Array.isArray(j) ? j : j && (Array.isArray(j.dados) ? j.dados : Array.isArray(j.data) ? j.data : Array.isArray(j.leads) ? j.leads : null));
 const txtCv = (v) => v == null ? "" : typeof v === "object" ? String(v.nome || v.name || v.titulo || v.descricao || "") : String(v);
@@ -134,23 +136,19 @@ async function buscarLead(q, cv) {
   const termo = String(q || "").trim().replace(/^#/, "");
   const req = cv || require("./cvcrm-proxy").cvRequest;
   if (/^\d{1,9}$/.test(termo)) {
-    const r = await req("/v1/comercial/leads/" + termo, {});
-    const j = r && r.json;
-    const lista = pegaListaCv(j);
-    const um = lista ? lista.find((x) => String(x.idlead || x.id || "") === termo) : (j && (j.dados || j.data || j.lead || j));
-    const l = leadResumo(um && !Array.isArray(um) ? um : null);
-    return l && l.idlead === termo ? [l] : [];
+    const r = await req("/v1/comercial/leads", { idlead: termo, limit: 5 });
+    const um = (pegaListaCv(r && r.json) || []).find((x) => String(x.idlead || x.id || "") === termo);
+    const l = leadResumo(um);
+    return l ? [l] : [];
   }
   const so = termo.replace(/\D/g, "");
   const ehEmail = termo.indexOf("@") > 0;
   const ehTel = !ehEmail && so.length >= 8 && so.length === termo.replace(/[\s()+-]/g, "").length;
-  if (!ehEmail && !ehTel && termo.replace(/\s+/g, "").length < 3) { const e = new Error("Digite o número do lead ou pelo menos 3 letras do nome."); e.http = 400; throw e; }
-  const filtro = ehEmail ? { email: termo } : ehTel ? { telefone: so } : { nome: termo };
+  if (!ehEmail && !ehTel) return []; // o CV não filtra por nome
+  const filtro = ehEmail ? { email: termo } : { telefone: so };
   const r = await req("/v1/comercial/leads", Object.assign({ limit: 50 }, filtro));
-  const n = (s) => String(s || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
-  const alvo = n(termo);
   return (pegaListaCv(r && r.json) || []).map(leadResumo).filter(Boolean).filter((l) =>
-    ehEmail ? l.email.toLowerCase() === termo.toLowerCase() : ehTel ? l.telefone.replace(/\D/g, "").endsWith(so.slice(-8)) : alvo.split(" ").every((p) => n(l.nome).indexOf(p) >= 0)
+    ehEmail ? l.email.toLowerCase() === termo.toLowerCase() : l.telefone.replace(/\D/g, "").endsWith(so.slice(-8))
   ).slice(0, 12);
 }
 
