@@ -1,0 +1,243 @@
+/* Título Via Medição: e-mail "NF para liberação" ao Fiscal quando a medição está autorizada (22/12/2026).
+   - POST /api/titulo-medicao-email (com login): { documentId, contractNumber, buildingId, measurementNumber, teste }.
+     A tela chama quando a medição nasce autorizada ou quando o gestor autoriza pelo Integra.
+     teste=true manda só para quem pediu, com "[TESTE]" no assunto, e não marca o envio.
+   - GET /api/titulo-medicao-email-rotina (CRON_SECRET): medições lançadas pelo Integra que ainda não tiveram o e-mail;
+     as que foram autorizadas direto no Sienge saem por aqui.
+   Lê tudo do Sienge (medição, contrato, credor e anexos da medição) e o registro do Integra
+   (configuracoes "medicoes_integra/<doc>_<contrato>_<obra>_<medição>": valor da NF, forma de pagamento).
+   Sai pela financeiro@; se a caixa não estiver liberada para o Integra, pela caixa padrão com a financeiro@ em cópia.
+   A mesma medição não sai duas vezes (emailEnviadoEm no registro). */
+const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { dados } = require("../../lib/dados-servidor");
+
+const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
+const FINANCEIRO = "financeiro@mouraleite.com.br";
+const FISCAL = "fiscal@mouraleite.com.br";
+const COLECAO = "medicoes_integra";
+const EMAIL_EMPRESA = /^[^\s@]+@mouraleite\.com(\.br)?$/i;
+const LIMITE_ANEXOS = 18 * 1024 * 1024;
+
+function responder(res, status, obj) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(obj));
+}
+
+function lerCorpo(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (c) => {
+      raw += c;
+      if (raw.length > 16 * 1024) reject(new Error("Pedido grande demais."));
+    });
+    req.on("end", () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); } catch (e) { reject(new Error("JSON inválido.")); }
+    });
+    req.on("error", reject);
+  });
+}
+
+function autorizadoCron(req) {
+  const segredo = process.env.CRON_SECRET || process.env.WARMUP_SECRET;
+  if (!segredo) return false;
+  const auth = String(req.headers.authorization || "");
+  const q = (String(req.url || "").match(/[?&](?:secret|token)=([^&]+)/) || [])[1];
+  return auth === "Bearer " + segredo || decodeURIComponent(q || "") === segredo;
+}
+
+const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBr = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
+
+function siengeAuth() {
+  return "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+}
+
+async function sienge(caminho, binario) {
+  const r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: binario ? "*/*" : "application/json" } });
+  if (r.status === 404) return null;
+  if (!r.ok) {
+    const err = new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
+    err.status = r.status;
+    throw err;
+  }
+  if (binario) {
+    return { buf: Buffer.from(await r.arrayBuffer()), tipo: r.headers.get("content-type") || "", disp: r.headers.get("content-disposition") || "" };
+  }
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+
+function idRegistro(k) {
+  return [k.documentId, k.contractNumber, k.buildingId, k.measurementNumber].map((v) => String(v).replace(/[^\w-]/g, "")).join("_");
+}
+
+async function lerRegistro(id) {
+  try {
+    const snap = await dados().DadosNucleo.lerConfig(id, COLECAO, { fresco: true });
+    const ok = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
+    return ok ? (snap.data() || {}) : null;
+  } catch (e) { return null; }
+}
+
+async function gravarRegistro(id, campos) {
+  await dados().DadosNucleo.gravarConfig(id, campos, { merge: true }, COLECAO);
+}
+
+function chaveValida(k) {
+  return k && /^[A-Za-z]{1,6}$/.test(String(k.documentId || ""))
+    && /^[\w./-]{1,20}$/.test(String(k.contractNumber || ""))
+    && /^\d{1,9}$/.test(String(k.buildingId || ""))
+    && /^\d{1,9}$/.test(String(k.measurementNumber || ""));
+}
+
+function qs(k, extra) {
+  return "documentId=" + encodeURIComponent(k.documentId) + "&contractNumber=" + encodeURIComponent(k.contractNumber)
+    + "&buildingId=" + encodeURIComponent(k.buildingId) + "&measurementNumber=" + encodeURIComponent(k.measurementNumber) + (extra || "");
+}
+
+async function lerMedicao(k) {
+  const lista = await sienge("/supply-contracts/measurements/all?documentId=" + encodeURIComponent(k.documentId)
+    + "&contractNumber=" + encodeURIComponent(k.contractNumber) + "&buildingId=" + encodeURIComponent(k.buildingId) + "&limit=200");
+  const ms = (lista && lista.results) || [];
+  return ms.find((m) => String(m.measurementNumber) === String(k.measurementNumber)) || null;
+}
+
+/* Anexos da medição (NF, boleto...), baixados do Sienge para irem no e-mail. */
+async function anexosDaMedicao(k, m) {
+  const d = String(m.measurementDate || "").slice(0, 10);
+  const lista = await sienge("/supply-contracts/measurements/attachments/all?" + qs(k, "&measurementStartDate=" + d + "&measurementEndDate=" + d + "&limit=50"));
+  const itens = ((lista && lista.results) || []).filter((a) => String(a.measurementNumber) === String(k.measurementNumber));
+  const out = [];
+  let total = 0;
+  for (const a of itens) {
+    const arq = await sienge("/supply-contracts/measurements/attachments?" + qs(k, "&attachmentNumber=" + encodeURIComponent(a.attachmentNumber)), true);
+    if (!arq || !arq.buf.length) continue;
+    total += arq.buf.length;
+    if (total > LIMITE_ANEXOS) break;
+    const nome = String(a.name || ("anexo-" + a.attachmentNumber)).slice(0, 120);
+    out.push({ name: nome, contentType: /pdf$/i.test(nome) ? "application/pdf" : (arq.tipo || "application/octet-stream"), contentBytes: arq.buf.toString("base64"), descricao: a.description || "" });
+  }
+  return out;
+}
+
+function formaPelosAnexos(anexos) {
+  const txt = anexos.map((a) => (a.descricao + " " + a.name).toLowerCase()).join(" ");
+  if (/boleto/.test(txt)) return "Boleto";
+  if (/\bpix\b/.test(txt)) return "PIX";
+  return "";
+}
+
+/* Monta e envia o e-mail de uma medição. Devolve { ok, para, remetente, ... } ou { pulou }. */
+async function enviarMedicao(k, opcoes) {
+  const teste = !!(opcoes && opcoes.teste);
+  const id = idRegistro(k);
+  const reg = (await lerRegistro(id)) || {};
+  if (!teste && reg.emailEnviadoEm) return { ok: true, jaEnviado: true, em: reg.emailEnviadoEm };
+  const m = await lerMedicao(k);
+  if (!m) return { ok: false, pulou: "Medição não encontrada no Sienge." };
+  if (String(m.statusApproval || "").toUpperCase().startsWith("D")) {
+    if (!teste) await gravarRegistro(id, { reprovada: true });
+    return { ok: false, pulou: "Medição reprovada." };
+  }
+  if (!m.authorized && !teste) return { ok: false, pulou: "Medição ainda aguarda autorização." };
+
+  const contrato = await sienge("/supply-contracts?documentId=" + encodeURIComponent(k.documentId) + "&contractNumber=" + encodeURIComponent(k.contractNumber));
+  const credorId = (contrato && contrato.supplierId) || m.contractSupplierId;
+  let credorNome = reg.credorNome || "";
+  if (credorId != null && !credorNome) {
+    try { const c = await sienge("/creditors/" + encodeURIComponent(credorId)); credorNome = (c && (c.name || c.tradeName)) || ""; } catch (e) {}
+  }
+  const anexos = await anexosDaMedicao(k, m);
+  const valorNf = Number(reg.valorNf) || ((Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0)) || Number(m.netValue) || 0;
+  const forma = reg.formaPagamento || formaPelosAnexos(anexos) || "Não informada";
+  const credor = (credorId != null ? credorId + " - " : "") + (credorNome || "credor");
+  const linha = (rot, val) => `<tr><td style="padding:4px 16px 4px 0;color:#64748b;vertical-align:top;white-space:nowrap;">${rot}</td><td style="padding:4px 0;">${val}</td></tr>`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;">
+    ${teste ? `<p style="background:#fff4e0;border-left:4px solid #b45309;padding:6px 10px;color:#7c2d12;"><b>E-mail de teste</b>: o de verdade vai para ${FISCAL}.</p>` : ""}
+    <p>Prezados, seguem NF para liberação de medição.</p>
+    <table style="border-collapse:collapse;margin:8px 0;">
+      ${linha("Credor", "<b>" + esc(credor) + "</b>")}
+      ${linha("Contrato", esc(k.documentId + " " + k.contractNumber) + (contrato && contrato.object ? " · " + esc(contrato.object) : ""))}
+      ${linha("Medição", "nº " + esc(k.measurementNumber) + " · obra " + esc(k.buildingId) + " · medida em " + dataBr(m.measurementDate))}
+      ${linha("NF", esc(reg.numeroNf ? "nº " + reg.numeroNf + (reg.emissaoNf ? " de " + dataBr(reg.emissaoNf) : "") : "em anexo"))}
+      ${linha("Valor da NF", "<b>" + brl(valorNf) + "</b>")}
+      ${linha("Vencimento", "<b>" + dataBr(m.dueDate) + "</b>")}
+      ${linha("Forma de pagamento", esc(forma))}
+    </table>
+    ${reg.valorBoleto && Number(reg.valorBoleto) < valorNf - 0.009 ? `<p>O boleto é de ${brl(reg.valorBoleto)}: a diferença de ${brl(valorNf - Number(reg.valorBoleto))} é retenção de imposto a lançar na validação.</p>` : ""}
+    <p>${anexos.length ? "Documentos em anexo: " + anexos.map((a) => esc(a.name)).join(", ") + "." : "<b>Atenção:</b> a medição não tem documentos anexados no Sienge."}</p>
+    <p style="color:#64748b;font-size:12px;margin-top:16px;">Enviado pelo Integra (Contas a Pagar › Título Via Medição) · Moura Leite.</p></div>`;
+  const msg = {
+    to: teste ? opcoes.para : FISCAL,
+    subject: (teste ? "[TESTE] " : "") + "NF para liberação - " + (credorNome || credor),
+    html,
+    attachments: anexos.map((a) => ({ name: a.name, contentType: a.contentType, contentBytes: a.contentBytes }))
+  };
+  let remetente = FINANCEIRO;
+  let cc = "";
+  try {
+    await sendMail(Object.assign({ from: FINANCEIRO }, msg));
+  } catch (e) {
+    // financeiro@ ainda não liberada para o Integra: sai pela caixa padrão com a financeiro@ em cópia.
+    if (!(e && (e.status === 403 || /liberada|ErrorAccessDenied|403/.test(String(e.message || e))))) throw e;
+    remetente = "caixa padrão do Integra";
+    cc = teste ? "" : FINANCEIRO;
+    await sendMail(Object.assign({}, msg, { cc }));
+  }
+  if (!teste) {
+    await gravarRegistro(id, Object.assign({}, k, {
+      emailEnviadoEm: new Date().toISOString(), emailPara: FISCAL, emailRemetente: remetente,
+      credorId: credorId != null ? credorId : null, credorNome
+    }));
+  }
+  return { ok: true, para: msg.to, cc, remetente, anexos: anexos.length, financeiroLiberada: remetente === FINANCEIRO };
+}
+
+async function rotina() {
+  const snap = await dados().DadosNucleo.listarDocs(COLECAO);
+  const pendentes = [];
+  snap.forEach((d) => {
+    const r = d.data() || {};
+    if (r.emailEnviadoEm || r.reprovada || r.substituida || !chaveValida(r)) return;
+    const criada = Date.parse(r.criadoEm || "") || 0;
+    if (criada && Date.now() - criada > 90 * 86400000) return; // mais de 90 dias sem autorização: para de olhar
+    pendentes.push(r);
+  });
+  const resultado = [];
+  for (const r of pendentes.slice(0, 15)) {
+    try {
+      const k = { documentId: r.documentId, contractNumber: r.contractNumber, buildingId: r.buildingId, measurementNumber: r.measurementNumber };
+      resultado.push(Object.assign({ id: idRegistro(k) }, await enviarMedicao(k)));
+    } catch (e) {
+      resultado.push({ id: r.documentId + " " + r.contractNumber + "/" + r.measurementNumber, erro: String((e && e.message) || e).slice(0, 200) });
+    }
+  }
+  return { ok: true, pendentes: pendentes.length, resultado };
+}
+
+module.exports = async function handler(req, res) {
+  if (!graphMailConfigured()) return responder(res, 503, { error: "Envio de e-mail não configurado." });
+  const ehRotina = /^\/api\/titulo-medicao-email-rotina/.test(String(req.url || ""));
+  try {
+    if (ehRotina) {
+      if (!autorizadoCron(req)) return responder(res, 401, { error: "Não autorizado." });
+      return responder(res, 200, await rotina());
+    }
+    if (req.method !== "POST") return responder(res, 405, { error: "Use POST." });
+    if (!req.integraEmail) return responder(res, 401, { error: "Faça login no Integra." });
+    const corpo = await lerCorpo(req);
+    const k = { documentId: String(corpo.documentId || "").trim().toUpperCase(), contractNumber: String(corpo.contractNumber || "").trim(),
+      buildingId: String(corpo.buildingId || "").trim(), measurementNumber: String(corpo.measurementNumber || "").trim() };
+    if (!chaveValida(k)) return responder(res, 400, { error: "Medição inválida." });
+    const teste = !!corpo.teste;
+    const para = String(req.integraEmail || "").toLowerCase();
+    if (teste && !EMAIL_EMPRESA.test(para)) return responder(res, 400, { error: "O teste só vai para e-mail da Moura Leite." });
+    return responder(res, 200, await enviarMedicao(k, { teste, para }));
+  } catch (e) {
+    console.error("[titulo-medicao-email]", e);
+    return responder(res, 500, { error: String((e && e.message) || e).slice(0, 300) });
+  }
+};

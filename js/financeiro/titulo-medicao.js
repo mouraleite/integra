@@ -4,7 +4,13 @@
    - GET /supply-contracts/measurements/all (lista por data da medição, autorização e contrato);
    - GET /supply-contracts/measurements/clearing (liberação da medição: números dos títulos gerados,
      título da caução e da permuta), consultada só para as medições autorizadas.
-   O nome do fornecedor vem de GET /creditors/{id}. Clicar no número do título abre o Consultar título. */
+   O nome do fornecedor vem de GET /creditors/{id}. Clicar no número do título abre o Consultar título.
+   Ações por linha (22/12/2026):
+   - Autorizar (PATCH /measurements/authorize): quem tem o nível Editar de "Título Via Medição · autorizar medições";
+     depois de autorizar sai o e-mail "NF para liberação" ao Fiscal;
+   - Corrigir e Excluir só para medição aguardando autorização: o Sienge não altera nem exclui medição pela API.
+     Excluir = reprovar (PATCH /measurements/disapprove); Corrigir = abre a medição na aba Medir e, ao gravar, reprova e cria outra;
+   - E-mail de teste: o mesmo e-mail do Fiscal, só para quem clicou. */
 (function () {
   const TituloMedicaoApp = {
     ROOT: "titulo-medicao-root",
@@ -94,6 +100,102 @@
       if (!m.authorized) return { txt: "Aguardando autorização", cls: "is-parcial" };
       if (m.released) return { txt: "Liberada", cls: "is-pago" };
       return { txt: "Autorizada", cls: "is-pago" };
+    },
+
+    reprovada(m) { return String(m.statusApproval || "").toUpperCase().startsWith("D"); },
+
+    medicaoDaChave(k) { return (this.st.medicoes || []).find((m) => this.chave(m) === k) || null; },
+
+    chaveSienge(m) {
+      return { documentId: m.documentId, contractNumber: String(m.contractNumber), buildingId: String(m.buildingId), measurementNumber: String(m.measurementNumber) };
+    },
+
+    avisar(msg) { return typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : window.alert(msg); },
+
+    async confirmar(msg) { return typeof window.mouraConfirm === "function" ? !!(await window.mouraConfirm(msg)) : window.confirm(msg); },
+
+    acoesHtml(m) {
+      const M = window.MedirContratoApp;
+      if (!M || this.reprovada(m)) return "";
+      const k = this.esc(this.chave(m)).replace(/'/g, "\\'");
+      const pend = !m.authorized;
+      const pode = M.podeGravar();
+      const bloqueio = "Medição já autorizada: o Sienge não deixa alterar nem excluir pela integração. Peça ao gestor para estornar a autorização no Sienge.";
+      const b = [
+        { tipo: "editar", title: pend ? (pode ? "Corrigir esta medição" : "Corrigir exige o nível Editar de Título Via Medição") : bloqueio,
+          desabilitado: !pend || !pode, onclick: "TituloMedicaoApp.corrigir('" + k + "')" },
+        { tipo: "enviar", icone: "mail", title: "Enviar para você um teste do e-mail \u201cNF para liberação\u201d do Fiscal", onclick: "TituloMedicaoApp.emailTeste('" + k + "')" }
+      ];
+      if (pend) {
+        b.push({ icone: "check-circle-2", title: M.podeAutorizar() ? "Autorizar esta medição (e enviar o e-mail ao Fiscal)" : "Autorizar exige a permissão Título Via Medição · autorizar medições",
+          desabilitado: !M.podeAutorizar(), onclick: "TituloMedicaoApp.autorizar('" + k + "')" });
+      }
+      b.push({ tipo: "excluir", title: pend ? (pode ? "Excluir (reprovar) esta medição no Sienge" : "Excluir exige o nível Editar de Título Via Medição") : bloqueio,
+        desabilitado: !pend || !pode, onclick: "TituloMedicaoApp.excluir('" + k + "')" });
+      return typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(b) : "";
+    },
+
+    async autorizar(k) {
+      const m = this.medicaoDaChave(k);
+      const M = window.MedirContratoApp;
+      if (!m || !M || !M.podeAutorizar() || m.authorized) return;
+      if (!(await this.confirmar("Autorizar a medição nº " + m.measurementNumber + " do " + this.contrato(m) + " (" + this.moeda((this.num(m.totalLaborValue) || 0) + (this.num(m.totalMaterialValue) || 0)) + ") no Sienge? Depois de autorizada, o e-mail \u201cNF para liberação\u201d vai para o Fiscal."))) return;
+      const ks = this.chaveSienge(m);
+      try {
+        await M.patchJson("/supply-contracts/measurements/authorize?" + M.qsMedicao(ks), { observation: ("Autorizada no Integra" + (M.quem() ? " por " + M.quem() : "")).slice(0, 300) });
+      } catch (e) {
+        this.avisar("O Sienge não autorizou a medição: " + ((e && e.message) || e));
+        return;
+      }
+      await M.gravarRegistro(ks, { autorizadaEm: new Date().toISOString(), autorizadaPor: M.quem() });
+      let txt = "Medição nº " + m.measurementNumber + " autorizada.";
+      try {
+        const r = await M.enviarEmailFiscal(ks);
+        txt += r.ok ? (r.jaEnviado ? " O e-mail ao Fiscal já tinha sido enviado." : " E-mail \u201cNF para liberação\u201d enviado para " + r.para + " com " + r.anexos + " documento(s).") : " E-mail ao Fiscal: " + (r.pulou || "não enviado") + ".";
+      } catch (e) {
+        txt += " O e-mail ao Fiscal não saiu agora (" + ((e && e.message) || e) + ").";
+      }
+      this.avisar(txt);
+      this.consultar();
+    },
+
+    async excluir(k) {
+      const m = this.medicaoDaChave(k);
+      const M = window.MedirContratoApp;
+      if (!m || !M || !M.podeGravar() || m.authorized) return;
+      if (!(await this.confirmar("Excluir a medição nº " + m.measurementNumber + " do " + this.contrato(m) + "?\n\nO Sienge não apaga medição pela integração: ela fica REPROVADA no Sienge, não gera título e não conta no saldo do contrato. Não dá para desfazer."))) return;
+      const ks = this.chaveSienge(m);
+      try {
+        await M.patchJson("/supply-contracts/measurements/disapprove?" + M.qsMedicao(ks), { observation: ("Excluída no Integra" + (M.quem() ? " por " + M.quem() : "")).slice(0, 300) });
+      } catch (e) {
+        this.avisar("O Sienge não reprovou a medição: " + ((e && e.message) || e));
+        return;
+      }
+      await M.gravarRegistro(ks, { reprovada: true, reprovadaEm: new Date().toISOString(), reprovadaPor: M.quem() });
+      this.avisar("Medição nº " + m.measurementNumber + " reprovada no Sienge.");
+      this.consultar();
+    },
+
+    corrigir(k) {
+      const m = this.medicaoDaChave(k);
+      const M = window.MedirContratoApp;
+      if (!m || !M || !M.podeGravar() || m.authorized) return;
+      M.corrigirMedicao(m);
+    },
+
+    async emailTeste(k) {
+      const m = this.medicaoDaChave(k);
+      const M = window.MedirContratoApp;
+      if (!m || !M) return;
+      if (!(await this.confirmar("Enviar para o seu e-mail um teste do e-mail \u201cNF para liberação\u201d da medição nº " + m.measurementNumber + " do " + this.contrato(m) + "? O Fiscal não recebe."))) return;
+      try {
+        const r = await M.enviarEmailFiscal(this.chaveSienge(m), true);
+        this.avisar(r.ok ? "Teste enviado para " + r.para + (r.cc ? " (cópia " + r.cc + ")" : "") + ", com " + r.anexos + " documento(s)."
+          + (r.financeiroLiberada === false ? " Saiu pela caixa padrão do Integra: a financeiro@ ainda não está liberada para o Integra enviar." : "")
+          : "O teste não saiu: " + (r.pulou || "motivo desconhecido") + ".");
+      } catch (e) {
+        this.avisar("O teste não saiu: " + ((e && e.message) || e));
+      }
     },
 
     /* Roda as tarefas com no máximo "n" consultas ao mesmo tempo. */
@@ -330,17 +432,18 @@
           <td class="is-right">${this.moeda(m.netValue)}</td>
           <td><span class="ctit-selo ${sit.cls}">${sit.txt}</span></td>
           <td class="tvm-col-titulo" id="tvm-tit-${this.esc(this.chave(m).replace(/[^A-Za-z0-9]/g, "_"))}">${this.celulaTitulo(m)}</td>
+          <td class="is-right tvig-acoes">${this.acoesHtml(m)}</td>
         </tr>`;
       }).join("");
       return `<div class="cc-scroll tvm-scroll"><table class="cc-table ctit-table tvm-table">
         <colgroup><col style="width:90px"><col><col style="width:70px"><col style="width:90px"><col style="width:90px">
-          <col><col style="width:140px"><col style="width:120px"><col style="width:120px"><col style="width:150px"><col style="width:170px"></colgroup>
+          <col><col style="width:140px"><col style="width:120px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:156px"></colgroup>
         <thead><tr>
           <th class="is-center">Contrato</th><th>Obra</th><th class="is-center">Medição</th><th class="is-center">Data</th>
           <th class="is-center">Vencimento</th><th>Fornecedor</th><th>Responsável</th><th class="is-right">Valor medido</th>
-          <th class="is-right">Líquido</th><th>Situação</th><th>Título</th>
+          <th class="is-right">Líquido</th><th>Situação</th><th>Título</th><th class="is-right">Ações</th>
         </tr></thead>
-        <tbody>${linhas || `<tr><td colspan="11" style="text-align:center;padding:30px;white-space:normal;">${
+        <tbody>${linhas || `<tr><td colspan="12" style="text-align:center;padding:30px;white-space:normal;">${
           this.st.medicoes.length ? "Nenhuma medição com esse filtro." : "Nenhuma medição de contrato no período."}</td></tr>`}</tbody>
       </table></div>`;
     },
@@ -382,6 +485,7 @@
         t.innerHTML = this.tabelaHtml();
         const novo = t.querySelector(".cc-scroll");
         if (novo) novo.scrollTop = topo;
+        if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
       }
     },
 

@@ -50,6 +50,9 @@ const rotas = {
   "cartao-lembrete-teste": require("./_lib/cartao-lembrete"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
+  // Título Via Medição: e-mail "NF para liberação" ao Fiscal (com login) e a rotina das autorizadas no Sienge (CRON_SECRET).
+  "titulo-medicao-email": require("./_lib/titulo-medicao-email"),
+  "titulo-medicao-email-rotina": require("./_lib/titulo-medicao-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
   "supabase-token": require("./_lib/supabase-token"),
   "orion-parecer": require("./_lib/orion-parecer"),
@@ -76,7 +79,8 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email",
+  "titulo-medicao-email"
 ]);
 
 module.exports.config = {

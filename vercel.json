@@ -77,6 +77,10 @@
       "schedule": "*/30 * * * *"
     },
     {
+      "path": "/api/titulo-medicao-email-rotina",
+      "schedule": "5,35 10-23 * * 1-5"
+    },
+    {
       "path": "/api/caixa-recebimentos-rotina",
       "schedule": "10,40 * * * *"
     },

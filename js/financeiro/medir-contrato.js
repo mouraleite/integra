@@ -6,7 +6,14 @@
    - fornecedor pelo CNPJ (GET /creditors?cnpj=), contratos dele (GET /supply-contracts/all), obras e itens do contrato
      (GET /supply-contracts/buildings e /supply-contracts/items) e o que já foi medido (última medição, /measurements/items);
    - grava com POST /supply-contracts/measurements e anexa os documentos (POST /supply-contracts/measurements/attachments).
-   Gravar exige o nível Editar da permissão Título Via Medição. */
+   Gravar exige o nível Editar da permissão Título Via Medição.
+   22/12/2026:
+   - a medição nasce autorizada só para quem tem o nível Editar de "Título Via Medição · autorizar medições";
+     para os demais vai com makeUnauthorized (aguardando autorização do gestor);
+   - cada medição lançada aqui fica registrada em configuracoes "medicoes_integra/<doc>_<contrato>_<obra>_<nº>"
+     (valor da NF, nº da NF, forma de pagamento), usado no e-mail "NF para liberação" ao Fiscal (/api/titulo-medicao-email);
+   - corrigir medição aguardando autorização: a tela carrega a medição (documentos, valor, vencimento) e, ao medir,
+     reprova a antiga (PATCH /measurements/disapprove) e cria a nova. O Sienge não tem alteração nem exclusão de medição pela API. */
 (function () {
   const MedirContratoApp = {
     st: null,
@@ -39,6 +46,11 @@
         numeroNf: "",
         emissaoNf: "",
         valorBoleto: null,
+        formaPagamento: "",
+        formaEditada: false,
+        substituir: null, // { documentId, contractNumber, buildingId, measurementNumber, reprovada } ao corrigir uma medição
+        preferir: null, // { contratoKey, obraId } ao corrigir: escolhe o mesmo contrato e obra
+        carregandoEdicao: "",
         gravando: false,
         resultado: null,
         erroGravar: ""
@@ -93,6 +105,63 @@
 
     podeGravar() {
       return typeof window.hasCrmPerm !== "function" || window.hasCrmPerm("sub_fin_cp_titulo_medicao_editar") === true;
+    },
+
+    /* Medição já nasce autorizada (e pode autorizar as que aguardam): nível Editar de "Título Via Medição · autorizar medições". */
+    podeAutorizar() {
+      return typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_fin_cp_titulo_medicao_autorizar_editar") === true;
+    },
+
+    FORMAS: ["Boleto", "PIX", "Transferência (TED)", "Débito em conta", "Outra"],
+
+    chaveMedicao(k) {
+      return [k.documentId, k.contractNumber, k.buildingId, k.measurementNumber].map((v) => String(v).replace(/[^\w-]/g, "")).join("_");
+    },
+
+    qsMedicao(k) {
+      return "documentId=" + encodeURIComponent(k.documentId) + "&contractNumber=" + encodeURIComponent(k.contractNumber)
+        + "&buildingId=" + encodeURIComponent(k.buildingId) + "&measurementNumber=" + encodeURIComponent(k.measurementNumber);
+    },
+
+    async patchJson(path, body) {
+      const headers = { Accept: "application/json", "Content-Type": "application/json" };
+      if (typeof window.getBasicAuthHeader === "function") headers.Authorization = window.getBasicAuthHeader();
+      const res = await fetch(this.baseSienge() + path, { method: "PATCH", headers, body: JSON.stringify(body || {}) });
+      if (!res.ok) throw new Error(await this.lerErro(res));
+    },
+
+    quem() {
+      return window.currentUser || (window.AppState && AppState.currentUser && AppState.currentUser.name) || "";
+    },
+
+    /* Registro do Integra da medição (configuracoes medicoes_integra/<chave>): só acrescenta campos. */
+    async gravarRegistro(k, campos) {
+      if (!window.DadosNucleo || typeof DadosNucleo.gravarConfig !== "function") return false;
+      try {
+        await DadosNucleo.gravarConfig(this.chaveMedicao(k), Object.assign({
+          documentId: k.documentId, contractNumber: String(k.contractNumber), buildingId: String(k.buildingId), measurementNumber: String(k.measurementNumber)
+        }, campos), { merge: true }, "medicoes_integra");
+        return true;
+      } catch (e) { console.warn("[medir-contrato] registro", e); return false; }
+    },
+
+    async lerRegistro(k) {
+      try {
+        if (!window.DadosNucleo || typeof DadosNucleo.lerConfig !== "function") return null;
+        const snap = await DadosNucleo.lerConfig(this.chaveMedicao(k), "medicoes_integra", { fresco: true });
+        return snap && snap.exists() ? (snap.data() || {}) : null;
+      } catch (e) { return null; }
+    },
+
+    /* E-mail "NF para liberação" ao Fiscal (ou teste para quem pediu). */
+    async enviarEmailFiscal(k, teste) {
+      // O login (X-Integra-Token) entra sozinho nas chamadas /api (app.js).
+      const res = await fetch("/api/titulo-medicao-email", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({}, k, { teste: !!teste })) });
+      let j = {};
+      try { j = await res.json(); } catch (e) {}
+      if (!res.ok) throw new Error(j.error || ("HTTP " + res.status));
+      return j;
     },
 
     async get(path, tentativas) {
@@ -318,6 +387,7 @@
         s.valorOrigem = fonteValor && fonteValor.valor ? (nf ? "da nota fiscal" : "da fatura") : (boleto && boleto.valor ? "do boleto (sem NF)" : "");
       }
       s.valorBoleto = boleto && boleto.valor ? boleto.valor : null;
+      if (!s.formaEditada) s.formaPagamento = boleto ? "Boleto" : "";
       if (!s.vencEditado) {
         const v = (boleto && boleto.vencimento) || (nf && nf.vencimento) || (fatura && fatura.vencimento) || "";
         s.vencimento = v;
@@ -423,6 +493,13 @@
         s.contratosErro = "Não consegui listar os contratos: " + ((e && e.message) || e);
       }
       s.carregandoContratos = false;
+      // Corrigindo uma medição: volta ao mesmo contrato (mesmo que ele não apareça na lista com saldo).
+      if (s.preferir && !s.contratoKey) {
+        const pk = s.preferir.contratoKey;
+        if ((s.contratos || []).some((c) => this.chaveContrato(c) === pk)) { this.escolherContrato(pk); return; }
+        this.adicionarContrato(pk.replace("|", " "));
+        return;
+      }
       // Um só contrato ativo do fornecedor: já escolhe.
       const ativos = (s.contratos || []).filter((c) => this.contratoUtil(c));
       if (!s.contratoKey && ativos.length === 1) { this.escolherContrato(this.chaveContrato(ativos[0])); return; }
@@ -451,7 +528,7 @@
         s.contratosErro = "Atenção: o " + doc + " " + num + " é do credor " + d.supplierId + ", não do fornecedor da nota (" + s.credor.id + ").";
       }
       const novo = meds.length ? this.montarContratos(meds, { [k]: d })[0] : Object.assign({ medicoes: [], ultimaData: "" }, d);
-      if (!this.temSaldo(novo)) {
+      if (!this.temSaldo(novo) && !(s.preferir && s.preferir.contratoKey === k)) {
         s.contratosErro = "O " + doc + " " + num + " não tem saldo a medir (" + (this.statusContrato(novo) || "sem saldo") + ").";
         this.render();
         return;
@@ -504,6 +581,10 @@
         return;
       }
       s.itensErro = "";
+      if (s.preferir && s.preferir.contratoKey === key && s.obras.some((o) => String(o.buildingId) === String(s.preferir.obraId))) {
+        this.escolherObra(String(s.preferir.obraId));
+        return;
+      }
       if (s.obras.length === 1) { this.escolherObra(String(s.obras[0].buildingId)); return; }
       this.render();
     },
@@ -536,12 +617,15 @@
         // Itens, preço e já medido: da última medição desta obra (acumulado anterior + o medido nela).
         const meds = (c.medicoes || []).filter((m) => String(m.buildingId) === String(obra.buildingId));
         const validas = meds.filter((m) => !String(m.statusApproval || "").toUpperCase().startsWith("D"));
-        const ultima = validas.slice().sort((a, b) => (Number(b.measurementNumber) || 0) - (Number(a.measurementNumber) || 0))[0] || null;
+        const sub = this.substituindo(c, obra.buildingId);
+        const ultima = (sub && validas.find((m) => String(m.measurementNumber) === String(sub.measurementNumber)))
+          || validas.slice().sort((a, b) => (Number(b.measurementNumber) || 0) - (Number(a.measurementNumber) || 0))[0] || null;
         const itens = [];
         if (ultima) {
           const r = await this.get("/supply-contracts/measurements/items?" + q + "&measurementNumber=" + encodeURIComponent(ultima.measurementNumber) + "&limit=200", 2);
           ((r && r.results) || []).forEach((mi) => {
-            const jaMedido = (Number(mi.cumulativeMeasuredQuantity) || 0) + (Number(mi.measuredQuantity) || 0);
+            // Corrigindo esta medição: o que ela mediu volta para o saldo.
+            const jaMedido = (Number(mi.cumulativeMeasuredQuantity) || 0) + (sub ? 0 : (Number(mi.measuredQuantity) || 0));
             itens.push({
               id: mi.itemId,
               buildingUnitId: mi.buildingUnitId,
@@ -561,8 +645,8 @@
         if (seq !== this._seq || String(s.obraId) !== String(id)) return;
         if (!itens.length) s.itensErro = "Não achei os itens na última medição desta obra. Faça esta medição no Sienge.";
         s.itens = itens;
-        s.ultima = ultima;
-        s.medicoesObra = meds;
+        s.ultima = sub ? null : ultima;
+        s.medicoesObra = sub ? meds.filter((m) => String(m.measurementNumber) !== String(sub.measurementNumber)) : meds;
         const comSaldo = itens.filter((it) => it.saldo > 0.00005 && it.preco > 0);
         if (itens.length === 1) s.itemKey = this.chaveItem(itens[0]);
         else if (comSaldo.length === 1) s.itemKey = this.chaveItem(comSaldo[0]);
@@ -575,6 +659,13 @@
     },
 
     chaveItem(it) { return it.buildingUnitId + "|" + it.id; },
+
+    /* Medição que está sendo corrigida, se for deste contrato e obra. */
+    substituindo(c, buildingId) {
+      const k = this.st.substituir;
+      if (!k || !c) return null;
+      return k.documentId === c.documentId && String(k.contractNumber) === String(c.contractNumber) && String(k.buildingId) === String(buildingId) ? k : null;
+    },
 
     itemAtual() {
       return (this.st.itens || []).find((it) => this.chaveItem(it) === this.st.itemKey) || null;
@@ -604,6 +695,8 @@
       if (!(valor > 0)) p.push("Informe o valor a medir.");
       if (!s.vencimento) p.push("Informe a data de vencimento.");
       if (!s.dataMedicao) p.push("Informe a data da medição.");
+      if (!s.formaPagamento) p.push("Escolha a forma de pagamento.");
+      if (s.carregandoEdicao) p.push("Aguarde: carregando a medição a corrigir.");
       if (s.vencimento && s.dataMedicao && s.vencimento < s.dataMedicao) p.push("O vencimento não pode ser antes da data da medição.");
       const it = this.itemAtual();
       if (it && !(it.preco > 0)) p.push("O item escolhido não tem preço unitário no contrato.");
@@ -656,7 +749,8 @@
       if (s.valorBoleto != null && valor > 0 && s.valorBoleto < valor - 0.009) {
         partes.push("boleto " + this.moeda(s.valorBoleto) + " (diferença " + this.moeda(valor - s.valorBoleto) + " = retenção a lançar pelo Fiscal)");
       }
-      const quem = window.currentUser || (window.AppState && AppState.currentUser && AppState.currentUser.name) || "";
+      const quem = this.quem();
+      if (s.substituir) partes.push("corrige a medição nº " + s.substituir.measurementNumber);
       partes.push("medição lançada pelo Integra" + (quem ? " por " + quem : ""));
       const nossa = partes.join(" · ");
       // Observação interna do contrato (GET /supply-contracts, internalNotes) vem primeiro, como nas medições feitas no Sienge.
@@ -684,7 +778,10 @@
         + "Item: " + (calc.it.description || calc.it.id) + "\n"
         + "Quantidade: " + this.qtd(calc.qtd) + " " + (calc.it.unitOfMeasure || "") + " = " + this.moeda(calc.valorMedido) + "\n"
         + "Data da medição: " + this.dataBr(s.dataMedicao) + " · Vencimento: " + this.dataBr(s.vencimento) + "\n"
-        + "Anexos: " + s.arquivos.length + " documento(s)"
+        + "Forma de pagamento: " + s.formaPagamento + "\n"
+        + "Anexos: " + s.arquivos.length + " documento(s)\n"
+        + (this.podeAutorizar() ? "A medição já nasce AUTORIZADA e o e-mail vai para o Fiscal." : "A medição fica AGUARDANDO AUTORIZAÇÃO do gestor.")
+        + (s.substituir && !s.substituir.reprovada ? "\n\nA medição nº " + s.substituir.measurementNumber + " será REPROVADA no Sienge e substituída por esta." : "")
         + (this.duplicada() ? "\n\nATENÇÃO: já existe medição com o mesmo valor e vencimento." : "");
       if (!window.confirm(msg)) return;
       s.gravando = true;
@@ -692,17 +789,36 @@
       this.render();
       const q = "documentId=" + encodeURIComponent(c.documentId) + "&contractNumber=" + encodeURIComponent(c.contractNumber)
         + "&buildingId=" + encodeURIComponent(obra.buildingId);
+      // Corrigindo: reprova a medição antiga antes (o Sienge não aceita nova enquanto a anterior não for finalizada).
+      const antiga = s.substituir;
+      if (antiga && !antiga.reprovada) {
+        try {
+          await this.patchJson("/supply-contracts/measurements/disapprove?" + this.qsMedicao(antiga),
+            { observation: ("Substituída por medição corrigida no Integra" + (this.quem() ? " por " + this.quem() : "")).slice(0, 300) });
+          antiga.reprovada = true;
+          await this.gravarRegistro(antiga, { reprovada: true, substituida: true, reprovadaEm: new Date().toISOString(), reprovadaPor: this.quem() });
+        } catch (e) {
+          s.gravando = false;
+          s.erroGravar = "O Sienge não reprovou a medição nº " + antiga.measurementNumber + " (nada foi alterado): " + ((e && e.message) || e);
+          this.render();
+          return;
+        }
+      }
+      const autorizada = this.podeAutorizar();
       let criada;
       try {
         criada = await this.postJson("/supply-contracts/measurements?" + q, {
           measurementDate: s.dataMedicao,
           dueDate: s.vencimento,
           notes: this.observacao(),
+          // Sem a permissão de autorizar: nasce aguardando autorização do gestor.
+          makeUnauthorized: !autorizada,
           items: [{ buildingUnitId: calc.it.buildingUnitId, itemId: calc.it.id, measuredQuantity: calc.qtd }]
         });
       } catch (e) {
         s.gravando = false;
-        s.erroGravar = "O Sienge recusou a medição: " + ((e && e.message) || e);
+        s.erroGravar = "O Sienge recusou a medição: " + ((e && e.message) || e)
+          + (antiga && antiga.reprovada ? " A medição nº " + antiga.measurementNumber + " já foi reprovada; corrija e clique de novo em Medir no Sienge." : "");
         this.render();
         return;
       }
@@ -730,15 +846,86 @@
         }
       }
       let situacao = "";
+      let autorizou = false;
       if (numero != null) {
         try {
           const m = await this.get("/supply-contracts/measurements?" + q + "&measurementNumber=" + encodeURIComponent(numero), 2);
           const med = Array.isArray(m) ? m[0] : (m && m.results ? m.results[0] : m);
-          if (med) situacao = med.authorized ? "Autorizada" : "Aguardando autorização";
+          if (med) { autorizou = !!med.authorized; situacao = med.authorized ? "Autorizada" : "Aguardando autorização"; }
         } catch (e) {}
       }
+      const chave = { documentId: c.documentId, contractNumber: c.contractNumber, buildingId: obra.buildingId, measurementNumber: numero };
+      let email = null;
+      if (numero != null) {
+        await this.gravarRegistro(chave, {
+          valorNf: calc.valorMedido, numeroNf: s.numeroNf || "", emissaoNf: s.emissaoNf || "", valorBoleto: s.valorBoleto,
+          formaPagamento: s.formaPagamento, credorId: s.credor.id, credorNome: s.credor.nome || "",
+          vencimento: s.vencimento, criadoEm: new Date().toISOString(), criadoPor: this.quem(), nasceuAutorizada: autorizou,
+          corrige: antiga ? antiga.measurementNumber : null
+        });
+        // Autorizada: e-mail "NF para liberação" ao Fiscal (depois dos anexos, que vão no e-mail).
+        if (autorizou) {
+          try { email = await this.enviarEmailFiscal(chave); } catch (e) { email = { erro: (e && e.message) || String(e) }; }
+        }
+      }
       s.gravando = false;
-      s.resultado = { numero, contrato: c.documentId + " " + c.contractNumber, contractNumber: c.contractNumber, obra: obra.buildingId, valor: calc.valorMedido, situacao, anexos };
+      s.substituir = null;
+      s.preferir = null;
+      s.resultado = { numero, contrato: c.documentId + " " + c.contractNumber, contractNumber: c.contractNumber, obra: obra.buildingId, valor: calc.valorMedido, situacao, anexos, email,
+        corrigiu: antiga ? antiga.measurementNumber : null };
+      this.render();
+    },
+
+    /* Corrigir uma medição aguardando autorização: carrega documentos, valor e vencimento dela na aba Medir. */
+    async corrigirMedicao(m) {
+      const k = { documentId: m.documentId, contractNumber: String(m.contractNumber), buildingId: String(m.buildingId), measurementNumber: String(m.measurementNumber) };
+      const s = this.st = this.novo();
+      s.substituir = Object.assign({ reprovada: false }, k);
+      s.preferir = { contratoKey: k.documentId + "|" + k.contractNumber, obraId: k.buildingId };
+      s.carregandoEdicao = "Carregando a medição nº " + k.measurementNumber + " do " + k.documentId + " " + k.contractNumber + "…";
+      s.cnpjEditado = true; // o fornecedor é o do contrato, não o lido nos documentos
+      const valor = (Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0);
+      if (valor > 0) { s.valor = valor.toFixed(2).replace(".", ","); s.valorEditado = true; s.valorOrigem = "da medição nº " + k.measurementNumber; }
+      if (m.dueDate) { s.vencimento = String(m.dueDate).slice(0, 10); s.vencEditado = true; s.vencOrigem = "da medição nº " + k.measurementNumber; }
+      if (m.measurementDate) s.dataMedicao = String(m.measurementDate).slice(0, 10);
+      if (window.TituloMedicaoApp) window.TituloMedicaoApp.setAba("medir"); else this.render();
+      const reg = await this.lerRegistro(k);
+      if (reg && reg.formaPagamento) { s.formaPagamento = reg.formaPagamento; s.formaEditada = true; }
+      // Documentos anexados à medição no Sienge.
+      const arquivos = [];
+      try {
+        const d = String(m.measurementDate || "").slice(0, 10);
+        const r = await this.get("/supply-contracts/measurements/attachments/all?" + this.qsMedicao(k) + "&measurementStartDate=" + d + "&measurementEndDate=" + d + "&limit=50", 2);
+        const lista = ((r && r.results) || []).filter((a) => String(a.measurementNumber) === k.measurementNumber);
+        for (const a of lista) {
+          const headers = {};
+          if (typeof window.getBasicAuthHeader === "function") headers.Authorization = window.getBasicAuthHeader();
+          const res = await fetch(this.baseSienge() + "/supply-contracts/measurements/attachments?" + this.qsMedicao(k) + "&attachmentNumber=" + encodeURIComponent(a.attachmentNumber), { headers });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const nome = String(a.name || ("anexo-" + a.attachmentNumber + ".pdf"));
+          arquivos.push(new File([blob], nome, { type: /\.pdf$/i.test(nome) ? "application/pdf" : (/\.xml$/i.test(nome) ? "text/xml" : (blob.type || "application/octet-stream")) }));
+        }
+      } catch (e) { console.warn("[medir-contrato] anexos da medição", e); }
+      if (this.st !== s) return;
+      // Fornecedor do contrato.
+      try {
+        const id = m.contractSupplierId;
+        const c = id != null ? await this.get("/creditors/" + encodeURIComponent(id), 2) : null;
+        if (c) { s.credor = { id: c.id != null ? c.id : id, nome: c.name || c.tradeName || "" }; s.cnpjFornecedor = this.digits(c.cnpj || c.cpf || ""); }
+      } catch (e) {}
+      if (this.st !== s) return;
+      s.carregandoEdicao = "";
+      if (reg && reg.numeroNf) s.numeroNf = reg.numeroNf;
+      if (arquivos.length) await this.adicionarArquivos(arquivos);
+      if (this.st !== s) return;
+      if (reg && reg.numeroNf && !s.numeroNf) s.numeroNf = reg.numeroNf;
+      if (s.credor && s.credor.id != null) this.carregarContratos(this._seq);
+      else { s.credor = { erro: "Não achei o fornecedor do contrato no Sienge." }; this.render(); }
+    },
+
+    cancelarCorrecao() {
+      this.st = this.novo();
       this.render();
     },
 
@@ -822,6 +1009,12 @@
           <label class="tvm-campo"><span class="ctit-label">Nº da NF</span>
             <input id="mdc-nf" class="form-control" autocomplete="off" value="${this.esc(s.numeroNf)}">
             ${origem(s.emissaoNf ? "emitida em " + this.dataBr(s.emissaoNf) : "")}</label>
+          <label class="tvm-campo"><span class="ctit-label">Forma de pagamento</span>
+            <select id="mdc-forma" class="form-control${!s.formaPagamento && s.arquivos.length ? " mdc-falta" : ""}">
+              <option value="">Escolha…</option>
+              ${this.FORMAS.map((f) => `<option${s.formaPagamento === f ? " selected" : ""}>${this.esc(f)}</option>`).join("")}
+            </select>
+            ${origem(s.formaPagamento && !s.formaEditada ? "tem boleto anexado" : "vai no e-mail ao Fiscal")}</label>
         </div>
       </section>`;
     },
@@ -918,6 +1111,8 @@
           <p>Valor medido: <strong>${this.moeda(r.valor)}</strong>${r.situacao ? " · Situação no Sienge: <strong>" + this.esc(r.situacao) + "</strong>" : ""}.
             ${r.anexos.length - falhas.length} de ${r.anexos.length} documento(s) anexado(s) à medição.</p>
           ${falhas.length ? `<p class="ctit-aviso">Não anexou: ${falhas.map((f) => this.esc(f.nome + " (" + f.erro + ")")).join("; ")}. Anexe no Sienge.</p>` : ""}
+          ${r.corrigiu != null ? `<p>A medição nº ${this.esc(r.corrigiu)} foi reprovada no Sienge e substituída por esta.</p>` : ""}
+          ${this.emailResultadoHtml(r)}
           <p class="tvm-sem">O título é gerado pelo Sienge quando a medição for autorizada e liberada; ele aparece na aba Consultar medições.</p>
           <div class="mdc-acoes">
             <button type="button" class="btn btn-primary cc-atualizar" onclick="MedirContratoApp.verNaLista()"><i data-lucide="list"></i> Ver na lista</button>
@@ -940,16 +1135,39 @@
         ${s.erroGravar ? `<p class="ctit-vazio is-erro mdc-erro">${this.esc(s.erroGravar)}</p>` : ""}
         <div class="mdc-acoes">
           <button type="button" class="btn btn-primary cc-atualizar" onclick="MedirContratoApp.medir()"
-            ${pend.length || s.gravando || !pode ? "disabled" : ""}><i data-lucide="${s.gravando ? "loader" : "ruler"}"></i> ${s.gravando ? "Medindo no Sienge…" : "Medir no Sienge"}</button>
+            ${pend.length || s.gravando || !pode ? "disabled" : ""}><i data-lucide="${s.gravando ? "loader" : "ruler"}"></i> ${s.gravando ? "Medindo no Sienge…" : (s.substituir ? "Corrigir no Sienge" : "Medir no Sienge")}</button>
           <button type="button" class="btn btn-secondary" onclick="MedirContratoApp.recomecar()"${s.gravando ? " disabled" : ""}>Limpar</button>
-          ${pode ? "" : `<span class="ctit-aviso">Você pode conferir, mas medir exige o nível Editar da permissão Título Via Medição.</span>`}
+          ${pode ? `<span class="tvm-sem">${this.podeAutorizar() ? "A medição já nasce autorizada e o e-mail vai para o Fiscal." : "A medição fica aguardando a autorização do gestor."}</span>`
+            : `<span class="ctit-aviso">Você pode conferir, mas medir exige o nível Editar da permissão Título Via Medição.</span>`}
         </div>
+      </section>`;
+    },
+
+    emailResultadoHtml(r) {
+      if (r.situacao && r.situacao !== "Autorizada") {
+        return `<p>A medição aguarda a autorização do gestor (no Sienge ou na aba Consultar medições). Quando for autorizada, o e-mail "NF para liberação" vai para o Fiscal.</p>`;
+      }
+      const e = r.email;
+      if (!e) return "";
+      if (e.erro) return `<p class="ctit-aviso">O e-mail para o Fiscal não saiu agora (${this.esc(e.erro)}). O Integra tenta de novo sozinho em até 30 minutos.</p>`;
+      if (e.ok) return `<p>E-mail "NF para liberação" enviado para <strong>${this.esc(e.para)}</strong>${e.cc ? " (cópia " + this.esc(e.cc) + ")" : ""}, com ${this.esc(e.anexos)} documento(s).</p>`;
+      return e.pulou ? `<p class="tvm-sem">E-mail ao Fiscal: ${this.esc(e.pulou)}</p>` : "";
+    },
+
+    correcaoHtml() {
+      const k = this.st.substituir;
+      if (!k) return "";
+      return `<section class="ctit-bloco mdc-corrige">
+        <h3><i data-lucide="pencil"></i> Corrigindo a medição nº ${this.esc(k.measurementNumber)} do ${this.esc(k.documentId + " " + k.contractNumber)} (obra ${this.esc(k.buildingId)})</h3>
+        <p>${this.st.carregandoEdicao ? this.esc(this.st.carregandoEdicao)
+          : "Os documentos, o valor e o vencimento vieram da medição. Ajuste o que precisar: ao clicar em Medir no Sienge, a medição nº " + this.esc(k.measurementNumber) + " é reprovada e esta entra no lugar."}</p>
+        <div class="mdc-acoes"><button type="button" class="btn btn-secondary" onclick="MedirContratoApp.cancelarCorrecao()"${this.st.gravando ? " disabled" : ""}>Cancelar correção</button></div>
       </section>`;
     },
 
     html() {
       if (!this.st) this.st = this.novo();
-      return `<div class="mdc-page">${this.arquivosHtml()}${this.dadosHtml()}${this.contratoHtml()}${this.rodapeHtml()}</div>`;
+      return `<div class="mdc-page">${this.correcaoHtml()}${this.arquivosHtml()}${this.dadosHtml()}${this.contratoHtml()}${this.rodapeHtml()}</div>`;
     },
 
     render() {
@@ -983,6 +1201,7 @@
       on("mdc-venc", "change", (el) => { s.vencimento = el.value; s.vencEditado = true; s.vencOrigem = "digitado"; this.render(); });
       on("mdc-data", "change", (el) => { s.dataMedicao = el.value; this.render(); });
       on("mdc-nf", "change", (el) => { s.numeroNf = el.value.trim(); this.render(); });
+      on("mdc-forma", "change", (el) => { s.formaPagamento = el.value; s.formaEditada = true; this.render(); });
       on("mdc-contrato", "change", (el) => this.escolherContrato(el.value));
       on("mdc-obra", "change", (el) => this.escolherObra(el.value));
     }

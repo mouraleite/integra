@@ -13340,7 +13340,7 @@ div.cem-previa { white-space: normal; }
 .tvm-busca input { width: 280px; }
 .tvm-aviso { margin-bottom: 10px; }
 .tvm-scroll { max-height: calc(100vh - 330px); overflow-x: auto; }
-.tvm-table { min-width: 1280px; }
+.tvm-table { min-width: 1440px; }
 .tvm-table td.tvm-col-titulo { white-space: normal; }
 .tvm-titulo { color: #1b8253; font-weight: 700; text-decoration: underline; }
 .tvm-sem { color: #64748b; font-weight: 400; }
