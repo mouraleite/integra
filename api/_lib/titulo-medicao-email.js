@@ -7,7 +7,9 @@
    Lê tudo do Sienge (medição, contrato, credor e anexos da medição) e o registro do Integra
    (configuracoes "medicoes_integra/<doc>_<contrato>_<obra>_<medição>": valor da NF, forma de pagamento).
    Sai pela financeiro@; se a caixa não estiver liberada para o Integra, pela caixa padrão com a financeiro@ em cópia.
-   A mesma medição não sai duas vezes (emailEnviadoEm no registro). */
+   A mesma medição não sai duas vezes (emailEnviadoEm no registro).
+   No mesmo envio, a medição entra na fila da aba Fiscal › Liberar Medição (liberacaoStatus "pendente" no registro),
+   com os dados do e-mail, a lista de anexos da medição e as retenções lidas da NF. */
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
 
@@ -127,7 +129,7 @@ async function anexosDaMedicao(k, m) {
     total += arq.buf.length;
     if (total > LIMITE_ANEXOS) break;
     const nome = String(a.name || ("anexo-" + a.attachmentNumber)).slice(0, 120);
-    out.push({ name: nome, contentType: /pdf$/i.test(nome) ? "application/pdf" : (arq.tipo || "application/octet-stream"), contentBytes: arq.buf.toString("base64"), descricao: a.description || "" });
+    out.push({ attachmentNumber: a.attachmentNumber, name: nome, contentType: /pdf$/i.test(nome) ? "application/pdf" : (arq.tipo || "application/octet-stream"), contentBytes: arq.buf.toString("base64"), descricao: a.description || "" });
   }
   return out;
 }
@@ -156,8 +158,13 @@ async function enviarMedicao(k, opcoes) {
   const contrato = await sienge("/supply-contracts?documentId=" + encodeURIComponent(k.documentId) + "&contractNumber=" + encodeURIComponent(k.contractNumber));
   const credorId = (contrato && contrato.supplierId) || m.contractSupplierId;
   let credorNome = reg.credorNome || "";
-  if (credorId != null && !credorNome) {
-    try { const c = await sienge("/creditors/" + encodeURIComponent(credorId)); credorNome = (c && (c.name || c.tradeName)) || ""; } catch (e) {}
+  let credorCnpj = reg.credorCnpj || "";
+  if (credorId != null && (!credorNome || !credorCnpj)) {
+    try {
+      const c = await sienge("/creditors/" + encodeURIComponent(credorId));
+      credorNome = credorNome || (c && (c.name || c.tradeName)) || "";
+      credorCnpj = credorCnpj || String((c && (c.cnpj || c.cpf)) || "").replace(/\D/g, "");
+    } catch (e) {}
   }
   const anexos = await anexosDaMedicao(k, m);
   const valorNf = Number(reg.valorNf) || ((Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0)) || Number(m.netValue) || 0;
@@ -176,6 +183,7 @@ async function enviarMedicao(k, opcoes) {
       ${linha("Vencimento", "<b>" + dataBr(m.dueDate) + "</b>")}
       ${linha("Forma de pagamento", esc(forma))}
     </table>
+    ${retencoesHtml(reg.retencoes)}
     ${reg.valorBoleto && Number(reg.valorBoleto) < valorNf - 0.009 ? `<p>O boleto é de ${brl(reg.valorBoleto)}: a diferença de ${brl(valorNf - Number(reg.valorBoleto))} é retenção de imposto a lançar na validação.</p>` : ""}
     <p>${anexos.length ? "Documentos em anexo: " + anexos.map((a) => esc(a.name)).join(", ") + "." : "<b>Atenção:</b> a medição não tem documentos anexados no Sienge."}</p>
     <p style="color:#64748b;font-size:12px;margin-top:16px;">Enviado pelo Integra (Contas a Pagar › Título Via Medição) · Moura Leite.</p></div>`;
@@ -197,12 +205,29 @@ async function enviarMedicao(k, opcoes) {
     await sendMail(Object.assign({}, msg, { cc }));
   }
   if (!teste) {
+    const agora = new Date().toISOString();
     await gravarRegistro(id, Object.assign({}, k, {
-      emailEnviadoEm: new Date().toISOString(), emailPara: FISCAL, emailRemetente: remetente,
-      credorId: credorId != null ? credorId : null, credorNome
+      emailEnviadoEm: agora, emailPara: FISCAL, emailRemetente: remetente,
+      credorId: credorId != null ? credorId : null, credorNome, credorCnpj,
+      // Fila do Fiscal (aba Liberar Medição).
+      liberacaoStatus: reg.liberacaoStatus || "pendente", liberacaoDesde: reg.liberacaoDesde || agora,
+      contratoObjeto: (contrato && contrato.object) || "", empresaId: (contrato && contrato.companyId) || null,
+      medicaoData: String(m.measurementDate || "").slice(0, 10), vencimento: String(m.dueDate || "").slice(0, 10),
+      valorMedido: (Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0), valorNf, formaPagamento: forma,
+      anexos: anexos.map((a) => ({ attachmentNumber: a.attachmentNumber, name: a.name, descricao: a.descricao }))
     }));
   }
   return { ok: true, para: msg.to, cc, remetente, anexos: anexos.length, financeiroLiberada: remetente === FINANCEIRO };
+}
+
+const RET_ROTULOS = [["iss", "ISS"], ["irrf", "IRRF"], ["inss", "INSS"], ["pis", "PIS"], ["cofins", "COFINS"], ["csll", "CSLL"], ["csrf", "PIS/COFINS/CSLL"], ["outras", "Outras"]];
+
+/* Retenções lidas da NF no Medir contrato (o Fiscal confere na aba Liberar Medição). */
+function retencoesHtml(r) {
+  if (!r || typeof r !== "object") return "";
+  const itens = RET_ROTULOS.filter(([k]) => Number(r[k]) > 0).map(([k, rot]) => rot + " " + brl(r[k]));
+  if (!itens.length) return `<p>Retenções na NF: nenhuma destacada${r.issRetido === false ? " (ISS não retido)" : ""}.</p>`;
+  return `<p>Retenções na NF: ${esc(itens.join(" · "))}.</p>`;
 }
 
 async function rotina() {

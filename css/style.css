@@ -13342,6 +13342,10 @@ div.cem-previa { white-space: normal; }
 .tvm-scroll { max-height: calc(100vh - 330px); overflow-x: auto; }
 .tvm-table { min-width: 1440px; }
 .tvm-table td.tvm-col-titulo { white-space: normal; }
+/* Fiscal › Liberar Medição */
+.lbm-table { min-width: 1150px; }
+.lbm-anexo { height: 40px; }
+.lbm-check span:last-child { display: flex; align-items: center; gap: 6px; height: 40px; }
 .tvm-titulo { color: #1b8253; font-weight: 700; text-decoration: underline; }
 .tvm-sem { color: #64748b; font-weight: 400; }
 @media (max-width: 600px) { .tvm-busca { margin-left: 0; } .tvm-busca input { width: 100%; } }

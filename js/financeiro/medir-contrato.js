@@ -238,6 +238,7 @@
           tipo: "nf",
           valor: n.valorServico || n.liquido || null,
           numero: n.numero || "",
+          retencoes: this.retencoesXml(xml),
           emissao,
           cnpjFornecedor: n.cnpjPrestador || "",
           cnpjTomador: n.cnpjTomador || "",
@@ -338,12 +339,129 @@
         tipo: "nf",
         valor: valor > 0.004 ? valor : null,
         numero: String(numero || "").replace(/^0+(?=\d)/, ""),
+        retencoes: this.retencoesPdf(itens, texto),
         emissao: this.dataAbaixo(itens, "data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?$|data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o\\s*$")
           || this.dataPerto(texto, "data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?|emiss[aã]o"),
         cnpjFornecedor: n.cnpjPrestador || NotaFiscalCheck.cnpjApos(texto, /emitente|prestador/i) || "",
         cnpjTomador: n.cnpjTomador || NotaFiscalCheck.cnpjApos(texto, /tomador|destinat[aá]rio/i) || "",
         vencimento: this.dataPerto(texto, "venc(?:imento|to)\\.?:?")
       };
+    },
+
+    /* ---------- Retenções da NF (pré-preenchem a aba Fiscal › Liberar Medição) ----------
+       { iss, irrf, inss, pis, cofins, csll, csrf, outras, total, liquido, issRetido, issAliquota, fonte }.
+       csrf = PIS/COFINS/CSLL retidos juntos (a DANFSe nacional só traz o total). null = não achou o campo. */
+    RET_CAMPOS: ["iss", "irrf", "inss", "pis", "cofins", "csll", "csrf", "outras"],
+
+    moedaTxt(v) {
+      const t = String(v == null ? "" : v).trim();
+      if (/^[-–—]$/.test(t)) return 0;
+      const m = t.match(/(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2}|-?\d+(?:\.\d+)?)/);
+      if (!m) return null;
+      const n = /,/.test(m[1]) ? Number(m[1].replace(/\./g, "").replace(",", ".")) : Number(m[1]);
+      return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+    },
+
+    /* Valor (R$ ou "-") embaixo do rótulo, na mesma coluna; senão, logo depois do rótulo no texto. */
+    valorAbaixo(itens, texto, rotulo) {
+      const re = new RegExp("^(?:" + rotulo + ")", "i");
+      let melhor = null;
+      (itens || []).forEach((r) => {
+        const txt = String(r.s || "").replace(/\s+/g, " ").trim();
+        if (txt.length > 80 || !re.test(txt)) return;
+        // Valor na mesma linha do rótulo ("ISS Retido: R$ 10,00").
+        const resto = txt.replace(re, "");
+        if (/R\$\s*[\d.,]+/.test(resto)) { const v = this.moedaTxt(resto); if (v != null) { melhor = { d: 0, v }; return; } }
+        (itens || []).forEach((v) => {
+          const sv = String(v.s || "").trim();
+          if (!/^(?:R\$\s*-?[\d.]+,\d{2}|[-–—]|-?[\d.]+,\d{2})$/.test(sv)) return;
+          const dy = v.y - r.y;
+          if (dy < 2 || dy > 30) return;
+          const xIni = r.x - 15;
+          const xFim = r.x + Math.max(r.w || 0, 80) + 15;
+          if (v.x + (v.w || 0) < xIni || v.x > xFim) return;
+          const d = dy + Math.abs(v.x - r.x) * 0.1;
+          if (!melhor || d < melhor.d) melhor = { d, v: this.moedaTxt(sv) };
+        });
+      });
+      if (melhor) return melhor.v;
+      const m = String(texto || "").match(new RegExp("(?:" + rotulo + ")[^\\n\\d–—-]{0,30}\\n?\\s*(R\\$\\s*-?[\\d.]+,\\d{2}|[-–—](?=\\s|$)|-?[\\d.]+,\\d{2})", "i"));
+      return m ? this.moedaTxt(m[1]) : null;
+    },
+
+    retencoesPdf(itens, texto) {
+      const t = String(texto || "");
+      const r = { fonte: "pdf" };
+      const v = (rot) => this.valorAbaixo(itens, t, rot);
+      if (/danfse|documento auxiliar da nfs-?e/i.test(t)) {
+        // DANFSe (NFS-e nacional).
+        r.fonte = "DANFSe";
+        r.irrf = v("IRRF");
+        r.inss = v("Contribui[cç][aã]o Previdenci[aá]ria\\s*-\\s*Retida");
+        r.csrf = v("Contribui[cç][oõ]es Sociais\\s*-\\s*Retidas");
+        const ret = (t.match(/Reten[cç][aã]o do ISSQN\s*\n?\s*(N[aã]o Retido|Retido)/i) || [])[1] || "";
+        r.issRetido = /^retido$/i.test(ret.trim());
+        const issApurado = v("ISSQN Apurado");
+        r.iss = r.issRetido ? (issApurado || 0) : 0;
+        const aliq = (t.match(/Al[ií]quota Aplicada\s*\n?\s*([\d.,]+)\s*%/i) || [])[1];
+        r.issAliquota = aliq ? Number(aliq.replace(",", ".")) : null;
+        r.total = v("Total das Reten[cç][oõ]es");
+        r.liquido = v("VALOR L[IÍ]QUIDO DA NFS-?e(?!\\s*\\+)");
+      } else {
+        // Outros modelos: só linhas que dizem "retido".
+        r.iss = v("(?:Valor do )?ISS(?:QN)?\\s*Retido");
+        r.irrf = v("(?:Valor do )?(?:IRRF|IR)\\s*(?:Retido)?\\s*(?:\\(R\\$\\))?\\s*:");
+        r.inss = v("(?:Valor do )?INSS\\s*(?:Retido)?\\s*(?:\\(R\\$\\))?\\s*:");
+        r.pis = v("(?:Valor do )?PIS\\s*Retido");
+        r.cofins = v("(?:Valor do )?COFINS\\s*Retid[oa]");
+        r.csll = v("(?:Valor da )?CSLL\\s*Retida");
+        r.issRetido = r.iss > 0;
+        r.total = v("Total (?:das|de) Reten[cç][oõ]es");
+        r.liquido = v("Valor L[ií]quido");
+      }
+      return r;
+    },
+
+    retencoesXml(xml) {
+      const tag = (nomes) => {
+        for (const n of nomes) {
+          const m = xml.match(new RegExp("<(?:\\w+:)?" + n + ">\\s*([\\d.]+)\\s*<", "i"));
+          if (m) return Math.round(Number(m[1]) * 100) / 100;
+        }
+        return null;
+      };
+      const r = { fonte: "XML" };
+      // NFS-e nacional (DPS): tpRetISSQN 2/3 = retido; tpRetPisCofins 1 = retidos.
+      if (/<(?:\w+:)?infDPS|<(?:\w+:)?NFSe\b/i.test(xml)) {
+        const tpIss = (xml.match(/<(?:\w+:)?tpRetISSQN>\s*(\d)/i) || [])[1];
+        r.issRetido = tpIss === "2" || tpIss === "3";
+        r.iss = r.issRetido ? (tag(["vISSQN"]) || 0) : 0;
+        r.irrf = tag(["vRetIRRF"]);
+        r.inss = tag(["vRetCP"]);
+        r.csll = tag(["vRetCSLL"]);
+        const tpPc = (xml.match(/<(?:\w+:)?tpRetPisCofins>\s*(\d)/i) || [])[1];
+        r.pis = tpPc === "1" ? tag(["vPis"]) : 0;
+        r.cofins = tpPc === "1" ? tag(["vCofins"]) : 0;
+        r.total = tag(["vTotalRet"]);
+        r.liquido = tag(["vLiq"]);
+      } else {
+        // ABRASF (prefeituras): IssRetido 1 = sim.
+        r.issRetido = /<(?:\w+:)?IssRetido>\s*1\s*</i.test(xml);
+        r.iss = r.issRetido ? (tag(["ValorIssRetido", "ValorIss"]) || 0) : 0;
+        r.irrf = tag(["ValorIr"]);
+        r.inss = tag(["ValorInss"]);
+        r.pis = tag(["ValorPis"]);
+        r.cofins = tag(["ValorCofins"]);
+        r.csll = tag(["ValorCsll"]);
+        r.outras = tag(["OutrasRetencoes"]);
+        r.liquido = tag(["ValorLiquidoNfse"]);
+      }
+      return r;
+    },
+
+    totalRetencoes(r) {
+      if (!r) return 0;
+      return Math.round(this.RET_CAMPOS.reduce((t, k) => t + (Number(r[k]) || 0), 0) * 100) / 100;
     },
 
     lerFatura(texto, itens) {
@@ -394,6 +512,7 @@
         s.vencOrigem = v ? (boleto && boleto.vencimento ? "do boleto" : (nf && nf.vencimento ? "da nota fiscal" : "da fatura")) : "";
       }
       s.numeroNf = (nf && nf.numero) || (boleto && boleto.numero) || (fatura && fatura.numero) || "";
+      s.retencoes = (nf && nf.retencoes) || null;
       s.emissaoNf = (nf && nf.emissao) || (fatura && fatura.emissao) || "";
       const cnpj = (nf && nf.cnpjFornecedor) || (fatura && fatura.cnpjFornecedor) || (boleto && boleto.cnpjFornecedor) || "";
       s.cnpjTomador = (nf && nf.cnpjTomador) || (boleto && boleto.cnpjTomador) || (fatura && fatura.cnpjTomador) || "";
@@ -859,7 +978,8 @@
       if (numero != null) {
         await this.gravarRegistro(chave, {
           valorNf: calc.valorMedido, numeroNf: s.numeroNf || "", emissaoNf: s.emissaoNf || "", valorBoleto: s.valorBoleto,
-          formaPagamento: s.formaPagamento, credorId: s.credor.id, credorNome: s.credor.nome || "",
+          formaPagamento: s.formaPagamento, credorId: s.credor.id, credorNome: s.credor.nome || "", credorCnpj: this.digits(s.cnpjFornecedor),
+          retencoes: s.retencoes || null,
           vencimento: s.vencimento, criadoEm: new Date().toISOString(), criadoPor: this.quem(), nasceuAutorizada: autorizou,
           corrige: antiga ? antiga.measurementNumber : null
         });
@@ -962,6 +1082,7 @@
         if (d.valor) p.push("Valor " + this.moeda(d.valor));
         if (d.vencimento) p.push("Vencimento " + this.dataBr(d.vencimento));
         if (d.cnpjFornecedor) p.push("Fornecedor " + this.docFmt(d.cnpjFornecedor));
+        if (d.retencoes) { const tr = this.totalRetencoes(d.retencoes); p.push(tr > 0 ? "Retenções " + this.moeda(tr) : "sem retenções na NF"); }
         return p.join(" · ") || `<span class="tvm-sem">nada reconhecido; preencha abaixo</span>`;
       };
       const linhas = s.arquivos.map((a) => `<tr>
