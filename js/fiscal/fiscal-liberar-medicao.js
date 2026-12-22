@@ -376,7 +376,7 @@
         <label class="lbm-check"><input type="checkbox" id="lbm-iss-retido"${r.issRetido ? " checked" : ""}${travado}>
           ISS retido na fonte${r.issAliquota ? " (alíquota da NF " + this.esc(String(r.issAliquota).replace(".", ",")) + "%)" : ""}</label>
         <p class="mdc-resumo" id="lbm-totais">Total de retenções <strong>${this.moeda(tr)}</strong> · Líquido a pagar <strong>${this.moeda(liquido)}</strong>
-          ${boleto && Math.abs(boleto - liquido) >= 0.01 ? ` <span class="ctit-aviso">O boleto (${this.moeda(boleto)}) difere do líquido em ${this.moeda(boleto - liquido)}.</span>` : ""}</p>
+          ${this.avisoBoleto(boleto, liquido)}</p>
       </section>
       <section class="ctit-bloco">
         <h3>Sienge</h3>
@@ -426,7 +426,13 @@
       const liquido = Math.round((nf - tr) * 100) / 100;
       const boleto = this.num(it.valorBoleto);
       el.innerHTML = `Total de retenções <strong>${this.moeda(tr)}</strong> · Líquido a pagar <strong>${this.moeda(liquido)}</strong>`
-        + (boleto && Math.abs(boleto - liquido) >= 0.01 ? ` <span class="ctit-aviso">O boleto (${this.moeda(boleto)}) difere do líquido em ${this.moeda(boleto - liquido)}.</span>` : "");
+        + this.avisoBoleto(boleto, liquido);
+    },
+
+    avisoBoleto(boleto, liquido) {
+      if (!boleto || Math.abs(boleto - liquido) < 0.01) return "";
+      const dif = Math.round((boleto - liquido) * 100) / 100;
+      return ` <span class="ctit-aviso">O boleto (${this.moeda(boleto)}) é ${this.moeda(Math.abs(dif))} ${dif < 0 ? "menor" : "maior"} que o líquido: confira as retenções.</span>`;
     },
 
     ligarDetalhe() {
