@@ -408,6 +408,12 @@ async function handler(req, res, o) {
     if ((b.acao || "estado") === "estado") return res.status(200).json(await estado(D, titulo));
     if (b.acao === "documentos") return res.status(200).json(await documentos(D, titulo));
     if (b.acao === "arquivo") return arquivo(D, titulo, String(b.qual || ""), res);
+    // 22/12/2026: sinal por boleto (parcelas vencidas inteiras). Gera no Sienge o boleto agrupado e devolve o PDF.
+    if (b.acao === "boleto-sinal") {
+      const r = await D.bol.gerarBoletoParcelas({ billId: titulo, costCenterId: b.costCenterId, installmentIds: b.installmentIds, vencimento: b.vencimento, hojeIso: D.hoje() });
+      console.log("[reneg-final]", JSON.stringify({ por: email, titulo, acao: "boleto-sinal", parcelas: (b.installmentIds || []).length, gerado: r.gerado }));
+      return res.status(200).json({ ok: true, pdf: r.buf.toString("base64"), linha: r.linha, vencimento: r.vencimento, gerado: r.gerado });
+    }
     if (b.acao === "concluir") {
       const r = await concluir(D, titulo, b, email, String(b.nomeUsuario || "").slice(0, 80));
       console.log("[reneg-final]", JSON.stringify({ por: email, titulo, ok: r.ok, etapa: r.etapa }));

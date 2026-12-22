@@ -558,6 +558,13 @@ window.MAPA_PROCESSOS_BASE = {
        "id": "e2"
       },
       {
+       "tipo": "decisao",
+       "texto": "O sinal será pago por PIX ou por boleto?",
+       "sim": "Boleto: o sinal são as parcelas vencidas mais antigas, inteiras (30% das parcelas marcadas, arredondado pela regra da matemática, mínimo 1), sem o piso em R$; o Integra gera no Sienge um boleto agrupado dessas parcelas, baixa o PDF e registra a ocorrência.",
+       "nao": "PIX: sinal fracionado pela alçada (% ou valor fechado, com o piso em R$) e o operador anexa o PDF da chave PIX.",
+       "id": "e2b"
+      },
+      {
        "tipo": "cliente",
        "texto": "Cliente aceita a proposta com QR Code (etapa 2).",
        "id": "e3"

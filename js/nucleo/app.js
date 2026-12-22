@@ -24484,6 +24484,35 @@ function renegSinalMinEfetivo(grossDebt, minPct, valorMin) {
 }
 window.renegSinalMinEfetivo = renegSinalMinEfetivo;
 
+/** 22/12/2026: sinal pago por BOLETO. Não fraciona: o sinal são as N parcelas vencidas mais antigas, inteiras,
+    pelo valor corrigido (com o desconto de encargos da tela). N = % mínimo da alçada × parcelas marcadas,
+    arredondado pela regra da matemática (0,9 → 1; 1,2 → 1; 1,55 → 2), no mínimo 1. O piso em R$ não vale aqui. */
+function renegSinalPorBoleto(bills, pctMin, discountPct) {
+  const lista = Array.isArray(bills) ? bills : [];
+  const vencidas = lista.filter((b) => b && b.isOverdue)
+    .sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")) || (Number(a.installmentNum) || 0) - (Number(b.installmentNum) || 0));
+  const bruto = lista.length * (Math.max(0, Number(pctMin) || 0) / 100);
+  const n = Math.min(vencidas.length, Math.max(1, Math.round(bruto + 1e-9)));
+  const desc = Math.min(100, Math.max(0, Number(discountPct) || 0)) / 100;
+  const parcelas = vencidas.slice(0, n).map((b) => {
+    const base = Number(b.value) || 0;
+    const cor = Number(b.computedCorrected) || base;
+    return {
+      installmentId: b.installmentId != null ? String(b.installmentId) : "",
+      numero: b.installmentNum != null ? String(b.installmentNum) : (b.installmentNumber != null ? String(b.installmentNumber) : ""),
+      vencimento: String(b.dueDate || "").slice(0, 10),
+      valor: Math.round((base + (cor - base) * (1 - desc)) * 100) / 100
+    };
+  });
+  const valor = Math.round(parcelas.reduce((a, p) => a + p.valor, 0) * 100) / 100;
+  return { n: parcelas.length, calculo: bruto, parcelas: parcelas, valor: valor, semVencidas: !vencidas.length };
+}
+window.renegSinalPorBoleto = renegSinalPorBoleto;
+window.renegSinalFormaAtual = function() {
+  const el = document.getElementById("reneg-sinal-forma");
+  return el && el.value === "boleto" ? "boleto" : "pix";
+};
+
 /** Valor fechado do sinal: fica na alçada e pode baixar até 1 ponto percentual do mínimo, para arredondar.
     15/12/2026: com o piso em R$ (opts.valorMin) mandando, o mínimo é o próprio valor (sem a folga de 1%). */
 function renegLerSinal(grossDebt, minPct, maxPct, opts) {
@@ -25190,7 +25219,37 @@ function calculateRenegotiation() {
   const principalCedo = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
   const corrigidoCedo = selectedBills.reduce((acc, b) => acc + (b.computedCorrected || b.value || 0), 0);
   const grossCedo = principalCedo + (corrigidoCedo - principalCedo) * (1 - discountPct / 100);
-  const sinalLido = isCartao ? { pct: 0, valor: 0, ok: true } : renegLerSinal(grossCedo, ruleSinalMin, ruleSinalMax, { pctAlcada: ruleSinalMinPct, valorMin: ruleSinalMinValor });
+  // 22/12/2026: sinal por boleto = parcelas vencidas inteiras (sem fracionar), sem o piso em R$.
+  const formaSinalEl = document.getElementById("reneg-sinal-forma");
+  const formaWrap = document.getElementById("reneg-sinal-forma-wrap");
+  const restauradaAtiva = !!(window._renegPropostaCongelada || window._renegSinalJaPago);
+  if (formaWrap) formaWrap.style.display = (isCartao || restauradaAtiva) ? "none" : "";
+  if (formaSinalEl && (isCartao || restauradaAtiva)) formaSinalEl.value = "pix";
+  const sinalPorBoleto = !isCartao && !restauradaAtiva && window.renegSinalFormaAtual() === "boleto";
+  const sinalBoleto = sinalPorBoleto ? renegSinalPorBoleto(selectedBills, ruleSinalMinPct, discountPct) : null;
+  const pctSelEl = document.getElementById("reneg-sinal-pct");
+  const valSinalEl = document.getElementById("reneg-sinal-valor");
+  if (pctSelEl) pctSelEl.disabled = sinalPorBoleto;
+  if (valSinalEl) valSinalEl.readOnly = sinalPorBoleto;
+  if (sinalPorBoleto) window._renegSinalModo = "pct";
+  let sinalLido;
+  if (isCartao) sinalLido = { pct: 0, valor: 0, ok: true };
+  else if (sinalBoleto) {
+    const pctB = grossCedo > 0.009 ? (sinalBoleto.valor / grossCedo) * 100 : 0;
+    sinalLido = { pct: pctB, valor: sinalBoleto.valor, ok: !sinalBoleto.semVencidas };
+    if (valSinalEl) valSinalEl.value = sinalBoleto.valor > 0.009 ? sinalBoleto.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+    if (pctSelEl) renegMostrarPctDigitado(pctSelEl, pctB);
+    const faixaB = document.getElementById("reneg-sinal-faixa");
+    if (faixaB) {
+      const nums = sinalBoleto.parcelas.map((p) => (p.numero ? "nº " + p.numero : "") + (p.vencimento ? " de " + renegIsoBr(p.vencimento) : "")).join(", ");
+      const contaTxt = (Math.round(sinalBoleto.calculo * 100) / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+      faixaB.textContent = sinalBoleto.semVencidas
+        ? "Sinal por boleto precisa de parcela vencida entre as marcadas."
+        : "Sinal por boleto: " + sinalBoleto.n + " parcela" + (sinalBoleto.n > 1 ? "s" : "") + " vencida" + (sinalBoleto.n > 1 ? "s" : "") + " inteira" + (sinalBoleto.n > 1 ? "s" : "")
+          + " (" + nums + "), sem fracionar. " + renegFmtPct(ruleSinalMinPct) + "% de " + selectedBills.length + " parcela" + (selectedBills.length > 1 ? "s" : "") + " = " + contaTxt + " → " + sinalBoleto.n + ". O Integra gera o boleto ao gravar a proposta.";
+      faixaB.style.color = sinalBoleto.semVencidas ? "#b91c1c" : "#92400e";
+    }
+  } else sinalLido = renegLerSinal(grossCedo, ruleSinalMin, ruleSinalMax, { pctAlcada: ruleSinalMinPct, valorMin: ruleSinalMinValor });
   let sinalPct = sinalLido.pct;
   const sinalValorInformado = isCartao ? 0 : sinalLido.valor;
   if (isCartao) {
@@ -25784,6 +25843,8 @@ function calculateRenegotiation() {
     // Proposta restaurada: a data do sinal é a do pagamento (não um vencimento novo).
     sinalDueStr: (congAtiva && sinalPagoAchado) ? sinalPagoAchado.data : sinalDueStr,
     sinalJaPago: !!(abatimentoSinal || congAtiva),
+    sinalForma: sinalBoleto ? "boleto" : "pix",
+    sinalParcelas: sinalBoleto ? sinalBoleto.parcelas : null,
     newDebtBalance: grossDebt,
     instQty,
     installmentValue,
@@ -26726,6 +26787,8 @@ async function renegSalvarProposta(results, extra) {
     paymentMethod: results.paymentMethod,
     sinalPct: results.sinalPct,
     sinalValue: Number(results.sinalValue) || 0,
+    sinalForma: results.sinalForma === "boleto" ? "boleto" : "pix",
+    sinalParcelas: results.sinalForma === "boleto" ? (results.sinalParcelas || []) : null,
     sinalDue: sinalDue,
     expiraEm: expiraEm,
     validaAte: validaAte,
@@ -27160,6 +27223,50 @@ async function baixarHtmlComoPdf(html, nomeArquivo, opts) {
   } finally {
     host.remove();
   }
+}
+
+/** 22/12/2026: como o sinal é pago (texto da proposta). */
+function renegMeioSinalTexto(results) {
+  const ps = results && results.sinalForma === "boleto" && Array.isArray(results.sinalParcelas) ? results.sinalParcelas : null;
+  if (!ps || !ps.length) return "pelo QR Code PIX enviado em separado";
+  const nums = ps.map((p) => p.numero ? "nº " + p.numero : (p.vencimento ? "de " + renegIsoBr(p.vencimento) : "")).filter(Boolean);
+  return "pelo boleto " + (ps.length > 1 ? "das parcelas vencidas " : "da parcela vencida ") + nums.join(", ").replace(/, ([^,]*)$/, " e $1") + ", enviado em separado";
+}
+
+/** 22/12/2026: gera (ou reaproveita) no Sienge o boleto do sinal por boleto e registra a ocorrência. */
+async function renegGerarBoletoSinal(results) {
+  const titulo = String((g_renegSale && (g_renegSale.receivableBillId || g_renegSale.id)) || "").replace(/^B-/i, "").split("-")[0];
+  const unit = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
+  const cc = unit.costCenterId || (g_renegSale && (g_renegSale.costCenterId || g_renegSale.enterpriseId)) || "";
+  const venc = String(results.sinalDueStr || document.getElementById("reneg-sinal-due")?.value || "").slice(0, 10);
+  const ids = results.sinalParcelas.map((p) => p.installmentId).filter(Boolean);
+  if (!titulo || !cc) throw new Error("Título ou empreendimento do contrato não identificado.");
+  if (!ids.length) throw new Error("Parcelas do sinal sem identificação no Sienge.");
+  const r = await fetch("/api/reneg-final", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ acao: "boleto-sinal", titulo: titulo, costCenterId: cc, installmentIds: ids, vencimento: venc }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error((j && j.error) || ("Erro " + r.status));
+  const bin = atob(j.pdf || "");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  try {
+    const cid = String((window.AppState && AppState.selectedCustomerId) || (g_renegCustomer && (g_renegCustomer.id || g_renegCustomer.customerId)) || "");
+    if (cid) {
+      if (!AppState.notes) AppState.notes = {};
+      const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+      const user = AppState.currentUser || {};
+      const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      lista.unshift({ id: "reneg-boleto-sinal-" + titulo + "-" + Date.now(), date: new Date().toISOString(), author: user.name || user.email || "",
+        canal: "Integra", iniciativa: "Ativo", saleId: titulo, promiseStatus: "Pendente", promiseDate: venc,
+        text: "BOLETO DO SINAL da renegociação " + (j.gerado ? "gerado" : "reaproveitado") + " no Sienge - título " + titulo
+          + "\nParcelas vencidas inteiras: " + results.sinalParcelas.map((p) => (p.numero ? "nº " + p.numero : p.installmentId) + (p.vencimento ? " (" + renegIsoBr(p.vencimento) + ")" : "")).join(", ")
+          + "\nValor do sinal (Integra): " + brl(results.sinalValue) + " · vencimento " + renegIsoBr(venc)
+          + (j.linha ? "\nLinha digitável: " + j.linha : "") });
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+      if (typeof renderCustomerOccurrences === "function") renderCustomerOccurrences();
+    }
+  } catch (e) { console.warn("[Reneg] ocorrência do boleto do sinal", e); }
+  return { bytes: bytes, linha: j.linha || "", vencimento: j.vencimento || venc, gerado: !!j.gerado };
 }
 
 function renegBaixarBytes(bytes, nomeArquivo) {
@@ -28108,8 +28215,8 @@ function baixarPropostaAcordoPdf(results, nomeArquivo) {
     abatido
       ? abatido.texto
       : (temSinal
-        ? "A proposta só tem validade com o pagamento do sinal de " + brl(results.sinalValue) + " até " + (sinalData || "a data combinada") + ", pelo QR Code PIX enviado em separado. Sem esse pagamento, a proposta não vale e fica sem efeito em " + (expira || "dois dias depois") + "."
-        : "A proposta só tem validade com o pagamento do sinal, pelo QR Code PIX enviado em separado. Sem esse pagamento, a proposta não vale."),
+        ? "A proposta só tem validade com o pagamento do sinal de " + brl(results.sinalValue) + " até " + (sinalData || "a data combinada") + ", " + renegMeioSinalTexto(results) + ". Sem esse pagamento, a proposta não vale e fica sem efeito em " + (expira || "dois dias depois") + "."
+        : "A proposta só tem validade com o pagamento do sinal, " + renegMeioSinalTexto(results) + ". Sem esse pagamento, a proposta não vale."),
     abatido
       ? "O pagamento do sinal em " + abatido.dataBr + " é o aceite do cliente. Não há assinatura nesta proposta."
       : "O pagamento do sinal é o aceite do cliente. Não há assinatura nesta proposta.",
@@ -28498,8 +28605,22 @@ function generateAgreementPDF() {
     }
     // 14/12/2026: no título de teste a proposta sai sem o PDF do PIX.
     const emTeste = window.renegTituloEmTeste();
-    const pix = emTeste ? null : await renegPedirPdfPix();
-    if (!pix && !emTeste) return;
+    // 22/12/2026: sinal por boleto: sem PDF do PIX; o Integra gera no Sienge o boleto das parcelas vencidas inteiras.
+    const porBoleto = results.sinalForma === "boleto" && Array.isArray(results.sinalParcelas) && results.sinalParcelas.length > 0;
+    if (results.sinalForma === "boleto" && !porBoleto) { alert("Sinal por boleto precisa de parcela vencida entre as marcadas."); return; }
+    let boletoSinal = null;
+    if (porBoleto) {
+      if (typeof window.boletoBloqueadoSubJudice === "function" && window.boletoBloqueadoSubJudice()) {
+        alert("Cliente sub judice. O Integra não gera boleto. A emissão fica com o advogado da Moura Leite.");
+        return;
+      }
+      if (!emTeste) {
+        try { boletoSinal = await renegGerarBoletoSinal(results); }
+        catch (e) { alert("O Sienge não gerou o boleto do sinal: " + ((e && e.message) || e) + "\n\nA proposta não foi gravada."); return; }
+      }
+    }
+    const pix = (emTeste || porBoleto) ? null : await renegPedirPdfPix();
+    if (!pix && !emTeste && !porBoleto) return;
     const unitProp = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
     const unitNameProp = unitProp.name || unitProp.unitName || (g_renegSale && g_renegSale.unitName) || "";
     const nomeProp = typeof window.buildFichaPdfFilename === "function"
@@ -28512,6 +28633,7 @@ function generateAgreementPDF() {
       : "Proposta de acordo.pdf";
     const pack = await renegMontarPdfAcordo(results, nomeProp, pix);
     renegBaixarBytes(pack.bytes, nomeProp);
+    if (boletoSinal && boletoSinal.bytes) renegBaixarBytes(boletoSinal.bytes, nomeProp.replace(/\.pdf$/i, "") + " - boleto do sinal.pdf");
     if (pack.aviso) alert(pack.aviso);
     let salva = null;
     try { salva = await renegSalvarProposta(results, { codigo: pack.codigo, reparcelamento: pack.reparcelamento }); }
