@@ -191,14 +191,17 @@ async function runRiscoCancelamento() {
     const g0 = await sb.from("configuracoes").select("valor").eq("chave", "comercial/risco_contratos").maybeSingle();
     guardados = (g0.data && g0.data.valor && typeof g0.data.valor === "object") ? g0.data.valor : {};
   } catch (e) {}
-  const faltam = [...new Set(out.itens.map((t) => t.contratoId).filter((id) => id && !guardados[id]))];
+  // 22/12/2026: a data da venda vem do contrato (contractDate); estoque_comercial.date é a data da sincronização.
+  // Contratos guardados antes disso (sem "dataVenda") são lidos de novo, aos poucos.
+  const faltam = [...new Set(out.itens.map((t) => t.contratoId).filter((id) => id && (!guardados[id] || guardados[id].dataVenda === undefined)))];
   let lidos = 0;
   for (let i = 0; i < faltam.length && Date.now() - inicio < 45000; i += 6) {
     await Promise.all(faltam.slice(i, i + 6).map(async (id) => {
       try {
         const c = await siengePorCaminho(`/sales-contracts/${encodeURIComponent(id)}`);
         const pc = riscoCore.parcelasDoContrato(c && c.paymentConditions);
-        guardados[id] = { corretorId: riscoCore.corretorDoContrato(c), parcelas: pc.total, parcelasTxt: pc.texto };
+        guardados[id] = { corretorId: riscoCore.corretorDoContrato(c), parcelas: pc.total, parcelasTxt: pc.texto,
+          dataVenda: String((c && (c.contractDate || c.issueDate)) || "").slice(0, 10) };
         lidos++;
       } catch (e) {}
     }));
@@ -218,7 +221,9 @@ async function runRiscoCancelamento() {
     t.corretor = (g.corretorId && nomesCorretor[g.corretorId]) || "";
     t.parcelas = g.parcelas || 0;
     t.parcelasTxt = g.parcelasTxt || "";
+    t.dataVenda = g.dataVenda || "";
   });
+  out.itens.forEach((t) => { if (!guardados[t.contratoId] || guardados[t.contratoId].dataVenda === undefined) t.dataVenda = ""; });
 
   const doc = { calculadoEm: new Date().toISOString(), origem: "servidor", dia: hoje, totais: out.totais, itens: out.itens };
   const g = await sb.rpc("gravar_configuracoes", { p_valores: { "comercial/risco_cancelamento": doc } });

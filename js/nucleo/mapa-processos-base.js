@@ -1412,9 +1412,12 @@ window.MAPA_PROCESSOS_BASE = {
      "integracoes": [
       "Sienge"
      ],
-     "travas": [],
+     "travas": [
+      "No Risco de distrato do celular, a entrada Webro só conta como risco com 15 dias ou mais de atraso (a baixa da Webro chega depois do vencimento)."
+     ],
      "origem": [
       "js/nucleo/app.js: loadZeroPaidTab",
+      "lib/risco-cancelamento-core.js: calcularRisco",
       "js/nucleo/app.js: gerarMapaZeropaidPDF",
       "js/nucleo/app.js: exportZeropaidToExcel"
      ],

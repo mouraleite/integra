@@ -19,7 +19,7 @@
 
   const FILTROS = [
     { id: "z", nome: "0% pago", f: (t) => t.tipo === "z" },
-    { id: "w", nome: "Devendo entrada", f: (t) => t.tipo === "w" },
+    { id: "w", nome: "Devendo entrada (15+ dias)", f: (t) => t.tipo === "w" },
     { id: "nex", nome: "NEX em andamento", f: (t) => !!t.nex },
     { id: "susp", nome: "Cláusula suspensiva", f: (t) => !!t.susp },
     { id: "prorr", nome: "Prorrogados", f: (t) => !!t.prorrog }
@@ -39,7 +39,7 @@
   const dmy = (iso) => (iso ? dm(iso) + "/" + String(iso).slice(0, 4) : "");
   const SERIES = [
     { tipo: "z", nome: "0% pago", cor: "#dc2626" },
-    { tipo: "w", nome: "Devendo entrada", cor: "#f59e0b" }
+    { tipo: "w", nome: "Devendo entrada (15+ dias)", cor: "#f59e0b" }
   ];
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
