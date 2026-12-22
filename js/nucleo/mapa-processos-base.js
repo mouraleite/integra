@@ -7285,6 +7285,12 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "decisao",
+       "texto": "O cliente tem mais de um contrato e não disse qual?",
+       "sim": "Pergunta qual; o cliente pode responder com o título, o lote (ex.: 05-16) ou o loteamento",
+       "nao": "Segue com o contrato dele"
+      },
+      {
+       "tipo": "decisao",
        "texto": "A resposta pede uma ação?",
        "sim": "Cliente precisa confirmar antes",
        "nao": "Só responde"

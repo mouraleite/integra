@@ -739,7 +739,13 @@ const FinanciamentoApp = {
       <style>
         #fin-filter-titulo, #fin-filter-contrato, #fin-filter-doc,
         #fin-filter-emp, #fin-filter-unidade, #fin-filter-nome,
-        #fin-filter-telefone, #fin-filter-email { border-color:#94a3b8 !important; }
+        #fin-filter-telefone, #fin-filter-email, #fin-filter-caixa { border-color:#94a3b8 !important; }
+        .fin-caixa-dd { position:absolute; top:100%; right:0; z-index:50; width:420px; max-height:320px; overflow:auto; background:#fff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 24px rgba(15,23,42,.14); margin-top:4px; }
+        .fin-caixa-dd button { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid #eef2f7; padding:9px 12px; cursor:pointer; font:inherit; }
+        .fin-caixa-dd button:hover, .fin-caixa-dd button:focus { background:#f0f7f3; outline:none; }
+        .fin-caixa-dd b { color:#105436; } .fin-caixa-dd small { display:block; color:#64748b; font-size:.74rem; margin-top:2px; }
+        .fin-caixa-dd mark { background:#fde68a; color:inherit; padding:0 1px; border-radius:3px; }
+        .fin-caixa-dd .is-vazio { padding:10px 12px; color:#64748b; font-size:.82rem; }
       </style>
       <div class="crm-card" style="margin-bottom:20px;">
         <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
@@ -763,6 +769,11 @@ const FinanciamentoApp = {
             <div class="form-group" style="grid-column:3 / 4;margin:0;">
               <label>CPF/CNPJ</label>
               <input type="text" class="form-control" id="fin-filter-doc" placeholder="000.000.000-00" onkeydown="if((event.key==='Enter'||event.key==='Tab')&&this.value){event.preventDefault();FinanciamentoApp.buscar();}" oninput="if(typeof maskCpfCnpj==='function') maskCpfCnpj(this); FinanciamentoApp.toggleFilters()">
+            </div>
+            <div class="form-group" style="grid-column:4 / 5;margin:0;position:relative;">
+              <label title="Digite qualquer parte do contrato ou da proposta da CAIXA (ex.: 730728, como aparece no extrato)">Contrato CAIXA</label>
+              <input type="text" class="form-control" id="fin-filter-caixa" inputmode="numeric" placeholder="Parte do nº" autocomplete="off" oninput="FinanciamentoApp.buscarContratoCaixa(this.value)" onfocus="if(this.value) FinanciamentoApp.buscarContratoCaixa(this.value)" onblur="setTimeout(function(){var d=document.getElementById('fin-caixa-dropdown');if(d)d.style.display='none';},200)" onkeydown="if(event.key==='Enter'){event.preventDefault();FinanciamentoApp.buscarContratoCaixa(this.value,true);}else if(event.key==='Escape'){this.value='';FinanciamentoApp.buscarContratoCaixa('');}">
+              <div id="fin-caixa-dropdown" class="fin-caixa-dd" style="display:none;"></div>
             </div>
             <div class="form-group" style="grid-column:1 / 3;margin:0;">
               <div id="fin-filter-emp-slot"></div>
@@ -845,7 +856,47 @@ const FinanciamentoApp = {
     this.renderAbertos();
   },
 
+  /** 22/12/2026: busca o financiamento por qualquer parte do contrato ou da proposta da CAIXA
+   *  (ex.: 730728, como aparece no extrato). Procura nos processos em aberto e nos concluídos. */
+  buscarContratoCaixa(valor, abrirUnico) {
+    const dd = document.getElementById("fin-caixa-dropdown");
+    if (!dd) return;
+    const dig = String(valor || "").replace(/\D/g, "");
+    if (dig.length < 3) { dd.style.display = "none"; dd.innerHTML = ""; return; }
+    const all = this.loadAllProcesses() || {};
+    const achados = Object.keys(all).map((key) => {
+      const proc = all[key];
+      if (!proc || typeof proc !== "object") return null;
+      const campos = [["Contrato", proc.contratoCaixa], ["Proposta", proc.propostaCaixa]].filter((c) => String(c[1] || "").replace(/\D/g, "").includes(dig));
+      return campos.length ? { key, proc, campos } : null;
+    }).filter(Boolean).slice(0, 30);
+    if (abrirUnico && achados.length === 1) { dd.style.display = "none"; this.abrirAberto(achados[0].key); return; }
+    const marca = (txt) => {
+      const t = String(txt || "");
+      const pos = [];
+      for (let i = 0; i < t.length; i++) if (/\d/.test(t[i])) pos.push(i);
+      const sd = pos.map((i) => t[i]).join(""), k = sd.indexOf(dig);
+      if (k < 0) return this.esc(t);
+      const de = pos[k], ate = pos[k + dig.length - 1];
+      return this.esc(t.slice(0, de)) + "<mark>" + this.esc(t.slice(de, ate + 1)) + "</mark>" + this.esc(t.slice(ate + 1));
+    };
+    dd.innerHTML = achados.length ? achados.map(({ key, proc, campos }) => {
+      const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const situacao = this.isProcessoAberto(proc) ? this.etapaLabel(proc) : "Concluído";
+      return `<button type="button" onclick="document.getElementById('fin-caixa-dropdown').style.display='none';FinanciamentoApp.abrirAberto('${safeKey}')">
+        <b>${this.esc(proc.customerName || proc.customerId || "—")}</b>
+        <small>${campos.map((c) => c[0] + " CAIXA " + marca(c[1])).join(" · ")}</small>
+        <small>Título ${this.esc(proc.titulo || "—")}${proc.unit ? " · " + this.esc(proc.unit) : ""} · ${this.esc(situacao)}</small>
+      </button>`;
+    }).join("") : '<div class="is-vazio">Nenhum financiamento com esse número da CAIXA.</div>';
+    dd.style.display = "block";
+  },
+
   limparBusca() {
+    const cx = document.getElementById("fin-filter-caixa");
+    if (cx) cx.value = "";
+    const cxd = document.getElementById("fin-caixa-dropdown");
+    if (cxd) cxd.style.display = "none";
     ["fin-filter-titulo", "fin-filter-contrato", "fin-filter-doc", "fin-filter-nome", "fin-filter-telefone", "fin-filter-email"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) { el.value = ""; el.disabled = false; }
