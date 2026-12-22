@@ -120,6 +120,16 @@
     return a.emissaoIso && (a.emissaoIso === fim || doMes(a.emissaoIso)) ? '' : `foi emitido em ${a.emissaoIso ? br(a.emissaoIso) : 'data não encontrada'}`;
   }
 
+  /** O 1320 traz o nome da conta e a leitura do Sienge, o número: casa pelo código, pelos dígitos e, por fim, pelo saldo igual. */
+  function casaContas(i, a) {
+    const o = {}, dig = (c) => { const [e, x] = c.split('|'), n = x.replace(/\D/g, '').replace(/^0+/, ''); return n.length >= 5 ? `${e}|${n}` : c; };
+    // a mesma conta em mais de um cadastro do Sienge (037837670-5 e 37837670-5) soma no maior saldo
+    const por = {}; Object.keys(i).sort((x, y) => Math.abs(i[y]) - Math.abs(i[x])).forEach((k) => { const d = dig(k); if (por[d]) { i[por[d]] += i[k]; delete i[k]; } else por[d] = k; });
+    const livre = new Set(Object.keys(i)), l = Object.keys(a).filter((c) => { const k = i[c] != null ? c : por[dig(c)]; if (!k) return true; mais(o, k, a[c]); livre.delete(k); return false; });
+    l.forEach((c) => { const j = [...livre].find((k) => k.split('|')[0] === c.split('|')[0] && Math.abs(a[c]) > 0.004 && Math.abs(a[c] - i[k]) < 0.005); if (j) { livre.delete(j); o[j] = a[c]; } else mais(o, c, a[c]); });
+    return o;
+  }
+
   /** Medidas do passo: { nome, i: {chave: v}, a: {chave: v}, fora(chave), tol, info, qtd }. */
   function medidas(k, mes, d, arqs) {
     const Q = Calc(), pre = Q.prefixo, de = (r) => arqs.filter((a) => a.rel === r), bal = new Set(d.bal || []), foraP = (c) => !bal.has(pre(c)), out = [];
@@ -136,14 +146,15 @@
     else if (Q.PAGAR[k]) out.push({ nome: 'Títulos em aberto (1674, total)', i: d.bruto || {}, a: junta(arqs, (a) => a.val), fora: foraP });
     else if (k === 'disp') {
       const es = empresas(de('1320')), i = {}; (d.contas || []).forEach((c) => { if (es.indexOf(c[0]) >= 0 && !(d.ext || {})[c[0]]) mais(i, `${c[0]}|${c[1]}`, c[2]); });
-      out.push({ nome: `Saldo das contas (1320 · empresas ${es.join(', ')})`, i, a: junta(de('1320'), (a) => a.val), fora: (c) => c.split('|')[1] === '1-1' });
+      out.push({ nome: `Saldo das contas (1320 · empresas ${es.join(', ')})`, i, a: casaContas(i, junta(de('1320'), (a) => a.val)), fora: (c) => /^(1-1$|Mútuo)/i.test(c.split('|')[1]) });
     } else if (k === 'obras') {
       const i = {}; (d.ob || []).forEach((r) => mais(i, r[1], -r[3])); const s = (o) => { const n = {}; Object.keys(o).forEach((c) => { if (i[c] != null) n[c] = o[c]; }); return n; }, temArq = campo(de('642'), 'verba');
       const ii = {}; Object.keys(i).forEach((c) => { if (temArq[c] != null) ii[c] = i[c]; });
       out.push({ nome: 'Verba disponível (642: orçado menos comprometido)', i: ii, a: s(temArq), info: 1 }, { nome: 'Custo reprogramado (642: também conta os títulos já lançados)', i: ii, a: s(campo(de('642'), 'reprog')), info: 1 });
     } else if (k === 'est') {
-      const lot = {}, ar = {}; Object.entries(d.cc || {}).forEach(([c, v]) => { lot[c] = v[3]; ar[c] = v[4]; });
-      if (de('811').length) out.push({ nome: 'Lotes em estoque (811)', i: lot, a: campo(de('811'), 'lotes'), fora: foraP, qtd: 1, tol: 0.5 }, { nome: 'Área em estoque, m² (811)', i: ar, a: campo(de('811'), 'area'), fora: foraP, qtd: 1 });
+      const lot = {}, ar = {}, foraE = (c) => !(d.cc || {})[c]; // ex.: 16300, que está em Áreas para lotear
+      Object.entries(d.cc || {}).forEach(([c, v]) => { lot[c] = v[3]; ar[c] = v[4]; });
+      if (de('811').length) out.push({ nome: 'Lotes em estoque (811)', i: lot, a: campo(de('811'), 'lotes'), fora: foraE, qtd: 1, tol: 0.5 }, { nome: 'Área em estoque, m² (811)', i: ar, a: campo(de('811'), 'area'), fora: foraE, qtd: 1 });
       if (de('708').length) { const v = {}; Object.entries(d.vendas || {}).forEach(([c, x]) => { v[c] = x[0]; }); out.push({ nome: 'Valor vendido no mês (708)', i: v, a: campo(de('708'), 'valor'), fora: () => false }); }
     } else if (k === 'part' || k === 'dist') {
       const a = {}; arqs.forEach((q) => Object.entries(q.val).forEach(([c, v]) => { const [e, p, m] = c.split('|'); if (m === mes && (k === 'part' ? e === Q.EMP_PARTICIPACOES : e === '1')) mais(a, k === 'part' ? 'Pago no mês' : p, v); }));
