@@ -173,6 +173,29 @@
   .mp-lib-mod details { margin-top:8px; } .mp-lib-mod details summary { cursor:pointer; font-size:.8rem; font-weight:700; color:#475569; }
   .mp-lib-proc { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:6px 0; border-top:1px dashed #e2e8f0; font-size:.82rem; flex-wrap:wrap; }
   .mp-resumo { color:#475569; font-size:.86rem; margin:0 0 12px; }
+  /* Ramificação: processos da pesquisa ligados entre si (22/12/2026) */
+  .mp-rm { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:12px 14px; margin-bottom:14px; }
+  .mp-rm-top { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  .mp-rm-top h4 { margin:0; color:#105436; font-size:.98rem; }
+  .mp-rm-leg { display:flex; gap:12px; flex-wrap:wrap; font-size:.72rem; color:#475569; align-items:center; }
+  .mp-rm-leg i { display:inline-block; width:22px; height:0; border-top:2px solid; vertical-align:middle; margin-right:4px; }
+  .mp-rm-bloco { border:1px solid #eef2f7; border-radius:10px; margin-top:10px; background:#fbfdfc; }
+  .mp-rm-cab { font-size:.76rem; font-weight:800; color:#334155; padding:7px 10px; border-bottom:1px solid #eef2f7; text-transform:uppercase; letter-spacing:.03em; }
+  .mp-rm-scroll { overflow-x:auto; }
+  .mp-rm-in { position:relative; display:inline-block; min-width:100%; padding:14px 10px; box-sizing:border-box; }
+  .mp-rm-svg { position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
+  .mp-rm-svg path { transition:opacity .15s; } .mp-rm-svg path.cp { opacity:0; } .mp-rm-svg.foco path { opacity:.12; } .mp-rm-svg.foco path.cp { opacity:0; } .mp-rm-svg.foco path.on { opacity:1; stroke-width:2.6; }
+  .mp-rm-cols { position:relative; display:flex; gap:64px; align-items:flex-start; }
+  .mp-rm-col { display:flex; flex-direction:column; gap:12px; }
+  .mp-rm-n { position:relative; z-index:1; width:210px; box-sizing:border-box; background:#fff; border:2px solid #105436; border-radius:10px; padding:7px 10px; cursor:pointer; font-size:.8rem; line-height:1.25; }
+  .mp-rm-n:hover, .mp-rm-n:focus { box-shadow:0 0 0 3px #bbf7d0; outline:none; }
+  .mp-rm-n b { display:block; color:#0f172a; }
+  .mp-rm-n small { display:block; color:#64748b; font-size:.68rem; margin-top:2px; }
+  .mp-rm-n.fora { border-style:dashed; border-color:#94a3b8; background:#f8fafc; }
+  .mp-rm-n.fora b { color:#475569; }
+  .mp-rm-selo { display:inline-block; font-size:.6rem; font-weight:800; border-radius:99px; padding:0 6px; margin-top:4px; background:#e2e8f0; color:#475569; }
+  .mp-rm-solto { margin-top:10px; font-size:.8rem; color:#475569; }
+  .mp-rm-solto .mp-ir { margin:3px 4px 0 0; }
   `;
 
   const FILTRO_VAZIO = { q: "", mod: "", gat: "", tem: "", integ: "", sit: "", age: "", ver: "processos" };
@@ -196,7 +219,7 @@
         root.innerHTML = '<div class="mp-vazio">Carregando o mapa de processos…</div>';
         await this.lerCfg(); this.carregou = true;
         let t = null;
-        window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => this.desenharSetas(), 120); });
+        window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { this.desenharSetas(); this.desenharRamo(); }, 120); });
       }
       this.render();
     },
@@ -356,11 +379,12 @@
         if (this.F.ver === "rotinas") corpo = this.rotinasHtml();
         else if (this.F.ver === "ligacoes") corpo = this.ligacoesHtml(fil);
         else if (this.F.ver === "liberacoes") corpo = this.liberacoesHtml(this.modulos().filter((m) => !this.F.mod || m.id === this.F.mod));
-        else corpo = this.resultadoHtml(fil);
+        else corpo = (this.temFiltro() ? this.ramificacaoHtml(fil) : "") + this.resultadoHtml(fil);
       }
       root.innerHTML = this.topoHtml(mods, fil, false) + corpo;
       this.ligar(root);
       if (achado && !this.editando) this.agendarSetas();
+      if (root.querySelector(".mp-rm-in")) { requestAnimationFrame(() => this.desenharRamo()); setTimeout(() => this.desenharRamo(), 250); }
     },
 
     topoHtml(mods, fil, vazio) {
@@ -451,6 +475,134 @@
       return cab + fil.map((m) => `<div class="mp-grp"><div class="mp-grp-cab"><span>${esc(m.icone || "")} ${esc(m.nome)}</span><small>${m.processos.length} processo${m.processos.length === 1 ? "" : "s"}</small></div>
         ${modSel && m.resumo ? `<div style="padding:8px 14px 0;color:#475569;font-size:.82rem">${esc(m.resumo)}</div>` : ""}
         ${m.processos.map((p) => `<div class="mp-row" tabindex="0" role="button" data-mp-proc="${esc(p.id)}"><div style="min-width:0"><b>${esc(p.nome)}</b><span class="mp-obj" title="${esc(p.objetivo || "")}">${esc(p.objetivo || "")}</span></div>${this.seloContagem(p)}</div>`).join("")}</div>`).join("");
+    },
+
+    // ---------- Ramificação (22/12/2026, pedido de Israel) ----------
+    // Os processos da pesquisa e as ligações entre eles, num desenho só. Entram também os processos de fora da
+    // pesquisa que fazem a ponte entre dois achados (até dois passos), em tracejado. Cada grupo ligado vira um bloco.
+    ramoCalc(fil) {
+      const R = this.rede();
+      const vis = new Set(); this.visiveis().forEach((m) => m.processos.forEach((p) => vis.add(p.id)));
+      const achados = new Set(); fil.forEach((m) => m.processos.forEach((p) => { if (vis.has(p.id)) achados.add(p.id); }));
+      const arestas = [], viz = {}, vizF = {};
+      const liga = (V, a, b) => { (V[a] = V[a] || new Set()).add(b); (V[b] = V[b] || new Set()).add(a); };
+      Object.keys(R.saidas).forEach((de) => (R.saidas[de] || []).forEach((l) => {
+        if (!vis.has(de) || !vis.has(l.para)) return;
+        arestas.push({ de, para: l.para, tipo: l.tipo, texto: l.texto }); liga(viz, de, l.para);
+        if (l.tipo === "dispara" || l.tipo === "depende") liga(vizF, de, l.para);
+      }));
+      const nos = new Set(achados);
+      const vz = (id) => Array.from(viz[id] || []);
+      const vf = (id) => Array.from(vizF[id] || []); // só dispara / depende: é o que faz ponte no fluxo
+      // Processo central (ligado a muitos, como a rotina matinal) não entra como ponte: juntaria tudo num bloco só.
+      const central = (id) => vz(id).length > 8;
+      // Ponte de um passo: fora da pesquisa e ligado a dois achados.
+      vis.forEach((x) => { if (!achados.has(x) && !central(x) && vf(x).filter((y) => achados.has(y)).length >= 2) nos.add(x); });
+      // Ponte de dois passos: achado A - x - y - achado B.
+      achados.forEach((a) => vf(a).forEach((x) => {
+        if (achados.has(x) || central(x)) return;
+        vf(x).forEach((y) => { if (achados.has(y) || y === a || central(y)) return; if (vf(y).some((b) => achados.has(b) && b !== a)) { nos.add(x); nos.add(y); } });
+      }));
+      let lista = Array.from(nos);
+      const grau = (id) => vz(id).filter((y) => nos.has(y)).length;
+      let cortado = 0;
+      if (lista.length > 40) {
+        lista.sort((a, b) => (achados.has(b) - achados.has(a)) || grau(b) - grau(a));
+        cortado = lista.length - 40; lista = lista.slice(0, 40);
+      }
+      const dentro = new Set(lista);
+      const A = arestas.filter((e) => dentro.has(e.de) && dentro.has(e.para));
+      // Grupos ligados.
+      const pai = {}; lista.forEach((id) => { pai[id] = id; });
+      const raiz = (x) => (pai[x] === x ? x : (pai[x] = raiz(pai[x])));
+      A.forEach((e) => { pai[raiz(e.de)] = raiz(e.para); });
+      const grupos = {}; lista.forEach((id) => { (grupos[raiz(id)] = grupos[raiz(id)] || []).push(id); });
+      const blocos = [], soltos = [];
+      Object.values(grupos).forEach((ids) => {
+        if (ids.length === 1) { if (achados.has(ids[0])) soltos.push(ids[0]); return; }
+        const set = new Set(ids);
+        const E = A.filter((e) => set.has(e.de));
+        // Ordem: quem dispara vem antes; o pré-requisito (depende de) vem antes de quem depende.
+        const antes = E.filter((e) => e.tipo === "dispara" || e.tipo === "depende").map((e) => (e.tipo === "dispara" ? [e.de, e.para] : [e.para, e.de]));
+        // Ligações em círculo: a seta que volta (achada na busca em profundidade) não conta para a ordem.
+        const suc = {}; antes.forEach(([a, b]) => { if (a !== b) (suc[a] = suc[a] || []).push(b); });
+        const est = {}, ordem = [], volta = new Set();
+        const dfs = (u) => { est[u] = 1; (suc[u] || []).forEach((v) => { if (est[v] === 1) volta.add(u + ">" + v); else if (!est[v]) dfs(v); }); est[u] = 2; ordem.push(u); };
+        ids.slice().sort((a, b) => antes.filter((x) => x[1] === a).length - antes.filter((x) => x[1] === b).length).forEach((id) => { if (!est[id]) dfs(id); });
+        const col = {}; ids.forEach((id) => { col[id] = 0; });
+        ordem.reverse().forEach((u) => (suc[u] || []).forEach((v) => { if (!volta.has(u + ">" + v) && col[v] < col[u] + 1) col[v] = col[u] + 1; }));
+        const n = Math.max(...ids.map((id) => col[id])) + 1;
+        const cols = Array.from({ length: n }, () => []);
+        ids.forEach((id) => cols[col[id]].push(id));
+        const nome = (id) => (R.nomes[id] ? R.nomes[id].mod + " " + R.nomes[id].nome : id);
+        cols.forEach((c) => c.sort((a, b) => nome(a).localeCompare(nome(b), "pt-BR")));
+        // Duas passadas para cruzar menos setas: cada processo perto da média de onde vêm as ligações.
+        const pos = {}; const marca = () => cols.forEach((c) => c.forEach((id, i) => { pos[id] = i; }));
+        marca();
+        for (let k = 0; k < 2; k++) {
+          cols.forEach((c, ci) => {
+            if (!ci) return;
+            const media = (id) => { const ps = E.filter((e) => (e.de === id && col[e.para] < ci) || (e.para === id && col[e.de] < ci)).map((e) => pos[e.de === id ? e.para : e.de]); return ps.length ? ps.reduce((s, x) => s + x, 0) / ps.length : pos[id]; };
+            c.sort((a, b) => media(a) - media(b)); marca();
+          });
+        }
+        blocos.push({ ids, cols, arestas: E, col });
+      });
+      blocos.sort((a, b) => b.ids.length - a.ids.length);
+      return { blocos, soltos, achados, cortado };
+    },
+    ramificacaoHtml(fil) {
+      const C = this.ramoCalc(fil);
+      this._ramo = C;
+      if (!C.blocos.length && !C.soltos.length) return "";
+      const R = this.rede();
+      const cartao = (id) => {
+        const n = R.nomes[id] || { nome: id, mod: "" };
+        const a = this.acharProc(id); const g = a ? GATILHO[a.p.gatilho || "manual"] || "" : "";
+        const fora = !C.achados.has(id);
+        return `<div class="mp-rm-n${fora ? " fora" : ""}" tabindex="0" role="button" data-mp-proc="${esc(id)}" data-mp-rmn="${esc(id)}" title="${esc((a && a.p.objetivo) || n.nome)}">
+          <b>${esc(n.nome)}</b><small>${esc(n.icone || "")} ${esc(n.mod)}</small>${fora ? '<span class="mp-rm-selo">fora da pesquisa · faz a ponte</span>' : g ? `<span class="mp-rm-selo">${esc(g)}</span>` : ""}</div>`;
+      };
+      const ligados = C.blocos.reduce((s, b) => s + b.ids.filter((id) => C.achados.has(id)).length, 0);
+      return `<div class="mp-rm"><div class="mp-rm-top"><h4>🌳 Como os processos encontrados se ligam</h4>
+          <div class="mp-rm-leg"><span><i style="border-color:#16a34a"></i>dispara</span><span><i style="border-color:#2563eb"></i>é pré-requisito de</span><span><i style="border-color:#94a3b8;border-top-style:dashed"></i>compartilha (aparece ao passar o mouse)</span><span>Tracejado: fora da pesquisa, faz a ponte</span></div></div>
+        <small style="color:#64748b">${ligados} de ${C.achados.size} processo${C.achados.size === 1 ? "" : "s"} encontrados estão ligados entre si${C.blocos.length > 1 ? `, em ${C.blocos.length} ramificações` : ""}. Lê da esquerda para a direita. Clique num processo para ver o fluxo; passe o mouse para destacar as ligações dele.</small>
+        ${C.blocos.map((b, k) => `<div class="mp-rm-bloco"><div class="mp-rm-cab">Ramificação ${k + 1} · ${b.ids.length} processos</div>
+          <div class="mp-rm-scroll"><div class="mp-rm-in" data-mp-rm="${k}"><svg class="mp-rm-svg" aria-hidden="true"></svg>
+          <div class="mp-rm-cols">${b.cols.map((c) => `<div class="mp-rm-col">${c.map(cartao).join("")}</div>`).join("")}</div></div></div></div>`).join("")}
+        ${C.soltos.length ? `<div class="mp-rm-solto"><b>⚪ Sem ligação com os demais encontrados (${C.soltos.length}):</b><br>${C.soltos.map((id) => this.irHtml(id)).join("")}</div>` : ""}
+        ${C.cortado ? `<div class="mp-rm-solto">Mostrando 40 processos; ${C.cortado} ficaram de fora. Refine a pesquisa.</div>` : ""}
+      </div>`;
+    },
+    desenharRamo() {
+      const C = this._ramo; if (!C) return;
+      const COR = { dispara: "#16a34a", depende: "#2563eb", compartilha: "#94a3b8", substitui: "#94a3b8" };
+      document.querySelectorAll("#mapa-processos-root .mp-rm-in").forEach((box) => {
+        const b = C.blocos[Number(box.dataset.mpRm)]; if (!b) return;
+        const svg = box.querySelector(".mp-rm-svg"); const base = box.getBoundingClientRect(); if (!svg || !base.width) return;
+        const ret = (id) => { const el = box.querySelector(`[data-mp-rmn="${cssEsc(id)}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height }; };
+        const W = box.scrollWidth, H = box.scrollHeight;
+        svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+        const p = [`<defs>${["dispara", "depende"].map((k) => `<marker id="mp-rm-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${COR[k]}"/></marker>`).join("")}</defs>`];
+        b.arestas.forEach((e) => {
+          // Depende de: a seta sai do pré-requisito para quem depende dele (sempre da esquerda para a direita).
+          const [o, d] = e.tipo === "depende" ? [e.para, e.de] : [e.de, e.para];
+          const a = ret(o), z = ret(d); if (!a || !z) return;
+          const cor = COR[e.tipo] || COR.compartilha, tr = e.tipo === "compartilha" || e.tipo === "substitui";
+          let dpath;
+          if (z.x > a.x + a.w) { const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = z.x - 1, y2 = z.y + z.h / 2, m = (x1 + x2) / 2; dpath = `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; }
+          else if (z.x + z.w < a.x) { const x1 = a.x, y1 = a.y + a.h / 2, x2 = z.x + z.w + 1, y2 = z.y + z.h / 2, m = (x1 + x2) / 2; dpath = `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; }
+          else { const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = z.x + z.w + 1, y2 = z.y + z.h / 2, cx = Math.max(x1, x2) + 34; dpath = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`; }
+          p.push(`<path${tr ? ' class="cp"' : ""} d="${dpath}" fill="none" stroke="${cor}" stroke-width="1.8"${tr ? ' stroke-dasharray="5 4"' : ` marker-end="url(#mp-rm-${e.tipo})"`} data-a="${esc(e.de)}" data-b="${esc(e.para)}"><title>${esc((LIG[e.tipo] || e.tipo) + ": " + (e.texto || ""))}</title></path>`);
+        });
+        svg.innerHTML = p.join("");
+      });
+    },
+    realcarRamo(id) {
+      document.querySelectorAll("#mapa-processos-root .mp-rm-svg").forEach((svg) => {
+        svg.classList.toggle("foco", !!id);
+        svg.querySelectorAll("path[data-a]").forEach((pt) => pt.classList.toggle("on", !!id && (pt.getAttribute("data-a") === id || pt.getAttribute("data-b") === id)));
+      });
     },
 
     lista(titulo, itens, mono) {
@@ -799,6 +951,10 @@
       (alvo || document.getElementById("mapa-processos-root")).scrollIntoView({ behavior: "smooth", block: alvo ? "center" : "start" });
     },
     ligar(root) {
+      root.querySelectorAll("[data-mp-rmn]").forEach((n) => {
+        n.addEventListener("mouseenter", () => this.realcarRamo(n.getAttribute("data-mp-rmn")));
+        n.addEventListener("mouseleave", () => this.realcarRamo(""));
+      });
       const inp = document.getElementById("mp-busca");
       if (inp) inp.addEventListener("input", () => {
         this.F.q = inp.value; this.procAberto = ""; this.etapaSel = -1; this.guardarFiltros();

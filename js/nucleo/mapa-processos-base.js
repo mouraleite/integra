@@ -1071,6 +1071,21 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "ligacoes": [
       {
+       "para": "sdr.avisar-fila-de-espera",
+       "tipo": "dispara",
+       "texto": "Com o contrato cancelado, o lote volta a Disponível; o batimento do estoque vê e avisa quem está na Fila de espera."
+      },
+      {
+       "para": "sdr.ver-lotes-que-podem-cair",
+       "tipo": "compartilha",
+       "texto": "Os lotes que podem cair (suspensiva e NEX) são os cancelamentos previstos deste processo."
+      },
+      {
+       "para": "comercial.acompanhar-vendas-e-distratos",
+       "tipo": "compartilha",
+       "texto": "O cancelamento entra como distrato no Dashboard Comercial, pela data do cancelamento."
+      },
+      {
        "para": "financeiro-cobranca.acompanhar-entrega-nex",
        "tipo": "depende",
        "texto": "O cancelamento direto exige a NEX com rito cumprido."
@@ -1195,6 +1210,11 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/alcada-distrato.js"
      ],
      "ligacoes": [
+      {
+       "para": "relacionamento.gerar-permuta-lote",
+       "tipo": "compartilha",
+       "texto": "O distrato permuta escolhe um novo lote disponível do empreendimento, como a permuta de lote."
+      },
       {
        "para": "financeiro-cobranca.configurar-cobranca",
        "tipo": "depende",
