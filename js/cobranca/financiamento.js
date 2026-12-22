@@ -121,6 +121,8 @@ const FinanciamentoApp = {
       this.prepararTagsUnidade();
       this.ligarEtapa();
     }
+    // 22/12/2026: confere no Sienge os financiamentos em desbloqueio/quitação (no máximo a cada 15 min).
+    setTimeout(() => { this.verificarQuitacoesAutomaticas().catch(() => {}); }, 0);
   },
 
   setPainel(id) {
@@ -3455,6 +3457,119 @@ const FinanciamentoApp = {
     }
   },
 
+  /* 22/12/2026: avanço automático pela quitação. Quando o título do financiamento aparece quitado no Sienge
+     (baixa feita), as etapas "Acompanhar desbloqueio do crédito" (fin-10) e "Realizar quitação do contrato"
+     (fin-11) são concluídas pelo sistema, cada uma com nota automática; o processo para em "Emitir Termo de
+     quitação por financiamento bancário" (fin-12), que precisa do documento. Roda ao abrir o módulo ou um
+     processo, no máximo a cada 15 minutos. */
+  ETAPAS_AUTO_QUITACAO: ["fin-10", "fin-11"],
+
+  /** Lê as parcelas do título no Sienge e diz se está quitado (todas pagas ou baixadas, com saldo zero). */
+  async tituloQuitadoNoSienge(titulo) {
+    const id = this.digitosProc(titulo);
+    if (!id || typeof window.siengeFetchWithRetry !== "function") return { quitado: false };
+    const res = await window.siengeFetchWithRetry("/accounts-receivable/receivable-bills/" + encodeURIComponent(id) + "/installments?limit=500", 1);
+    return this.avaliarQuitacaoParcelas(Array.isArray(res) ? res : ((res && (res.results || res.data)) || []));
+  },
+
+  avaliarQuitacaoParcelas(rows) {
+    let validas = 0, ultima = "";
+    const data = (v) => { const t = String(v || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : ""; };
+    for (const item of rows || []) {
+      if (!item || typeof item !== "object") continue;
+      const sit = String(item.situation || item.status || item.installmentSituation || "").toLowerCase();
+      if (/cancel|revog|reparcel|renegoc|substitu/.test(sit)) continue;
+      validas++;
+      const pagaPelaSituacao = /paid|pago|paga|baixad|quitad|liquidad/.test(sit);
+      const campos = [item.currentBalance, item.currentBalanceWithAddition, item.balanceDue, item.remainingBalance, item.openBalance, item.balance]
+        .filter((v) => v != null && String(v).trim() !== "").map(Number).filter(Number.isFinite);
+      const saldoZero = campos.length > 0 && campos.every((v) => v <= 0.009);
+      if (!pagaPelaSituacao && !saldoZero) return { quitado: false };
+      (Array.isArray(item.receipts) ? item.receipts : []).concat([item]).forEach((r) => {
+        const d = data(r && (r.receiptDate || r.paymentDate || r.dischargeDate));
+        if (d && d > ultima) ultima = d;
+      });
+    }
+    return { quitado: validas > 0, ultimaBaixa: ultima };
+  },
+
+  /** Conclui a etapa atual sem a tela, com nota automática do sistema. Devolve false se a etapa não é a atual. */
+  concluirAutomatico(proc, stageId, texto) {
+    if (!proc || String(proc.currentStageId || "") !== String(stageId)) return false;
+    const folhas = this.folhasEtapa(this.catalogoEtapas());
+    const idx = folhas.findIndex((s) => String(s.id) === String(stageId));
+    if (idx < 0) return false;
+    const proxima = folhas[idx + 1];
+    const quando = new Date().toISOString();
+    proc.notas = proc.notas || {};
+    const lista = Array.isArray(proc.notas[stageId]) ? proc.notas[stageId].filter((n) => n && !n.rascunho) : [];
+    lista.push({ id: "n-auto-" + Date.now() + "-" + stageId, texto, data: this.hojeIso(), em: quando, auto: true, por: "Sistema (automático)" });
+    proc.notas[stageId] = lista;
+    proc.notasFechadas = proc.notasFechadas || {};
+    proc.notasFechadas[stageId] = quando;
+    const tinhaDone = !!(proxima && proc.done && (proc.done[proxima.id] || proc.done[String(proxima.id)]));
+    proc.concluidas = proc.concluidas || {};
+    proc.concluidas[stageId] = quando;
+    if (proc.desfeitos) { delete proc.desfeitos[stageId]; delete proc.desfeitos[String(stageId)]; }
+    proc.avancos = Array.isArray(proc.avancos) ? proc.avancos : [];
+    proc.avancos.push({
+      stageId: String(stageId), nome: (folhas[idx] && (folhas[idx].nome || folhas[idx].label)) || "etapa", em: quando,
+      por: "sistema", nomeOperador: "Sistema (automático)", automatico: true,
+      proximaId: proxima ? String(proxima.id) : "", criouDoneProxima: !!(proxima && !tinhaDone),
+      statusAntes: proc.status || "", finishedAtAntes: proc.finishedAt || ""
+    });
+    if (proxima) {
+      proc.currentStageId = proxima.id;
+      proc.done = proc.done || {};
+      if (!proc.done[proxima.id]) proc.done[proxima.id] = quando;
+      if (String(proc.status || "") === "concluido") proc.status = "";
+      proc.finishedAt = "";
+    } else {
+      proc.status = "concluido";
+      proc.finishedAt = quando;
+    }
+    proc.updatedAt = quando;
+    return true;
+  },
+
+  async verificarQuitacoesAutomaticas(forcar) {
+    const agora = Date.now();
+    if (this._quitAuto && (this._quitAuto.rodando || (!forcar && agora - this._quitAuto.em < 15 * 60 * 1000))) return 0;
+    this._quitAuto = { em: agora, rodando: true };
+    let avancados = 0;
+    try {
+      const alvos = this.listOpenProcesses().filter(({ proc }) => proc && proc.titulo && this.ETAPAS_AUTO_QUITACAO.indexOf(String(proc.currentStageId || "")) >= 0);
+      const fila = alvos.slice();
+      const br = (d) => d ? d.split("-").reverse().join("/") : "";
+      const trabalhar = async () => {
+        while (fila.length) {
+          const { proc } = fila.shift();
+          let r;
+          try { r = await this.tituloQuitadoNoSienge(proc.titulo); } catch (e) { continue; }
+          if (!r || !r.quitado) continue;
+          const atual = this.getProcess(proc.customerId, proc.contractId) || proc;
+          const base = "Baixa identificada no Sienge: título " + this.digitosProc(atual.titulo) + " quitado" + (r.ultimaBaixa ? " (última baixa em " + br(r.ultimaBaixa) + ")" : "") + ".";
+          let mexeu = false;
+          if (String(atual.currentStageId) === "fin-10") mexeu = this.concluirAutomatico(atual, "fin-10", base + " Crédito liberado; etapa concluída automaticamente pelo sistema.") || mexeu;
+          if (String(atual.currentStageId) === "fin-11") mexeu = this.concluirAutomatico(atual, "fin-11", base + " Quitação do contrato confirmada; etapa concluída automaticamente pelo sistema.") || mexeu;
+          if (!mexeu) continue;
+          this.saveProcess(atual);
+          const mem = FinanciamentoState.process;
+          if (mem && String(mem.customerId) === String(atual.customerId) && String(mem.contractId) === String(atual.contractId)) FinanciamentoState.process = atual;
+          avancados++;
+        }
+      };
+      await Promise.all([trabalhar(), trabalhar(), trabalhar()]);
+    } finally {
+      this._quitAuto.rodando = false;
+    }
+    if (avancados) {
+      if (typeof window.showToast === "function") window.showToast(avancados + (avancados === 1 ? " financiamento quitado avançou" : " financiamentos quitados avançaram") + " para Emitir Termo de quitação.", "success");
+      this.render();
+    }
+    return avancados;
+  },
+
   async concluirEtapa(stageId) {
     let proc = FinanciamentoState.process;
     if (!proc || String(proc.currentStageId || "") !== String(stageId)) return;
@@ -3594,7 +3709,7 @@ const FinanciamentoApp = {
       const texto = String(nota.texto || "").trim();
       const data = nota.data || nota.em || "";
       if (!texto && !data) return;
-      eventos.push({ data: data, horario: Date.parse(nota.em || nota.data || 0) || 0, tipo: "Nota interna", texto: texto || "Anotação sem texto.", detalhe: "" });
+      eventos.push({ data: data, horario: Date.parse(nota.em || nota.data || 0) || 0, tipo: nota.auto ? "🤖 Automático" : "Nota interna", texto: texto || "Anotação sem texto.", detalhe: "" });
     });
     const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
     (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
