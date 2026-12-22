@@ -3869,7 +3869,7 @@ window.bootEngenhariaCaucao = function () {
     "marketing-config": "marketing", "prestacao-contas": "marketing",
     "comercial-budget": "marketing", "comercial-budget-config": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
-    "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
+    "auditoria-login": "auditoria-login", "mapa-processos": "mapa-processos", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
     "relacionamento_obras": "previsao-obras", "relacionamento_pedidos_app": "pedidos-app", "roadmap": "roadmap", "consultar-titulo": "consultar-titulo",
     "antecipacoes": "antecipacoes",
@@ -4285,6 +4285,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     suporte: "Suporte interno",
     auditoria: "Auditoria do Sistema",
     "auditoria-login": "Auditoria do Login Sienge",
+    "mapa-processos": "Mapa de processos",
     "consumo-api": "Consumo de API",
     "usuarios-online": "Usuários online",
     "alertas-popup": "Alertas automáticos",
@@ -4432,6 +4433,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     suporte: "headphones",
     auditoria: "shield",
     "auditoria-login": "log-in",
+    "mapa-processos": "workflow",
     "fiscal-inserir-nota": "clipboard-check",
     "fiscal-enviar-nota": "send",
     "fiscal-rastrear-pedido": "search",
@@ -4792,6 +4794,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (window.SaudeRotinasApp) SaudeRotinasApp.init();
   } else if (tabId === "alertas-popup") {
     if (window.AlertasPopupApp && typeof AlertasPopupApp.abrir === "function") AlertasPopupApp.abrir();
+  } else if (tabId === "mapa-processos") {
+    if (window.MapaProcessosApp && typeof MapaProcessosApp.init === "function") MapaProcessosApp.init();
   } else if (tabId === "auditoria-login") {
     if (window.AuditoriaLoginApp && typeof AuditoriaLoginApp.init === "function") AuditoriaLoginApp.init();
   } else if (tabId === "fiscal-inserir-nota") {
