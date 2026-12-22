@@ -55,11 +55,20 @@ function siengeAuth() {
   return "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
 }
 
+// 429 = limite de chamadas do Sienge (mesma conta das outras telas): espera e tenta de novo (Retry-After até 15 s).
 async function sienge(caminho, binario) {
-  const r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: binario ? "*/*" : "application/json" } });
+  const esperas = [2000, 5000, 10000];
+  let r;
+  for (let i = 0; ; i++) {
+    r = await fetch(SIENGE + caminho, { headers: { Authorization: siengeAuth(), Accept: binario ? "*/*" : "application/json" } });
+    if ((r.status !== 429 && r.status !== 503) || i >= esperas.length) break;
+    const ra = Number(r.headers && r.headers.get && r.headers.get("retry-after"));
+    await new Promise((ok) => setTimeout(ok, Number.isFinite(ra) && ra > 0 ? Math.min(15000, ra * 1000) : esperas[i]));
+  }
   if (r.status === 404) return null;
   if (!r.ok) {
-    const err = new Error("Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
+    const err = new Error(r.status === 429 ? "O Sienge está com limite de chamadas no momento (429). Tente de novo em 1 minuto."
+      : "Sienge respondeu " + r.status + " em " + caminho.split("?")[0]);
     err.status = r.status;
     throw err;
   }
