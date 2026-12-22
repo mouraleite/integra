@@ -59,6 +59,7 @@
         .oac-painel .corpo { padding:20px 22px; overflow-y:auto; display:flex; flex-direction:column; gap:18px; }
         .oac-painel h4 { margin:0 0 4px; font-size:0.8rem; font-weight:800; color:var(--color-primary); text-transform:uppercase; letter-spacing:.04em; }
         .oac-painel p { margin:0; font-size:0.85rem; color:#334155; line-height:1.5; }
+        @media (max-width:1280px) { #orion-obras-root .ofg .ofg-acao { flex-wrap:wrap; } #orion-obras-root .ofg .ofg-acao .btn { flex:0 0 auto; } }
         /* 22/12/2026: celular: cartões 2 por linha, botões na largura toda e a coluna "Indicadores" mais estreita, para os valores aparecerem */
         @media (max-width:767px) {
           #orion-obras-root { padding-left:0 !important; padding-right:0 !important; }
@@ -71,6 +72,7 @@
           #orion-obras-root .ofg { padding-left:10px; padding-right:10px; }
           #orion-obras-root .ofg .ofg-acao .btn { flex:1 1 100%; min-width:0; max-width:100%; height:auto; min-height:40px; padding:6px 10px; white-space:normal; line-height:1.2; text-align:center; }
           #orion-obras-root .ofg { grid-template-columns:minmax(0,1fr); } #orion-obras-root .ofg > * { grid-column:1 / -1 !important; }
+          #orion-obras-root .oac-ficha th:not(:first-child) { min-width:118px !important; font-size:0.68rem; }
           #orion-obras-root .oac-ficha th:first-child, #orion-obras-root .oac-ficha td:first-child { min-width:112px; max-width:112px; padding-left:8px; padding-right:6px; font-size:0.72rem; overflow-wrap:break-word; }
         }
         @media print { body * { visibility:hidden; } #orion-obras-root, #orion-obras-root * { visibility:visible; } #orion-obras-root { position:absolute; left:0; top:0; width:100%; } #orion-obras-root .oac-nao-imprime { display:none !important; } }
@@ -259,7 +261,7 @@
       const corAv = { Bom: "background:#dcfce7;color:#166534", "Atenção": "background:#fef3c7;color:#92400e", Ruim: "background:#fee2e2;color:#b91c1c" };
       const pontoCor = (p) => (p === 2 ? "color:#b91c1c;font-weight:700" : p === 1 ? "color:#b45309;font-weight:700" : "");
       const av = (r) => { const x = fi(r); if (!x) return semFicha(r); if (!x.avaliacao) return semRateio; return x.avaliacao; };
-      const tab = n ? `<div class="cc-scroll" style="max-height:72vh"><table class="cc-table or-larga oac-ficha"><thead><tr><th style="min-width:230px">Indicadores</th>${f.map((r) => `<th class="is-center" style="min-width:170px;white-space:normal;cursor:pointer" title="Abrir ${this.esc(r.nome)}" onclick="OrionObrasApp.abrir('${this.esc(r.id)}')">${this.esc(String(r.nome).toUpperCase())}</th>`).join("")}</tr></thead><tbody>
+      const tab = n ? `<div class="cc-scroll" style="max-height:72vh"><table class="cc-table or-larga oac-ficha"><thead><tr><th>Indicadores</th>${f.map((r) => `<th class="is-center" style="min-width:170px;white-space:normal;cursor:pointer" title="Abrir ${this.esc(r.nome)}" onclick="OrionObrasApp.abrir('${this.esc(r.id)}')">${this.esc(String(r.nome).toUpperCase())}</th>`).join("")}</tr></thead><tbody>
           ${sec("Operacionais")}
           ${linha("Categoria", (r) => this.badge(r.categoria))}${linha("Status do Empreendimento", (r) => this.esc(r.status_landbank || r.status || "—"))}${linha("Cidade", (r) => this.esc(r.cidade))}
           ${linha("Tipologia", F((x) => (x.tipologia ? this.esc(x.tipologia) : traco)))}${linha("Código", F((x) => (x.codigo ? this.esc(x.codigo) : traco)))}${linha("Lotes", F((x) => Nu(x.lotes)))}
