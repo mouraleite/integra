@@ -9344,7 +9344,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "integracao",
-       "texto": "O Integra procura ao mesmo tempo na base do Sienge e nos leads do CV (quem ainda não é cliente só está no CV)."
+       "texto": "O Integra procura ao mesmo tempo na base do Sienge e nos leads do CV (quem ainda não é cliente só está no CV). No CV a busca é pelo número do lead, e-mail ou telefone: o CV não busca por nome."
       },
       {
        "tipo": "decisao",
