@@ -26855,6 +26855,16 @@ function fonteCssPdf(st) {
   return { nome: serif ? "times" : "helvetica", estilo: estilo };
 }
 
+let _canvasMedidaPdf = null;
+function medirArialPdf(texto, estilo, px) {
+  try {
+    if (!_canvasMedidaPdf) _canvasMedidaPdf = document.createElement("canvas").getContext("2d");
+    const ctx = _canvasMedidaPdf;
+    ctx.font = (/italic/.test(estilo) ? "italic " : "") + (/bold/.test(estilo) ? "bold " : "") + px + "px Arial, Helvetica, 'Liberation Sans', sans-serif";
+    return ctx.measureText(texto).width;
+  } catch (e) { return 0; }
+}
+
 function escalaCssPdf(el) {
   let s = 1;
   let n = el;
@@ -26971,6 +26981,109 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
     return "PNG";
   };
 
+  // 22/12/2026: cada palavra é medida na fonte do PDF e ajustada por LINHA. Antes o ajuste era por palavra:
+  // com o título numa fonte da tela mais estreita que a Helvetica do PDF, a palavra invadia a seguinte
+  // ("PARTICULARDE QUITAÇÃOE") e só a palavra que não cabia diminuía. Agora, se a linha não cabe do jeito
+  // medido na tela, a linha inteira diminui por igual e as palavras são recolocadas em sequência, com o
+  // espaço repartido (centralizado e justificado continuam iguais). Linha que cabe não muda.
+  const blocoDe = (n) => {
+    let b = n;
+    while (b && b !== el && /^inline/.test(getComputedStyle(b).display || "")) b = b.parentElement;
+    return b || el;
+  };
+  const blocos = new Map();
+  palavras.forEach((w) => {
+    const st = getComputedStyle(w.pai);
+    const fonte = fonteCssPdf(st);
+    if (fonte.nome === "times" && pdf.__serifEmbutida) fonte.nome = "LibSerif";
+    w.fonte = fonte;
+    w.px = (parseFloat(st.fontSize) || 14) * escalaCssPdf(w.pai);
+    w.tam = Math.max(4, w.px * escala * 72 / 25.4);
+    w.cor = rgbCssPdf(st.color);
+    pdf.setFont(fonte.nome, fonte.estilo);
+    pdf.setFontSize(w.tam);
+    w.natural = pdf.getTextWidth(w.t);
+    w.espacoBranco = pdf.getTextWidth(" ");
+    // 22/12/2026: na Helvetica, o getTextWidth do jsPDF usa a largura da normal também no negrito (o negrito é
+    // ~4% mais largo), e a palavra em negrito invadia o espaço da seguinte. Mede no navegador com a Arial
+    // (mesmas medidas da Helvetica).
+    if (fonte.nome === "helvetica") {
+      const larguraArial = medirArialPdf(w.t, fonte.estilo, w.px);
+      if (larguraArial > 0) {
+        w.natural = larguraArial * escala;
+        w.espacoBranco = medirArialPdf(" ", fonte.estilo, w.px) * escala;
+      }
+    }
+    const alvo = w.width * escala;
+    // A largura medida na tela já inclui o letter-spacing do CSS (15/12/2026); Times só aperta (AVERBAÇÃODE).
+    const ls = parseFloat(st.letterSpacing);
+    const lsPdf = isFinite(ls) && ls > 0 ? ls * escala : 0;
+    let espaco = 0;
+    if (w.t.length > 1 && w.natural > 0) {
+      let ajuste = (alvo - lsPdf - w.natural) / (w.t.length - 1);
+      if (fonte.nome === "LibSerif" || fonte.nome === "times") { if (ajuste > 0) ajuste = Math.min(ajuste, lsPdf); }
+      // Helvetica: não estica as letras (a fonte da tela é outra); a sobra vira espaço entre as palavras.
+      else if (ajuste > 0) ajuste = Math.min(ajuste, lsPdf);
+      espaco = ajuste;
+    }
+    if (espaco < -0.35) espaco = -0.35;
+    if (espaco > 0.8) espaco = 0.8;
+    if (Math.abs(espaco) < 0.01) espaco = 0;
+    w.espaco = espaco;
+    w.largPdf = w.natural + espaco * Math.max(0, w.t.length - 1);
+    const b = blocoDe(w.pai);
+    w.bloco = b;
+    if (!blocos.has(b)) blocos.set(b, []);
+    blocos.get(b).push(w);
+  });
+  const linhasPdf = [];
+  blocos.forEach((lista) => {
+    const ord = lista.slice().sort((a, b) => (a.top + a.height / 2) - (b.top + b.height / 2) || a.left - b.left);
+    let atual = null;
+    ord.forEach((w) => {
+      const meio = w.top + w.height / 2;
+      if (atual && Math.abs(meio - atual.meio) < Math.max(3, Math.min(w.height, atual.alt) * 0.5)) atual.itens.push(w);
+      else { atual = { meio: meio, alt: w.height, itens: [w] }; linhasPdf.push(atual); }
+    });
+  });
+  linhasPdf.forEach((l, i) => {
+    const itens = l.itens.sort((a, b) => a.left - b.left);
+    linhasPdf[i] = itens;
+    const ini = itens[0].left * escala;
+    const fim = Math.max.apply(null, itens.map((w) => (w.left + w.width) * escala));
+    const faixa = fim - ini;
+    // Colide se alguma palavra, na fonte do PDF, passa do início da seguinte (ou da faixa da linha).
+    let colide = false;
+    for (let k = 0; k < itens.length; k++) {
+      const limite = k + 1 < itens.length ? itens[k + 1].left * escala - itens[k + 1].espacoBranco * 0.8 : fim + 0.1;
+      // Helvetica (texto sans da tela): mede a palavra sem apertar as letras; apertar deixava o título irregular.
+      const larg = itens[k].fonte.nome === "helvetica" ? itens[k].natural : itens[k].largPdf;
+      if (itens[k].left * escala + larg > limite + 0.05) { colide = true; break; }
+    }
+    // Linha em Helvetica (fonte sans da tela) é sempre recolocada: o espaço entre as palavras é o da fonte do PDF,
+    // não o da tela, que é mais estreito e deixava o título com palavras grudadas.
+    const sans = itens.some((w) => w.fonte.nome === "helvetica");
+    if ((!colide && !sans) || !(faixa > 0)) return;
+    itens.forEach((w) => { w.espaco = 0; w.largPdf = w.natural; });
+    const soma = itens.reduce((a, w) => a + w.natural, 0);
+    const brancoMin = itens.slice(1).reduce((a, w) => a + w.espacoBranco, 0);
+    const fator = Math.min(1, Math.max(0.6, faixa / (soma + brancoMin)));
+    itens.forEach((w) => { w.tam *= fator; w.natural *= fator; w.espacoBranco *= fator; });
+    const somaF = soma * fator;
+    const alinhamento = String(getComputedStyle(itens[0].bloco).textAlign || "");
+    let x = ini;
+    let vaos = itens.slice(1).map((w) => w.espacoBranco * 1.15);
+    if (/justify/.test(alinhamento) && itens.length > 1) {
+      const vao = (faixa - somaF) / (itens.length - 1);
+      vaos = vaos.map(() => vao);
+    } else {
+      const total = somaF + vaos.reduce((a, v) => a + v, 0);
+      if (/center/.test(alinhamento)) x = ini + Math.max(0, (faixa - total) / 2);
+      else if (/right|end/.test(alinhamento)) x = ini + Math.max(0, faixa - total);
+    }
+    itens.forEach((w, k) => { w.xPdf = margem + x; x += w.natural + (vaos[k] || 0); });
+  });
+
   for (let p = 0; p < nPag; p++) {
     if (p > 0) pdf.addPage();
     caixas.forEach((c) => {
@@ -27008,48 +27121,18 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
         try { pdf.addImage(im.img.src, fmt, o[0], o[1], im.width * escala, im.height * escala); } catch (e2) {}
       }
     });
-    palavras.forEach((w) => {
-      if (paginaDe(w.top, w.height) !== p) return;
-      const st = getComputedStyle(w.pai);
-      const fonte = fonteCssPdf(st);
-      if (fonte.nome === "times" && pdf.__serifEmbutida) fonte.nome = "LibSerif";
-      const px = (parseFloat(st.fontSize) || 14) * escalaCssPdf(w.pai);
-      pdf.setFont(fonte.nome, fonte.estilo);
-      pdf.setFontSize(Math.max(4, px * escala * 72 / 25.4));
-      const cor = rgbCssPdf(st.color);
-      pdf.setTextColor(cor[0], cor[1], cor[2]);
-      const natural = pdf.getTextWidth(w.t);
-      const alvo = w.width * escala;
-      let espaco = 0;
-      // 15/12/2026: a largura medida na tela (alvo) já inclui o espaço entre letras do CSS (letter-spacing),
-      // inclusive depois da última letra. Somar o letter-spacing de novo alargava a palavra e ela invadia
-      // a seguinte ("TERMODE ADITAMENTOCONTRATUAL" nos títulos espaçados). Agora só o ajuste pela largura medida.
-      const ls = parseFloat(st.letterSpacing);
-      const lsPdf = isFinite(ls) && ls > 0 ? ls * escala : 0;
-      if (w.t.length > 1 && natural > 0) {
-        let ajuste = (alvo - lsPdf - natural) / (w.t.length - 1);
-        // Times: o leitor de PDF desenha com a Times New Roman, que já ocupa a largura medida na tela.
-        // Esticar as letras comia o espaço entre as palavras ("AVERBAÇÃODE"); aqui só aperta quando sobra.
-        if (fonte.nome === "times" && ajuste > 0) ajuste = Math.min(ajuste, lsPdf);
-        espaco += ajuste;
-      }
-      if (espaco < -0.35) espaco = -0.35;
-      if (espaco > 0.8) espaco = 0.8;
-      if (Math.abs(espaco) < 0.01) espaco = 0;
-      // 21/12/2026: se a fonte do PDF é mais larga que a da tela (título em Helvetica com a tela em Outfit, caixa alta
-      // em negrito), nem apertando as letras a palavra cabe e ela come o espaço da seguinte ("PARALAVRATURADE").
-      // Reduz só essa palavra até caber na largura medida (no máximo 15%).
-      const largura = natural + espaco * Math.max(0, w.t.length - 1);
-      if (alvo > 0 && largura > alvo + 0.1) {
-        const fator = Math.max(0.85, alvo / largura);
-        pdf.setFontSize(pdf.getFontSize() * fator);
-        espaco *= fator;
-      }
-      pdf.setCharSpace(espaco);
-      const meia = Math.max(0, (w.height - px) / 2);
-      const o = xy(w.left, w.top + meia + px * 0.8, p);
-      pdf.text(w.t, o[0], o[1]);
-      pdf.setCharSpace(0);
+    linhasPdf.forEach((linha) => {
+      linha.forEach((w) => {
+        if (paginaDe(w.top, w.height) !== p) return;
+        pdf.setFont(w.fonte.nome, w.fonte.estilo);
+        pdf.setFontSize(w.tam);
+        pdf.setTextColor(w.cor[0], w.cor[1], w.cor[2]);
+        pdf.setCharSpace(w.espaco);
+        const meia = Math.max(0, (w.height - w.px) / 2);
+        const o = xy(w.left, w.top + meia + w.px * 0.8, p);
+        pdf.text(w.t, w.xPdf != null ? w.xPdf : o[0], o[1]);
+        pdf.setCharSpace(0);
+      });
     });
   }
 }
@@ -35191,14 +35274,14 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     }
     docHtml = `
       <div style="text-align: center; margin-bottom: 1.5rem;">
-        <h2 style="color: #105436; font-size: 13pt; font-weight: bold; margin-bottom: 5px;">${docTitle}</h2>
+        <h2 style="font-family:Arial,Helvetica,sans-serif; color: #105436; font-size: 13pt; font-weight: bold; margin-bottom: 5px;">${docTitle}</h2>
       </div>
       <div style="font-family: 'Times New Roman', serif; font-size: 11pt; line-height: 1.45; text-align: justify; white-space: pre-wrap;">${filled}</div>
     `;
   } else {
   const docHtmlOld = `
     <div style="text-align: center; margin-bottom: 2rem;">
-      <h2 style="color: #105436; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">TERMO DE DISTRATO E RESCISÃO DE CONTRATO IMOBILIÁRIO</h2>
+      <h2 style="font-family:Arial,Helvetica,sans-serif; color: #105436; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">TERMO DE DISTRATO E RESCISÃO DE CONTRATO IMOBILIÁRIO</h2>
       <h3 style="font-size: 12pt; color: #666; margin: 0;">Moura Leite Loteamentos</h3>
     </div>
 
@@ -35557,7 +35640,7 @@ window.generateDemonstrativoDistratoPDF = function() {
   
   const docHtml = `
     <div style="text-align: center; margin-bottom: 2rem;">
-      <h2 style="color: #000; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">DEMONSTRATIVO DE C\u00C1LCULO DE DISTRATO</h2>
+      <h2 style="font-family:Arial,Helvetica,sans-serif; color: #000; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">DEMONSTRATIVO DE C\u00C1LCULO DE DISTRATO</h2>
       <h3 style="font-size: 12pt; color: #333; margin: 0;">${companyName}</h3>
       <div style="font-size: 11pt; color: #333; font-weight: bold; margin-top: 5px;">${enterpriseName}</div>
       <div style="font-size: 10pt; color: #666; margin-top: 5px;">Gerado em: ${dataGeracao}</div>
@@ -42648,7 +42731,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             
             docHtml = `
               <div style="margin-bottom: 0;">
-                <h2 style="text-align:center; color: #105436; font-size: 12.5pt; font-weight: bold; margin-top: 0; margin-bottom: 3px;">${assunto}</h2>
+                <h2 style="font-family:Arial,Helvetica,sans-serif; text-align:center; color: #105436; font-size: 12.5pt; font-weight: bold; margin-top: 0; margin-bottom: 3px;">${assunto}</h2>
                 <hr style="border: 1px solid #ccc; margin: 8px 0;">
                 <div style="font-family: 'Times New Roman', serif; font-size: 11pt; line-height: 1.3; text-align: justify; margin: 0; white-space: pre-wrap;">${corpo}</div>
               </div>
