@@ -626,6 +626,17 @@
   // outro cliente, e aí o Sienge responde 422. Tenta o mesmo título com renegociações e, depois, os títulos do
   // cliente que batem com a unidade/contrato/empreendimento (mesma regra do acharTituloCliente do computador).
   const urlExtrato = (cid, t, reneg) => `/customer-financial-statements/pdf?customerId=${encodeURIComponent(cid)}&billReceivableId=${encodeURIComponent(t)}&includeSubJudice=true&includeRemadeInstallments=${reneg ? "S" : "N"}&includeRenegotiation=${reneg ? "S" : "N"}`;
+  /* 22/12/2026: titular do título no Sienge. O extrato em PDF só sai com o titular: para o co-comprador o Sienge
+     responde 422 "No report generated" (como já faz o Integra no computador, getCustomerFinancialStatementsPdf). */
+  async function titularDoTitulo(t) {
+    try {
+      const bill = await window.siengeFetchWithRetry(`/accounts-receivable/receivable-bills/${encodeURIComponent(t)}`, 2);
+      const b = (bill && bill.results && bill.results[0]) || bill || {};
+      const id = b.customerId || (b.customer && b.customer.id) || (Array.isArray(b.customers) && b.customers[0] && (b.customers[0].id || b.customers[0].customerId));
+      return id ? String(id) : "";
+    } catch (e) { return ""; }
+  }
+  const MSG_SEM_EXTRATO = "O Sienge não gerou o extrato deste título. Abra pelo Integra no computador ou peça ao operador.";
   async function pdfDoExtrato(cid, t, reneg) {
     const r = await window.siengeFetchWithRetry(urlExtrato(cid, t, reneg), 3);
     const x = (r && r.results && r.results[0]) || (Array.isArray(r) ? r[0] : r) || {};
@@ -666,20 +677,25 @@
       if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível no app.");
       let url = "", titulo = c.titulo, primeiro = null;
       const recusa = (e) => e && (e.status === 422 || e.status === 400 || e.status === 404);
-      const tenta = async (t, reneg) => {
-        try { url = await pdfDoExtrato(c.cid, t, reneg); if (url) titulo = t; }
+      const tenta = async (t, reneg, cli) => {
+        try { url = await pdfDoExtrato(cli || c.cid, t, reneg); if (url) titulo = t; }
         catch (e) { if (!recusa(e)) throw e; if (!primeiro) primeiro = e; }
         return !!url;
       };
       if (!(await tenta(c.titulo, false)) && !(await tenta(c.titulo, true))) {
+        // Ficha de co-comprador: o extrato sai pelo titular do título.
+        const tit = await titularDoTitulo(c.titulo);
+        if (tit && tit !== String(c.cid)) { if (!(await tenta(c.titulo, false, tit))) await tenta(c.titulo, true, tit); }
+      }
+      if (!url) {
         if (btn) btn.textContent = "Procurando o título no Sienge…";
         let alt = [];
         try { alt = await titulosAlternativos(c); } catch (e) {}
         for (const t of alt) { if (await tenta(t, false) || await tenta(t, true)) break; }
       }
       if (!url) {
-        const msg = primeiro ? primeiro.message : "O Sienge não gerou o extrato.";
-        throw new Error(`${msg}. Título ${c.titulo} · cliente ${c.cid}`);
+        if (primeiro) console.warn("[extrato] " + primeiro.message + " · título " + c.titulo + " · cliente " + c.cid);
+        throw new Error(`${MSG_SEM_EXTRATO} (título ${c.titulo})`);
       }
       const nome = `Extrato ${c.emp} ${c.unidades.join(" ")} ｜ Título ${titulo} ｜ ${c.cliente}.pdf`.replace(/\s+/g, " ");
       const a = document.createElement("a");
@@ -687,7 +703,8 @@
       a.download = nome;
       document.body.appendChild(a); a.click(); a.remove();
     } catch (e) {
-      alert("Não foi possível baixar o extrato: " + ((e && e.message) || e));
+      if (btn) { btn.disabled = false; btn.textContent = txt; }
+      alert("Não foi possível baixar o extrato. " + ((e && e.message) || e));
     }
     if (btn) { btn.disabled = false; btn.textContent = txt; }
   }

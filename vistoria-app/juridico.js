@@ -237,24 +237,39 @@
     }).join("");
     return `<div class="jr-fin"><div class="jr-fin-h">Valores para avaliar propostas</div>${blocos || `<p class="jr-fin-lendo">Nenhum título em aberto no Sienge.</p>`}</div>`;
   }
+  /* 22/12/2026: titular do título no Sienge. O extrato em PDF só sai com o titular: para o co-comprador o Sienge
+     responde 422 "No report generated" (como já faz o Integra no computador, getCustomerFinancialStatementsPdf). */
+  async function titularDoTitulo(t) {
+    try {
+      const bill = await window.siengeFetchWithRetry(`/accounts-receivable/receivable-bills/${encodeURIComponent(t)}`, 2);
+      const b = (bill && bill.results && bill.results[0]) || bill || {};
+      const id = b.customerId || (b.customer && b.customer.id) || (Array.isArray(b.customers) && b.customers[0] && (b.customers[0].id || b.customers[0].customerId));
+      return id ? String(id) : "";
+    } catch (e) { return ""; }
+  }
+  const MSG_SEM_EXTRATO = "O Sienge não gerou o extrato deste título. Abra pelo Integra no computador ou peça ao operador.";
   async function baixarExtrato(cid, t, nome, btn) {
     const txt = btn.textContent; btn.disabled = true; btn.textContent = "Gerando extrato…";
     try {
       let url = "", erro = null;
-      for (const reneg of [false, true]) {
-        try {
-          const r = await window.siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${encodeURIComponent(cid)}&billReceivableId=${encodeURIComponent(t)}&includeSubJudice=true&includeRemadeInstallments=${reneg ? "S" : "N"}&includeRenegotiation=${reneg ? "S" : "N"}`, 3);
-          const x = (r && r.results && r.results[0]) || (Array.isArray(r) ? r[0] : r) || {};
-          url = x.urlReport || x.value || "";
-          if (url) break;
-        } catch (e) { erro = e; }
-      }
-      if (!url) throw erro || new Error("O Sienge não gerou o extrato.");
+      const tenta = async (cli) => {
+        for (const reneg of [false, true]) {
+          try {
+            const r = await window.siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${encodeURIComponent(cli)}&billReceivableId=${encodeURIComponent(t)}&includeSubJudice=true&includeRemadeInstallments=${reneg ? "S" : "N"}&includeRenegotiation=${reneg ? "S" : "N"}`, 3);
+            const x = (r && r.results && r.results[0]) || (Array.isArray(r) ? r[0] : r) || {};
+            url = x.urlReport || x.value || "";
+            if (url) return;
+          } catch (e) { erro = e; }
+        }
+      };
+      await tenta(cid);
+      if (!url) { const tit = await titularDoTitulo(t); if (tit && tit !== String(cid)) await tenta(tit); }
+      if (!url) { if (erro) console.warn("[extrato] " + erro.message + " · título " + t); throw new Error(`${MSG_SEM_EXTRATO} (título ${t})`); }
       const arq = `Extrato título ${t} ｜ ${nome}.pdf`.replace(/\s+/g, " ");
       const a = document.createElement("a");
       a.href = "/api/proxy-download?url=" + encodeURIComponent(url) + "&filename=" + encodeURIComponent(arq);
       a.download = arq; document.body.appendChild(a); a.click(); a.remove();
-    } catch (e) { alert("Não foi possível baixar o extrato: " + ((e && e.message) || e)); }
+    } catch (e) { btn.disabled = false; btn.textContent = txt; alert("Não foi possível baixar o extrato. " + ((e && e.message) || e)); }
     btn.disabled = false; btn.textContent = txt;
   }
   function listaCli(L, D, vazio) {
