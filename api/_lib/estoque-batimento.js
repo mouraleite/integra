@@ -64,6 +64,11 @@ async function gravarEventosSdr(foto, nextUnits, hoje) {
     const fr = await require("./sdr-fila").cruzar(supabaseAdmin(), voltaram, hoje);
     if (fr.alertas) console.log("[estoque-batimento] fila de espera do SDR: " + fr.alertas + " aviso(s)");
   } catch (e) { console.warn("[estoque-batimento] fila SDR: " + String((e && e.message) || e).slice(0, 200)); }
+  // 22/12/2026: reserva de lote do SDR (interesse no lote específico) → aviso e e-mail para quem reservou.
+  try {
+    const voltaram = require("../../lib/sdr-eventos").voltaramDisponivel(foto, nextUnits);
+    if (voltaram.length) await require("./sdr-lote-reserva").avisarVoltaram(voltaram);
+  } catch (e) { console.warn("[estoque-batimento] reserva de lote SDR: " + String((e && e.message) || e).slice(0, 200)); }
   try {
     const ev = require("../../lib/sdr-eventos").eventosSdr(foto, nextUnits, hoje);
     if (!ev.length) return 0;

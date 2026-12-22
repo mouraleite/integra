@@ -130,6 +130,8 @@ const rotas = {
   "cv-estoque": require("./_lib/cv-estoque"),
   // SDR no app de gestão: buscar cliente por nome ou CPF/CNPJ e ver o score (login + menu SDR).
   "sdr-cliente": require("./_lib/sdr-cliente"),
+  // 22/12/2026: reserva do lote no Integra (separado / interesse) e aviso quando o lote volta (login + permissão da Fila).
+  "sdr-lote-reserva": require("./_lib/sdr-lote-reserva"),
   "aprovacoes": require("./_lib/aprovacoes"),
   // 15/12/2026: relatório em PDF avisado pelo push do app. "aviso-pdf" abre pelo token do link (sem login);
   // "aviso-pdf-rotina" (cron, CRON_SECRET) manda o push e prepara os dados do Sienge pedidos.
@@ -147,7 +149,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
 ]);
 
 module.exports.config = {

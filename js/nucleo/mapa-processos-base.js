@@ -9344,6 +9344,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "Reserva de lote (22/12/2026, só no Integra, nada vai para o CV): clicar no lote coloca um interessado (cliente do Sienge ou lead do CV) na fila de espera daquele lote; no lote disponível, Separar para um interessado guarda o lote por 3 dias (um só por lote, conferido no CV ao vivo). Quando o lote da fila volta ao estoque (rotina do CV a cada 30 min e batimento do Sienge), quem reservou recebe pop-up e e-mail; sem decisão em 2 dias, o pop-up vai para todo o SDR. Prazos vencidos encerram sozinhos.",
       "Cada cartão leva o nome do empreendimento (centro de custo) da base de estoque",
       "Mostra só a unidade, sem nome nem CPF do comprador"
      ],

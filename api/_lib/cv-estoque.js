@@ -334,6 +334,25 @@ async function aoVivo(o) {
   return v;
 }
 
+/* 22/12/2026: só os empreendimentos pedidos (idempreendimento_int), lidos no CV agora (aviso da reserva de lote).
+   Devolve { [id]: { d, t } }; empreendimento fora do CV ou com falha não entra. */
+async function disponiveisDe(ids, o) {
+  o = o || {};
+  const quero = new Set((ids || []).map((x) => String(x).trim()).filter(Boolean));
+  if (!quero.size) return {};
+  const req = o.cv || cvRequest;
+  const lista = await lerCv(req, "/v1/cadastros/empreendimentos", {}, o);
+  const out = {};
+  for (const x of (Array.isArray(lista) ? lista : [])) {
+    const id = String((x && x.idempreendimento_int) || "").trim();
+    if (!quero.has(id) || x.idempreendimento == null) continue;
+    if (!(Number(x.unidades_disponiveis) > 0)) { out[id] = { d: [], t: 0 }; continue; }
+    try { const r = Core.disponiveisDoDetalhe(await lerCv(req, "/v1/cadastros/empreendimentos/" + encodeURIComponent(x.idempreendimento), { limite_dados_unidade: 5000 }, o)); out[id] = { d: r.d, t: r.t }; }
+    catch (e) { /* fica de fora */ }
+  }
+  return out;
+}
+
 async function atualizar(o) {
   o = o || {};
   const agora = o.agora || new Date();
@@ -370,6 +389,9 @@ module.exports = async function handler(req, res) {
         const s = await lerDoc("cv_campos_leads");
         if (!s || !(s.leads || []).length && Date.now() - Date.parse(s.em || 0) > 25 * 60000) await gravarDoc("cv_campos_leads", await sondarLeads({}));
       } catch (e) { console.warn("[cv-estoque] campos leads: " + e.message); }
+      // 22/12/2026: reservas de lote do SDR: vence prazos e avisa (pop-up e e-mail) quando o lote do interesse volta.
+      try { const lr = await require("./sdr-lote-reserva").checar({}); if (lr.avisos || lr.emails) console.log("[cv-estoque] reservas de lote: " + JSON.stringify(lr)); }
+      catch (e) { console.warn("[cv-estoque] reservas de lote: " + e.message); }
       const r = await rodar({ orcamentoMs: Math.max(8000, ORCAMENTO_MS - (Date.now() - t0)) });
       // 15/12/2026: uma vez por semana grava os campos do cadastro de corretores (sem dados pessoais) para conferência.
       try {
@@ -410,4 +432,5 @@ module.exports.campos = campos;
 module.exports.sondarLeads = sondarLeads;
 module.exports.atualizar = atualizar;
 module.exports.aoVivo = aoVivo;
+module.exports.disponiveisDe = disponiveisDe;
 module.exports.podeReservas = podeReservas;

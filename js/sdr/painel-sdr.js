@@ -63,6 +63,9 @@
 #${ROOT} .sp-cair-cab small { color: #64748b; font-size: .75rem; white-space: nowrap; }
 #${ROOT} .sp-cair-int { display: inline-block; margin: 0 0 6px; font-size: .75rem; color: #105436; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; padding: 1px 8px; }
 #${ROOT} .sp-cair-emp table { width: 100%; }
+#${ROOT} .sp-cair-tr { cursor: pointer; }
+#${ROOT} .sp-cair-tr:hover td { background: #f0fdf4; }
+#${ROOT} .sp-lr-btn { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #${ROOT} .sp-selo { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
 #${ROOT} .sp-selo.v { background: #fee2e2; color: #991b1b; }
 #${ROOT} .sp-selo.s { background: #ffedd5; color: #9a3412; }
@@ -527,6 +530,7 @@
           <div><span>Competência</span><strong>${esc(ymBr(hojeYm()))}</strong></div>
         </div></div>
         ${p && p.bloqueio ? `<div class="sp-aviso">Bloqueado no CV: ${esc(p.bloqueio)}</div>` : ""}
+        ${window.SdrLoteReserva ? (() => { const LR = window.SdrLoteReserva, sep = LR.separado(e.id, l.nome); return `<div class="sp-lr-btn">${LR.selo(e.id, l.nome)}<button type="button" class="btn ${sep ? "btn-outline" : "btn-primary"}" data-lrsep="${esc(l.nome)}">${sep ? "Ver reserva" : "Separar para um interessado"}</button></div>`; })() : ""}
       </div>`;
     },
 
@@ -544,7 +548,7 @@
     },
     htmlLotesCair() {
       const C = this.cair;
-      const titulo = `<h3>Lotes que podem cair · próximos 30 dias</h3><p class="sp-sub"><b>Suspensiva</b>: contrato 0% pago chegando ao limite da cláusula. <b>NEX</b>: início de contrato (até 10% pago) com a notificação entregue e válida, perto do fim do prazo de 30 dias. A data é quando o lote pode voltar ao estoque.</p>`;
+      const titulo = `<h3>Lotes que podem cair · próximos 30 dias</h3><p class="sp-sub"><b>Suspensiva</b>: contrato 0% pago chegando ao limite da cláusula. <b>NEX</b>: início de contrato (até 10% pago) com a notificação entregue e válida, perto do fim do prazo de 30 dias. A data é quando o lote pode voltar ao estoque. <b>Clique num lote</b> para colocar um interessado na fila de espera dele: quando o lote voltar, você recebe o aviso na tela e por e-mail.</p>`;
       if (C === undefined || C === null) return `<div class="sp-card">${titulo}<p class="sp-sub">Carregando…</p></div>`;
       if (C.erro) return `<div class="sp-card">${titulo}<div class="sp-aviso">${esc(C.erro)}</div></div>`;
       if (C.semDados) return `<div class="sp-card">${titulo}<p class="sp-sub">Dados de hoje ainda não carregados (a fila de cobrança do dia ainda não está pronta).</p></div>`;
@@ -555,9 +559,9 @@
       return `<div class="sp-card">${titulo.replace("próximos 30 dias</h3>", "próximos 30 dias · " + total + " lote" + (total > 1 ? "s" : "") + "</h3>")}
         <div class="sp-cair-grid">${C.grupos.map((g) => { const n = C.interesse[String(g.empId)] || 0; return `<div class="sp-cair-emp">
           <div class="sp-cair-cab"><b>${esc(this.nomeCair(g))}</b><small>${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
-          ${n ? `<span class="sp-cair-int">${n} na fila de espera</span>` : ""}
+          ${n ? `<span class="sp-cair-int">${n} na fila de espera do empreendimento</span>` : ""}
           <table class="cc-table"><thead><tr><th>Unidade</th><th>Motivo</th><th>Pode cair em</th><th></th></tr></thead><tbody>
-          ${g.itens.map((it) => `<tr><td>${esc(it.unidade)}</td><td>${esc(it.motivos.join(" + "))}</td><td>${br(it.data)}</td><td>${selo(it.faltam)}</td></tr>`).join("")}
+          ${g.itens.map((it) => { const LR = window.SdrLoteReserva; const sr = LR ? LR.selo(g.empId, it.unidade) : ""; return `<tr class="sp-cair-tr" data-lrcair="${esc(g.empId)}" data-lrun="${esc(it.unidade)}" data-lrdt="${esc(it.data || "")}" data-lremp="${esc(this.nomeCair(g))}" title="Clique para colocar um interessado na fila de espera deste lote"><td>${esc(it.unidade)}${sr ? "<br>" + sr : ""}</td><td>${esc(it.motivos.join(" + "))}</td><td>${br(it.data)}</td><td>${selo(it.faltam)}</td></tr>`; }).join("")}
           </tbody></table></div>`; }).join("")}</div></div>`;
     },
 
@@ -621,6 +625,11 @@
       r.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = async () => { await this.abrirEmp(b.dataset.emp); if (this.cliRes && !this.cliRes.erro) { await this.distanciaCliente(); this.render(); } }; });
       r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => this.abrirLote(b.dataset.lote); });
       r.querySelectorAll("[data-mapa]").forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); this.abrirLoteMapa(b.dataset.mapa); }; });
+      // 22/12/2026: reserva do lote (js/sdr/lote-reserva.js): fila de espera do lote que pode cair / separar o lote disponível.
+      const recarregar = () => { const LR = window.SdrLoteReserva; if (LR) LR.carregar().then(() => this.render()); };
+      r.querySelectorAll("[data-lrcair]").forEach((tr) => { tr.onclick = () => { if (!window.SdrLoteReserva) return; window.SdrLoteReserva.abrir({ tipo: "interesse", enterprise_id: tr.dataset.lrcair, empreendimento: tr.dataset.lremp, unidade: tr.dataset.lrun, data_cair: tr.dataset.lrdt, aoMudar: () => this.render() }); }; });
+      r.querySelectorAll("[data-lrsep]").forEach((b) => { b.onclick = () => { const e = this.empAtual(); if (!e || !window.SdrLoteReserva) return; window.SdrLoteReserva.abrir({ tipo: "separado", enterprise_id: e.id, empreendimento: e.nome, unidade: b.dataset.lrsep, aoMudar: () => this.render() }); }; });
+      if (window.SdrLoteReserva && !this._lrLido) { this._lrLido = true; recarregar(); }
       if (window.lucide) { try { window.lucide.createIcons({ root: r }); } catch (e) {} }
       const ql = r.querySelector("#sp-qlote");
       if (ql) ql.oninput = () => { this.qLote = ql.value; const pos = ql.selectionStart; this.render(); const n = this.raiz().querySelector("#sp-qlote"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
