@@ -56,6 +56,17 @@
   };
   const CSS = `
 #${ROOT} { display: flex; flex-direction: column; gap: 14px; }
+#${ROOT} .sp-cair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+#${ROOT} .sp-cair-emp { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+#${ROOT} .sp-cair-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+#${ROOT} .sp-cair-cab b { color: #0f172a; font-size: .9rem; }
+#${ROOT} .sp-cair-cab small { color: #64748b; font-size: .75rem; white-space: nowrap; }
+#${ROOT} .sp-cair-int { display: inline-block; margin: 0 0 6px; font-size: .75rem; color: #105436; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; padding: 1px 8px; }
+#${ROOT} .sp-cair-emp table { width: 100%; }
+#${ROOT} .sp-selo { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+#${ROOT} .sp-selo.v { background: #fee2e2; color: #991b1b; }
+#${ROOT} .sp-selo.s { background: #ffedd5; color: #9a3412; }
+#${ROOT} .sp-selo.t { background: #fef9c3; color: #854d0e; }
 #${ROOT} .sp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 3px rgba(15,23,42,.05); }
 #${ROOT} .sp-card h3 { margin: 0 0 8px; font-size: 1rem; color: #105436; }
 #${ROOT} .sp-sub { color: #64748b; font-size: .82rem; margin: 0 0 10px; }
@@ -496,6 +507,37 @@
       </div>`;
     },
 
+    /* 22/12/2026: lotes que podem cair nos próximos 30 dias (js/sdr/lotes-cair.js), por empreendimento. */
+    async carregarLotesCair() {
+      if (!window.SdrLotesCair) { this.cair = { erro: "Módulo de lotes a cair não carregou." }; return; }
+      try {
+        const r = await window.SdrLotesCair.carregar();
+        let fila = [];
+        try { const q = await window.sb.from("sdr_fila_espera").select("empreendimentos").eq("status", "ativo"); if (!q.error) fila = q.data || []; } catch (e) {}
+        const interesse = {};
+        fila.forEach((f) => (f.empreendimentos || []).forEach((id) => { interesse[String(id)] = (interesse[String(id)] || 0) + 1; }));
+        this.cair = { grupos: r.grupos, semDados: r.semDados, interesse: interesse };
+      } catch (e) { this.cair = { erro: "Não consegui montar a lista: " + ((e && e.message) || e) }; }
+    },
+    htmlLotesCair() {
+      const C = this.cair;
+      const titulo = `<h3>Lotes que podem cair · próximos 30 dias</h3><p class="sp-sub"><b>Suspensiva</b>: contrato 0% pago chegando ao limite da cláusula. <b>NEX</b>: início de contrato (até 10% pago) com a notificação entregue e válida, perto do fim do prazo de 30 dias. A data é quando o lote pode voltar ao estoque.</p>`;
+      if (C === undefined || C === null) return `<div class="sp-card">${titulo}<p class="sp-sub">Carregando…</p></div>`;
+      if (C.erro) return `<div class="sp-card">${titulo}<div class="sp-aviso">${esc(C.erro)}</div></div>`;
+      if (C.semDados) return `<div class="sp-card">${titulo}<p class="sp-sub">Dados de hoje ainda não carregados (a fila de cobrança do dia ainda não está pronta).</p></div>`;
+      if (!C.grupos.length) return `<div class="sp-card">${titulo}<p class="sp-sub">Nenhum lote deve cair nos próximos 30 dias.</p></div>`;
+      const total = C.grupos.reduce((t, g) => t + g.itens.length, 0);
+      const br = (d) => d ? d.split("-").reverse().join("/") : "";
+      const selo = (f) => f <= 0 ? `<span class="sp-selo v">já pode cair</span>` : f <= 7 ? `<span class="sp-selo s">${f} dia${f > 1 ? "s" : ""}</span>` : `<span class="sp-selo t">${f} dias</span>`;
+      return `<div class="sp-card">${titulo.replace("próximos 30 dias</h3>", "próximos 30 dias · " + total + " lote" + (total > 1 ? "s" : "") + "</h3>")}
+        <div class="sp-cair-grid">${C.grupos.map((g) => { const n = C.interesse[String(g.empId)] || 0; return `<div class="sp-cair-emp">
+          <div class="sp-cair-cab"><b>${esc(g.emp)}</b><small>${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
+          ${n ? `<span class="sp-cair-int">${n} na fila de espera</span>` : ""}
+          <table class="cc-table"><thead><tr><th>Unidade</th><th>Motivo</th><th>Pode cair em</th><th></th></tr></thead><tbody>
+          ${g.itens.map((it) => `<tr><td>${esc(it.unidade)}</td><td>${esc(it.motivos.join(" + "))}</td><td>${br(it.data)}</td><td>${selo(it.faltam)}</td></tr>`).join("")}
+          </tbody></table></div>`; }).join("")}</div></div>`;
+    },
+
     render() {
       const r = this.raiz(); if (!r) return;
       if (!document.getElementById("sp-css")) { const st = document.createElement("style"); st.id = "sp-css"; st.textContent = CSS; document.head.appendChild(st); }
@@ -514,6 +556,7 @@
             <button type="button" class="btn btn-primary" id="sp-cli-btn">Consultar</button><div class="sp-lista" id="sp-sug" hidden></div></div>
         </div>
         ${this.htmlCliente()}
+        ${this.htmlLotesCair()}
         <div class="sp-card"><div class="sp-cab"><h3>Empreendimentos com estoque${this.emps && this.emps.length ? ` · ${this.emps.reduce((t, x) => t + x.lotes.length, 0)} lotes disponíveis` : ""}</h3>
           ${cids.length > 1 ? `<div class="sp-chips"><button type="button" class="sp-chip${!this.cidF ? " on" : ""}" data-cidf="">Todas</button>${cids.map(([c, n]) => `<button type="button" class="sp-chip${this.cidF === c ? " on" : ""}" data-cidf="${esc(c)}">${esc(c)}<em>${n}</em></button>`).join("")}</div>` : ""}</div>
           ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteTxt()}</p>` : ""}
@@ -562,6 +605,7 @@
     async init() {
       if (!this.raiz()) return;
       this.render();
+      if (!this.cair || this.cair.erro || this.cair.semDados) { this.cair = null; this.carregarLotesCair().then(() => this.render()); }
       if (this.emps === null || this.empsErro) {
         this.empsErro = "";
         try { await this.carregarEmps(); } catch (e) { this.emps = []; this.empsErro = "Não consegui ler o estoque: " + (e.message || e); }

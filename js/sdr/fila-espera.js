@@ -95,6 +95,8 @@
 .fe-busca { display: flex; gap: 8px; }
 .fe-busca input { flex: 1; }
 .fe-sug-msg { font-size: .78rem; color: #64748b; font-style: italic; margin-top: 6px; }
+.fe-tag { display: inline-block; font-size: .68rem; font-weight: 700; border-radius: 999px; padding: 0 7px; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+.fe-tag.cv { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 .fe-sug { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 200px; overflow: auto; }
 .fe-sug button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 7px 10px; cursor: pointer; font-size: .84rem; }
 .fe-sug button:hover { background: #f0fdf4; }
@@ -336,13 +338,13 @@
       const fora = F.emps.filter((id) => !todos[id]);
       const nomeEmp = (id) => { const e = (this.emps || []).find((x) => String(x.id) === id); return e ? e.nome : id; };
       ov.innerHTML = `<div class="fe-pop" role="dialog" aria-modal="true">
-        <div class="fe-pop-cab"><div><strong>${F.id ? "Editar cliente na fila" : "Incluir cliente na fila de espera"}</strong><p>Escolha o cliente do Sienge e o que interessa a ele: empreendimentos, um raio a partir da cidade dele, ou os dois.</p></div>
+        <div class="fe-pop-cab"><div><strong>${F.id ? "Editar cliente na fila" : "Incluir cliente na fila de espera"}</strong><p>Escolha o cliente do Sienge (ou o lead do CV) e o que interessa a ele: empreendimentos, um raio a partir da cidade dele, ou os dois.</p></div>
           <button type="button" class="btn btn-fechar" data-fex>Fechar</button></div>
         <div class="fe-pop-corpo">
           <section class="fe-sec">
             <div class="fe-sec-tit"><span class="fe-n">1</span>Cliente</div>
-            ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b><small>código ${esc(F.cli.id)}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · sem cidade no cadastro (o raio não funciona)"}</small></span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
-              : `<div class="fe-busca"><input id="fe-q" placeholder="Digite o nome, CPF/CNPJ ou código do Sienge" autocomplete="off" value="${esc(F.q || "")}"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
+            ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b><small>${F.cli.lead || /^CV-/.test(String(F.cli.id)) ? "lead do CV nº " + esc(String(F.cli.id).replace(/^CV-/, "")) + " (ainda não é cliente no Sienge)" : "código " + esc(F.cli.id)}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · sem cidade no cadastro (o raio não funciona)"}</small></span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
+              : `<div class="fe-busca"><input id="fe-q" placeholder="Nome, CPF/CNPJ, código do Sienge ou nº do lead do CV (#24837)" autocomplete="off" value="${esc(F.q || "")}"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
                  <div id="fe-sugbox">${this.sugHtml()}</div>`}
           </section>
           <section class="fe-sec">
@@ -400,7 +402,10 @@
       const fmt = (d) => { d = so(d); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d; };
       const msg = F.sugMsg ? `<div class="fe-sug-msg">${esc(F.sugMsg)}</div>` : "";
       if (!L.length) return msg;
-      return `<div class="fe-sug">${L.map((c, i) => `<button type="button" data-fesug="${i}"><b>${esc(c.id)}</b> - ${esc(c.name)}${c.cpf || c.cnpj ? " - " + esc(fmt(c.cpf || c.cnpj)) : ""}</button>`).join("")}</div>${msg}`;
+      const temLead = L.some((c) => c.lead);
+      return `<div class="fe-sug">${L.map((c, i) => c.lead
+        ? `<button type="button" data-fesug="${i}"><span class="fe-tag cv">Lead CV</span> <b>#${esc(c.idlead)}</b> - ${esc(c.nome)}${c.cidade ? " · " + esc(c.cidade) + (c.uf ? "/" + esc(c.uf) : "") : ""}${c.situacao ? ` <small>· ${esc(c.situacao)}${c.motivo ? ": " + esc(c.motivo) : ""}</small>` : ""}</button>`
+        : `<button type="button" data-fesug="${i}">${temLead ? `<span class="fe-tag">Sienge</span> ` : ""}<b>${esc(c.id)}</b> - ${esc(c.name)}${c.cpf || c.cnpj ? " - " + esc(fmt(c.cpf || c.cnpj)) : ""}</button>`).join("")}</div>${msg}`;
     },
     pintarSug() { const b = document.getElementById("fe-sugbox"); if (b) b.innerHTML = this.sugHtml(); },
     filtrarBase() {
@@ -432,21 +437,42 @@
     async buscarCliente(t) {
       const F = this.form; if (!F) return;
       const d = so(t);
-      if (d.length < 11 && String(t || "").replace(/\s+/g, "").length < 3 && !/^\d+$/.test(String(t || "").trim())) return this.erroForm("Digite o CPF/CNPJ, o código ou pelo menos 3 letras do nome.");
+      if (d.length < 11 && String(t || "").replace(/[\s#]+/g, "").length < 3 && !/^#?\d+$/.test(String(t || "").trim())) return this.erroForm("Digite o CPF/CNPJ, o código, o número do lead do CV ou pelo menos 3 letras do nome.");
+      // 22/12/2026 (Stefany): busca no Sienge e nos leads do CV ao mesmo tempo (quem ainda não é cliente só está no CV).
+      const termo = String(t || "").trim();
+      const leadsP = (d.length === 11 || d.length === 14) ? Promise.resolve([]) : fetch("/api/sdr-cliente?acao=buscar-lead&q=" + encodeURIComponent(termo))
+        .then((r) => r.ok ? r.json() : { itens: [] }).then((j) => (j && j.itens) || []).catch(() => []);
+      this.erroForm(""); F.sugMsg = "Buscando no Sienge e no CV…"; this.pintarSug();
+      if (/^#\d+$/.test(termo)) {
+        const leads = await leadsP;
+        F.sugMsg = "";
+        if (!leads.length) { this.pintarSug(); return this.erroForm("Nenhum lead do CV com esse número."); }
+        if (leads.length === 1) return this.escolherCliente(Object.assign({ lead: true }, leads[0]));
+        F.sug = leads.map((l) => Object.assign({ lead: true }, l)); return this.pintarSug();
+      }
       try {
         let q = window.sb.from("sienge_customers").select("id, name, cpf, cnpj");
         if (d.length === 11 || d.length === 14) q = q.or(`cpf.eq.${d},cnpj.eq.${d}`);
         else if (/^\d{1,9}$/.test(String(t).trim())) q = q.eq("id", Number(String(t).trim()));
         else q = q.ilike("name", "%" + String(t).replace(/[%_,()]/g, " ").trim().replace(/\s+/g, "%") + "%").order("name").limit(12);
-        const r = await q; if (r.error) throw r.error;
-        const L = r.data || [];
-        if (!L.length) return this.erroForm("Nenhum cliente encontrado.");
+        const [r, leads] = await Promise.all([q, leadsP]); if (r.error) throw r.error;
+        const L = (r.data || []).slice(0, 12).concat(leads.map((l) => Object.assign({ lead: true }, l)));
+        F.sugMsg = "";
+        if (!L.length) { this.pintarSug(); return this.erroForm("Nenhum cliente no Sienge nem lead no CV."); }
         if (L.length === 1) return this.escolherCliente(L[0]);
-        F.sug = L.slice(0, 12); F.sugMsg = ""; this.pintarSug();
-      } catch (e) { this.erroForm("Não foi possível buscar: " + ((e && e.message) || e)); }
+        F.sug = L; this.pintarSug();
+      } catch (e) { F.sugMsg = ""; this.pintarSug(); this.erroForm("Não foi possível buscar: " + ((e && e.message) || e)); }
     },
     async escolherCliente(c) {
       const F = this.form; if (!F || !c) return;
+      if (c.lead) {
+        // Lead do CV: entra na fila com o código "CV-<número do lead>" e o contato do CV na observação.
+        const contato = [c.telefone ? "Tel. " + c.telefone : "", c.email || ""].filter(Boolean).join(" · ");
+        F.cli = { id: "CV-" + c.idlead, name: String(c.nome || "").toUpperCase(), doc: "", cidade: String(c.cidade || "").toUpperCase(), uf: String(c.uf || "").toUpperCase(), lead: true };
+        if (contato && !String(F.obs || "").includes(contato)) F.obs = ("Lead CV #" + c.idlead + " · " + contato + (F.obs ? "\n" + F.obs : "")).slice(0, 500);
+        F.sug = []; F.sugMsg = ""; F.q = "";
+        return this.pintarForm();
+      }
       let cidade = "", uf = "";
       try {
         const r = await window.sb.from("sienge_customers").select("cidade:addresses->0->>city, uf:addresses->0->>state").eq("id", c.id).maybeSingle();

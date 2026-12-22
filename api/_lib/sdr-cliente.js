@@ -109,6 +109,51 @@ async function score(sb, id, deps) {
   };
 }
 
+/* 22/12/2026 (chamado da Stefany): lead do CV para a fila de espera, para quem ainda não é cliente no Sienge.
+   Número do lead → /v1/comercial/leads/{id}; nome, e-mail ou telefone → lista de leads do CV filtrada aqui.
+   Devolve no máximo 12 leads com o que a fila precisa (nome, cidade/UF, contato, situação e motivo). */
+const pegaListaCv = (j) => (Array.isArray(j) ? j : j && (Array.isArray(j.dados) ? j.dados : Array.isArray(j.data) ? j.data : Array.isArray(j.leads) ? j.leads : null));
+const txtCv = (v) => v == null ? "" : typeof v === "object" ? String(v.nome || v.name || v.titulo || v.descricao || "") : String(v);
+function leadResumo(x) {
+  if (!x || typeof x !== "object") return null;
+  const id = String(x.idlead || x.id || "").replace(/\D/g, "");
+  if (!id) return null;
+  const tel = x.telefone || x.celular || (Array.isArray(x.telefones) && x.telefones[0] && (x.telefones[0].numero || x.telefones[0].telefone)) || "";
+  return {
+    idlead: id,
+    nome: String(x.nome || x.cliente || "").trim().toUpperCase().slice(0, 120),
+    cidade: txtCv(x.cidade).trim().toUpperCase().slice(0, 60),
+    uf: txtCv(x.estado || x.uf).trim().toUpperCase().slice(0, 2),
+    email: String(x.email || "").trim().slice(0, 120),
+    telefone: String(tel || "").trim().slice(0, 30),
+    situacao: txtCv(x.situacao || x.status || x.etapa).trim().slice(0, 60),
+    motivo: txtCv(x.motivo_cancelamento || x.motivoCancelamento || x.motivo).trim().slice(0, 160)
+  };
+}
+async function buscarLead(q, cv) {
+  const termo = String(q || "").trim().replace(/^#/, "");
+  const req = cv || require("./cvcrm-proxy").cvRequest;
+  if (/^\d{1,9}$/.test(termo)) {
+    const r = await req("/v1/comercial/leads/" + termo, {});
+    const j = r && r.json;
+    const lista = pegaListaCv(j);
+    const um = lista ? lista.find((x) => String(x.idlead || x.id || "") === termo) : (j && (j.dados || j.data || j.lead || j));
+    const l = leadResumo(um && !Array.isArray(um) ? um : null);
+    return l && l.idlead === termo ? [l] : [];
+  }
+  const so = termo.replace(/\D/g, "");
+  const ehEmail = termo.indexOf("@") > 0;
+  const ehTel = !ehEmail && so.length >= 8 && so.length === termo.replace(/[\s()+-]/g, "").length;
+  if (!ehEmail && !ehTel && termo.replace(/\s+/g, "").length < 3) { const e = new Error("Digite o número do lead ou pelo menos 3 letras do nome."); e.http = 400; throw e; }
+  const filtro = ehEmail ? { email: termo } : ehTel ? { telefone: so } : { nome: termo };
+  const r = await req("/v1/comercial/leads", Object.assign({ limit: 50 }, filtro));
+  const n = (s) => String(s || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+  const alvo = n(termo);
+  return (pegaListaCv(r && r.json) || []).map(leadResumo).filter(Boolean).filter((l) =>
+    ehEmail ? l.email.toLowerCase() === termo.toLowerCase() : ehTel ? l.telefone.replace(/\D/g, "").endsWith(so.slice(-8)) : alvo.split(" ").every((p) => n(l.nome).indexOf(p) >= 0)
+  ).slice(0, 12);
+}
+
 async function handler(req, res, deps) {
   const sb = (deps && deps.sb) || supabaseAdmin();
   const email = String(req.integraEmail || "").toLowerCase().trim();
@@ -119,6 +164,7 @@ async function handler(req, res, deps) {
     const pode = await ((deps && deps.podeSdr) || podeSdr)(email, sb);
     if (!pode) return res.status(403).json({ error: "Seu perfil não tem o menu SDR." });
     if (acao === "buscar") return res.status(200).json({ itens: await buscar(sb, url.searchParams.get("q")) });
+    if (acao === "buscar-lead") return res.status(200).json({ itens: await buscarLead(url.searchParams.get("q"), deps && deps.cv) });
     if (acao === "score") {
       const id = so(url.searchParams.get("id"));
       if (!id) return res.status(400).json({ error: "Informe o cliente." });
@@ -132,4 +178,4 @@ async function handler(req, res, deps) {
 }
 
 module.exports = handler;
-module.exports._interno = { buscar, score, mascararDoc, podeSdr };
+module.exports._interno = { buscar, score, mascararDoc, podeSdr, buscarLead, leadResumo };

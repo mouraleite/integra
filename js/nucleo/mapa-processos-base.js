@@ -9284,6 +9284,53 @@ window.MAPA_PROCESSOS_BASE = {
      ]
     },
     {
+     "id": "sdr.ver-lotes-que-podem-cair",
+     "nome": "Ver lotes que podem cair nos próximos 30 dias",
+     "objetivo": "Mostrar à SDR, por empreendimento, os lotes que podem voltar ao estoque em até 30 dias, para organizar clientes e corretores interessados com antecedência.",
+     "gatilho": "manual",
+     "onde": "SDR > Painel do SDR",
+     "quem": "Quem tem o menu SDR",
+     "etapas": [
+      {
+       "tipo": "operador",
+       "texto": "Abre o Painel do SDR."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Lê a fila de cobrança do dia e as NEX gravadas."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "O contrato pode cair em até 30 dias?",
+       "sim": "Entra na lista: cláusula suspensiva (0% pago, atraso chegando ao limite da cláusula) ou início de contrato (até 10% pago) com NEX entregue e válida cujo prazo de 30 dias termina na janela.",
+       "nao": "Fica de fora (também sub judice, acordo, pago na Webro e suspensão prorrogada)."
+      },
+      {
+       "tipo": "fim",
+       "texto": "Cartões por empreendimento com a unidade, o motivo, a data em que pode cair e quantos estão na fila de espera."
+      }
+     ],
+     "automacoes": [],
+     "documentos": [],
+     "integracoes": [
+      "Supabase"
+     ],
+     "travas": [
+      "Mostra só a unidade, sem nome nem CPF do comprador"
+     ],
+     "origem": [
+      "js/sdr/lotes-cair.js",
+      "js/sdr/painel-sdr.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "sdr.cadastrar-fila-de-espera",
+       "tipo": "compartilha",
+       "texto": "A SDR prepara a fila de espera dos empreendimentos com lotes para cair."
+      }
+     ]
+    },
+    {
      "id": "sdr.cadastrar-fila-de-espera",
      "nome": "Cadastrar cliente na fila de espera",
      "objetivo": "Registrar o interesse do cliente por empreendimentos ou por um raio a partir da cidade dele, para ser avisado quando surgir lote.",
@@ -9293,11 +9340,17 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "Busca o cliente na base do Sienge."
+       "texto": "Busca a pessoa pelo nome, CPF/CNPJ, código do Sienge ou número do lead do CV (#24837)."
       },
       {
-       "tipo": "sistema",
-       "texto": "Traz a cidade e o estado do endereço do cliente."
+       "tipo": "integracao",
+       "texto": "O Integra procura ao mesmo tempo na base do Sienge e nos leads do CV (quem ainda não é cliente só está no CV)."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "A pessoa é cliente do Sienge?",
+       "sim": "Traz a cidade e o estado do endereço do cliente no Sienge.",
+       "nao": "Entra como lead do CV (código CV-<número do lead>), com cidade/UF e contato do CV na observação."
       },
       {
        "tipo": "operador",
@@ -9315,13 +9368,16 @@ window.MAPA_PROCESSOS_BASE = {
      "automacoes": [],
      "documentos": [],
      "integracoes": [
-      "Supabase"
+      "Supabase",
+      "CV CRM"
      ],
      "travas": [
-      "Acesso controlado também no banco (RLS)"
+      "Acesso controlado também no banco (RLS)",
+      "Busca de lead no CV só para quem tem o menu SDR"
      ],
      "origem": [
-      "js/sdr/fila-espera.js"
+      "js/sdr/fila-espera.js",
+      "api/_lib/sdr-cliente.js"
      ],
      "ligacoes": [
       {
