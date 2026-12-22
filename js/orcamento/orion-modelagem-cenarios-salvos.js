@@ -3,9 +3,10 @@
  *   gravou e quando: orion_config/modelagem_cenarios (lista; "arquivar" esconde, não apaga).
  * - Dois cenários fixos, sem gravar: "Atual (0+12)" (os vínculos da aba Vendas novas) e "Cenário 1 – sem Zarif"
  *   (o mesmo, com Zarif I e II desligados).
- * - "Sugerir datas" (menor exposição): só adia (nada antecipado), nada em dez/jan/fev, até 1 lançamento por mês e
- *   nenhum ano que tinha 2 ou mais lançamentos fica com menos de 2. Adia, um a um, o lançamento que mais melhora o menor
- *   caixa da Moura Leite, até não melhorar mais.
+ * - "Sugerir datas" (menor exposição; refeito em 22/12/2026): só adia (nada antecipado), nada em dez/jan/fev, até 1 lançamento
+ *   por mês, nenhum ano que tinha 2 ou mais lançamentos fica com menos de 2, e as fases do mesmo empreendimento guardam pelo
+ *   menos o intervalo das datas atuais (FASES; decisão do Marcelo, 22/12/2026). Adia, um a um, o lançamento que mais melhora
+ *   o menor caixa da Moura Leite, até não melhorar mais. Mostra a comparação antes; só muda a tabela em "Usar estas datas".
  * - Comparativo da Moura Leite (mesma simulação do Caixa projetado), de 2027 a dez/2035: menor caixa, meses negativos (2028 a 2035),
  *   caixa em dez/2030, dez/2032 e dez/2035, captação máxima sem juros (o quanto o caixa fica abaixo de zero no pior
  *   mês), lançamentos por ano e lançamentos adiados.
@@ -27,6 +28,77 @@
     { id: 'atual', nome: 'Atual (0+12)', desc: 'Datas atuais de lançamento, com Zarif I e II', lanc: {}, ativo: {}, desl: 0, fixo: true },
     { id: 'c1', nome: 'Cenário 1 – sem Zarif', desc: 'Datas atuais, sem Zarif I e II', lanc: {}, ativo: { ML_ZARIF1: false, ML_ZARIF2: false }, desl: 0, fixo: true }
   ];
+  /** Fases do mesmo empreendimento, em ordem (código do vínculo da aba Vendas novas). */
+  const FASES = [['ML_CCESAR1', 'ML_CCESAR2'], ['RAMOS2', 'RAMOS3'], ['PIRA1', 'PIRA2', 'PIRA3'], ['ALTAVISTA1', 'ALTAVISTA2'], ['ML_ZARIF1', 'ML_ZARIF2']];
+  const proibido = (k) => { const m = Number(k.slice(5, 7)); return m === 12 || m === 1 || m === 2; };
+  /** Busca das datas (sem tela nem banco, para poder ser testada à parte).
+   *  grupos: [{ cods, base (data atual), ini (data no cenário de partida) }] · avaliar(grupos) → { v, k } = menor caixa e o mês
+   *  op: { passo(info), pausa(), parar() } · devolve { grupos com .data, passos, menor, parou } */
+  async function buscarDatas(grupos, avaliar, op) {
+    const ano = (k) => k.slice(0, 4);
+    // cada fase aponta para a anterior que está no cenário, com o intervalo das datas atuais
+    grupos.forEach((g) => { g.ant = null; g.prox = null; g.gap = 0; });
+    FASES.forEach((f) => {
+      let a = null;
+      f.forEach((cod) => { const g = grupos.find((x) => x.cods.indexOf(cod) >= 0); if (!g) return; if (a) { g.ant = a; a.prox = g; g.gap = Math.max(1, idx(g.base) - idx(a.base)); } a = g; });
+    });
+    const contar = () => { const o = {}; grupos.forEach((g) => { const a = ano(g.data); o[a] = (o[a] || 0) + 1; }); return o; };
+    grupos.forEach((g) => { g.data = g.ini; });
+    const minAno = contar(); Object.keys(minAno).forEach((a) => { minAno[a] = Math.min(2, minAno[a]); });
+    const proximoLivre = (k, g) => { let n = idx(k); for (let t = 0; t < 360; t++, n++) { const c = chave(n); if (!proibido(c) && !grupos.some((x) => x !== g && x.data === c)) return c; } return null; };
+    // 1) acerta as regras sem antecipar: na ordem das datas (a fase anterior sempre primeiro), no 1º mês livre permitido
+    const posto = new Set();
+    const ordem = grupos.slice().sort((a, b) => a.ini.localeCompare(b.ini));
+    grupos.forEach((g) => { g.data = '9999-11'; });
+    const por = (g) => {
+      if (posto.has(g)) return;
+      if (g.ant) por(g.ant);
+      const min = g.ant ? Math.max(idx(g.ini), idx(g.ant.data) + g.gap) : idx(g.ini);
+      g.data = proximoLivre(chave(min), g) || chave(min); posto.add(g);
+    };
+    ordem.forEach(por);
+    /** Muda a data de um grupo e empurra as fases seguintes o necessário; devolve quantos meses andou no total. */
+    const mover = (g, novo) => {
+      let d = idx(novo) - idx(g.data); g.data = novo;
+      for (let a = g, x = g.prox; x; a = x, x = x.prox) {
+        const min = idx(a.data) + x.gap;
+        if (idx(x.data) >= min) break;
+        const n = proximoLivre(chave(min), x); if (!n) return null;
+        d += idx(n) - idx(x.data); x.data = n;
+      }
+      return d;
+    };
+    let atual = await avaliar(grupos), passos = 0, parou = false;
+    op.passo({ passos, menor: atual });
+    // 2) adia, um a um, o lançamento que mais melhora o menor caixa
+    while (atual.v < -0.5 && passos < 120 && !parou) {
+      let melhor = null;
+      const antes = contar();
+      for (const g of grupos) {
+        if (op.parar()) { parou = true; break; }
+        if (g.data > atual.k) continue; // lançar depois do pior mês não alivia esse mês
+        const tent = []; let k = g.data;
+        for (let t = 0; t < 6; t++) { const p = proximoLivre(chave(idx(k) + 1), g); if (!p) break; tent.push(p); k = p; }
+        const depois = proximoLivre(chave(idx(atual.k) + 1), g);
+        if (depois && tent.indexOf(depois) < 0) tent.push(depois);
+        const foto = grupos.map((x) => x.data);
+        for (const novo of tent) {
+          const dist = mover(g, novo), agora = contar();
+          const ok = dist != null && Object.keys(minAno).every((a) => (agora[a] || 0) >= minAno[a] || (agora[a] || 0) >= (antes[a] || 0));
+          const m = ok ? await avaliar(grupos) : null;
+          const datas = grupos.map((x) => x.data);
+          grupos.forEach((x, i) => { x.data = foto[i]; });
+          if (m && m.v > atual.v + 1000 && (!melhor || m.v > melhor.m.v + 0.5 || (Math.abs(m.v - melhor.m.v) <= 0.5 && dist < melhor.dist))) melhor = { datas, m, dist };
+        }
+        await op.pausa();
+      }
+      if (!melhor) break;
+      if (parou) break; // parou no meio da rodada: fica com o último passo completo
+      grupos.forEach((x, i) => { x.data = melhor.datas[i]; }); atual = melhor.m; passos += 1;
+      op.passo({ passos, menor: atual });
+    }
+    return { grupos, passos, menor: atual, parou };
+  }
   const mi = (v) => (v == null || !Number.isFinite(v) ? '–' : (v / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
   /** Nome curto do produto (sem a cidade do começo) e a cidade, da viabilidade ou do nome do vínculo ("Cidade - Nome"). */
   const partes = (l, doc) => {
@@ -172,73 +244,125 @@
       return r;
     },
 
-    /** Sugestão de datas de menor exposição, a partir do cenário em edição. */
-    async sugerirDatas() {
-      const v = this.versaoAtual();
-      if (!v || !this.entML(v)) return;
-      const hj = hojeK(), L = this.viab.linhas;
-      const atual = this.linhasDe(this.cenAtualPorCod());
-      // grupos: produto + mês (as duas linhas do Parque Cidade II andam juntas); só lançamentos futuros e ligados
-      const grupos = [];
-      atual.forEach((l, i) => {
+    buscarDatas,
+    /** Menor caixa da Moura Leite por conjunto de datas, sem refazer a simulação inteira a cada tentativa.
+     *  A Moura Leite não distribui nem recebe aporte: o caixa dela = caixa com os produtos das SPEs (simulação completa, que
+     *  mexe em aportes e dividendos) + a soma acumulada do fluxo de cada produto próprio. Os dois ficam guardados por data. */
+    avaliadorML(v, s) {
+      const L = this.linhasDe(s), kProj = this.ponte.kProj, daML = (l) => String(l.modelo).toUpperCase() === 'MOURA_LEITE';
+      const cSpe = {}, cMl = {};
+      const base = (linhas) => {
+        const ck = linhas.filter((l) => !daML(l)).map((l) => l.cod + (l.ativo ? l.lanc : 'x')).join('|');
+        if (!cSpe[ck]) { const X = this.caixaML(v, linhas.map((l) => (daML(l) ? Object.assign({}, l, { ativo: false }) : l))); const ks = Object.keys(X.saldo).sort().filter((k) => k <= FIM); cSpe[ck] = { ks, v: ks.map((k) => X.saldo[k]) }; }
+        return cSpe[ck];
+      };
+      const proprio = (l, ks) => {
+        const ck = l.cod + '|' + l.lanc;
+        if (!cMl[ck]) { const m = this.viabMeses(l) || {}; let c = 0; cMl[ck] = ks.map((k) => { if (k >= kProj && m[k]) c += m[k].fl; return c; }); }
+        return cMl[ck];
+      };
+      /** datas: { código: 'AAAA-MM' } → { ks, saldo } */
+      const serie = (datas) => {
+        const linhas = L.map((l) => (datas[l.cod] ? Object.assign({}, l, { lanc: datas[l.cod] }) : l));
+        const B = base(linhas), t = B.v.slice();
+        linhas.forEach((l) => { if (!l.ativo || !daML(l)) return; const a = proprio(l, B.ks); for (let i = 0; i < t.length; i++) t[i] += a[i]; });
+        return { ks: B.ks, saldo: t };
+      };
+      return {
+        serie,
+        menor: (datas) => { const r = serie(datas); let m = { v: Infinity, k: '' }; r.saldo.forEach((x, i) => { if (x < m.v) m = { v: x, k: r.ks[i] }; }); return m; }
+      };
+    },
+    /** Lançamentos futuros e ligados de um cenário (as duas linhas do Parque Cidade II andam juntas). */
+    gruposDe(s) {
+      const hj = hojeK(), L = this.viab.linhas, grupos = [];
+      this.linhasDe(s).forEach((l, i) => {
         if (!l.ativo || !ehMes(l.lanc) || !(L[i].lanc > hj)) return;
-        const g = grupos.find((x) => x.nomeKey === String(l.emp).toUpperCase() && x.base === L[i].lanc);
-        if (g) { g.idx.push(i); return; }
-        grupos.push({ nomeKey: String(l.emp).toUpperCase(), base: L[i].lanc, ini: l.lanc, idx: [i], data: l.lanc });
+        const nome = String(l.emp).toUpperCase(), g = grupos.find((x) => x.nome === nome && x.base === L[i].lanc);
+        if (g) { g.cods.push(l.cod); return; }
+        grupos.push({ nome, base: L[i].lanc, ini: l.lanc, cods: [l.cod], i });
       });
-      const proibido = (k) => { const m = Number(k.slice(5, 7)); return m === 12 || m === 1 || m === 2; };
-      const ano = (k) => k.slice(0, 4);
-      const minAno = {}; grupos.forEach((g) => { minAno[ano(g.ini)] = (minAno[ano(g.ini)] || 0) + 1; });
-      Object.keys(minAno).forEach((a) => { minAno[a] = Math.min(2, minAno[a]); });
-      const ocupado = (k, g) => grupos.some((x) => x !== g && x.data === k);
-      const contaAno = (a, g, novo) => grupos.filter((x) => ano(x === g ? novo : x.data) === a).length;
-      const proximoLivre = (k, g) => { let n = idx(k); for (let t = 0; t < 240; t++, n++) { const c = chave(n); if (!proibido(c) && !ocupado(c, g)) return c; } return null; };
-      // 1) acerta as regras sem antecipar: na ordem das datas, cada um no 1º mês livre permitido a partir da sua data
-      grupos.sort((a, b) => a.data.localeCompare(b.data));
-      grupos.forEach((g) => { g.data = '9999-12'; });
-      grupos.forEach((g) => { g.data = proximoLivre(g.ini, g) || g.ini; });
-      const montar = () => { const x = this.cenAtualPorCod(); const lanc = Object.assign({}, x.lanc); grupos.forEach((g) => g.idx.forEach((i) => { lanc[L[i].cod] = g.data; })); return { lanc, ativo: x.ativo, desl: 0 }; };
-      const avaliar = () => { const X = this.caixaML(v, this.linhasDe(montar())); let m = { v: Infinity, k: '' }; Object.keys(X.saldo).forEach((k) => { if (k <= FIM && X.saldo[k] < m.v) m = { v: X.saldo[k], k }; }); return m; };
-      const t0 = Date.now(), LIMITE = 90000;
-      let atualM = avaliar(), passos = 0;
-      this.cenSug = { rodando: true, passos: 0, menor: atualM, ini: atualM };
+      return grupos;
+    },
+    /** Sugestão de datas de menor exposição, a partir do cenário aberto (ou da própria sugestão, em "Continuar a busca"). */
+    async sugerirDatas(continuar) {
+      const v = this.versaoAtual(), velha = this.cenSug;
+      if (!v || !this.entML(v) || (velha && velha.rodando)) return;
+      const cont = continuar && velha && velha.prop;
+      const aberto = cont ? velha.aberto : this.cenAtualPorCod(), partida = cont ? velha.prop : aberto;
+      const doNome = this.cenPorId(this.cenAtivo);
+      const S = { rodando: true, passos: 0, antes: cont ? velha.passos : 0, menor: null, aberto, nome: cont ? velha.nome : this.cenIgual(aberto, doNome) ? doNome.nome : 'Cenário em edição' };
+      this.cenSug = S; this.cenMsg = ''; this.render();
+      const t0 = Date.now(), LIMITE = 120000;
+      await new Promise((ok) => setTimeout(ok, 30));
+      try {
+        const av = this.avaliadorML(v, partida), grupos = this.gruposDe(partida);
+        const datas = () => { const o = {}; grupos.forEach((g) => g.cods.forEach((c) => { o[c] = g.data; })); return o; };
+        const r = await buscarDatas(grupos, () => av.menor(datas()), {
+          pausa: () => new Promise((ok) => setTimeout(ok, 0)),
+          parar: () => { if (this.cenSug !== S || S.pedirParar) return true; if (Date.now() - t0 > LIMITE) { S.tempoEsgotado = true; return true; } return false; },
+          passo: (x) => { S.passos = S.antes + x.passos; S.menor = x.menor; const el = document.getElementById('mf-sug-and'); if (el && this.cenSug === S) el.innerHTML = this.textoSugAndando(S); }
+        });
+        if (this.cenSug !== S) return; // abriu outro cenário no meio
+        S.prop = { lanc: Object.assign({}, partida.lanc, datas()), ativo: Object.assign({}, partida.ativo), desl: 0 };
+        S.parou = r.parou; S.tempo = Math.round((Date.now() - t0) / 1000);
+        // confere com a simulação completa: vale sempre a completa
+        const cheia = this.calcularCen(v, Object.assign({ id: '_sug', nome: 'Sugestão' }, S.prop));
+        S.divergiu = !cheia || !cheia.menor || Math.abs(cheia.menor.v - r.menor.v) > 1;
+        S.rodando = false;
+      } catch (e) { S.rodando = false; S.erro = e.message || String(e); }
       this.render();
-      const pausa = () => new Promise((ok) => setTimeout(ok, 0));
-      // 2) adia, um a um, o lançamento que mais melhora o menor caixa
-      while (atualM.v < -0.5 && Date.now() - t0 < LIMITE && passos < 60) {
-        let melhor = null;
-        for (const g of grupos) {
-          if (g.data > atualM.k) continue; // lançar depois do pior mês não alivia esse mês
-          const tentativas = [];
-          let k = g.data;
-          for (let t = 0; t < 6; t++) { const p = proximoLivre(chave(idx(k) + 1), g); if (!p) break; tentativas.push(p); k = p; }
-          const depois = proximoLivre(chave(idx(atualM.k) + 1), g);
-          if (depois && tentativas.indexOf(depois) < 0) tentativas.push(depois);
-          for (const novo of tentativas) {
-            const a0 = ano(g.data);
-            if (ano(novo) !== a0 && contaAno(a0, g, novo) < (minAno[a0] || 0)) continue;
-            const velho = g.data; g.data = novo;
-            const m = avaliar();
-            g.data = velho;
-            if (m.v > atualM.v + 1000 && (!melhor || m.v > melhor.m.v + 0.5 || (Math.abs(m.v - melhor.m.v) <= 0.5 && idx(novo) - idx(velho) < melhor.dist))) melhor = { g, novo, m, dist: idx(novo) - idx(velho) };
-          }
-          await pausa();
-          if (Date.now() - t0 > LIMITE) break;
-        }
-        if (!melhor) break;
-        melhor.g.data = melhor.novo; atualM = melhor.m; passos += 1;
-        this.cenSug = { rodando: true, passos, menor: atualM, ini: this.cenSug.ini };
-        this.render();
-        await pausa();
-      }
-      // aplica na aba (o usuário confere e grava)
-      const s = montar(), c = { lanc: {}, ativo: Object.assign({}, this.cen.ativo || {}), desl: 0 };
-      L.forEach((l, i) => { if (s.lanc[l.cod] && s.lanc[l.cod] !== l.lanc) c.lanc[i] = s.lanc[l.cod]; });
-      this.cen = c;
-      this.cenSug = { rodando: false, passos, menor: atualM, ini: this.cenSug.ini, tempo: Math.round((Date.now() - t0) / 1000), parou: Date.now() - t0 >= LIMITE };
-      if (!this.cenNome) this.cenNome = 'Cenário 3 – menor exposição';
-      this.cenRegra = 'Menor exposição de caixa: nada antecipado, nada em dez/jan/fev, até 1 lançamento por mês e ao menos 2 por ano (nos anos que já tinham 2 ou mais).';
+    },
+    cenIgual(x, s) {
+      if (!s) return false;
+      const a = this.linhasDe(x), b = this.linhasDe(s);
+      return a.every((l, i) => l.lanc === b[i].lanc && !!l.ativo === !!b[i].ativo);
+    },
+    pararSug() { if (this.cenSug && this.cenSug.rodando) { this.cenSug.pedirParar = true; } },
+    descartarSug() { this.cenSug = null; this.render(); },
+    /** Leva a sugestão para a tabela "Lançamentos do cenário" (gravar continua sendo outro passo, com nome). */
+    usarSug() {
+      const S = this.cenSug;
+      if (!S || !S.prop) return;
+      const L = this.viab.linhas, c = { lanc: {}, ativo: {}, desl: 0 };
+      L.forEach((l, i) => { if (S.prop.lanc[l.cod] && S.prop.lanc[l.cod] !== l.lanc) c.lanc[i] = S.prop.lanc[l.cod]; if (S.prop.ativo[l.cod] != null) c.ativo[i] = !!S.prop.ativo[l.cod]; });
+      this.cen = c; this.cenAtivo = ''; this.cenNome = ''; this.cenSug = null;
+      this.cenRegra = 'Menor exposição de caixa: nada antecipado, nada em dez/jan/fev, até 1 lançamento por mês, ao menos 2 por ano (nos anos que já tinham 2 ou mais) e o intervalo atual entre as fases do mesmo empreendimento.';
+      this.cenMsg = 'Datas sugeridas levadas para a tabela "Lançamentos do cenário". Ainda não estão gravadas: dê um nome e clique em Gravar cenário.';
       this.render();
+    },
+    textoSugAndando(S) { return `<b>Procurando datas…</b> ${S.passos} adiamento(s)${S.menor ? `; menor caixa da Moura Leite até agora: R$ ${mi(S.menor.v)} mi (${rotLongo(S.menor.k)})` : ''}.`; },
+    /** Quadro da sugestão: botão, andamento e a comparação antes de mexer na tabela. */
+    htmlSugestao(v) {
+      const S = this.cenSug, cod = this.cenAtualPorCod(), sel = this.cenPorId(this.cenAtivo);
+      const nomeAberto = this.cenIgual(cod, sel) ? sel.nome : 'Cenário em edição';
+      const cab = `<h3>Sugestão de datas (menor exposição de caixa)</h3>
+        <p>Parte do cenário aberto e adia, um a um, o lançamento que mais melhora o menor caixa da Moura Leite até dez/2035. Regras: nada antecipado, nada em dez/jan/fev, até 1 lançamento por mês, ano com 2 ou mais não fica com menos de 2 e as fases do mesmo empreendimento guardam pelo menos o intervalo das datas atuais.</p>`;
+      if (S && S.rodando) return `<div class="mf-card">${cab}<p id="mf-sug-and">${this.textoSugAndando(S)}</p><button type="button" class="btn btn-secondary" onclick="OrionModelagemApp.pararSug()">Parar</button></div>`;
+      const botao = `<p><button type="button" class="btn btn-primary" onclick="OrionModelagemApp.sugerirDatas()">Sugerir datas</button> <small>Partindo de: <b>${this.esc(nomeAberto)}</b>. Para partir de outro, abra-o em "Cenários gravados".</small></p>`;
+      if (!S) return `<div class="mf-card">${cab}${botao}</div>`;
+      if (S.erro) return `<div class="mf-card">${cab}<p class="mf-erro">${this.esc(S.erro)}</p>${botao}</div>`;
+      const a = this.calcularCen(v, Object.assign({ id: '_aberto', nome: S.nome }, S.aberto)), b = this.calcularCen(v, Object.assign({ id: '_sug', nome: 'Sugestão' }, S.prop));
+      const la = this.linhasDe(S.aberto), vistos = {};
+      const muda = this.gruposDe(S.aberto).map((g) => ({ g, l: this.viab.linhas[g.i], de: la[g.i].lanc, para: S.prop.lanc[g.cods[0]] })).filter((x) => x.para && x.para !== x.de && !vistos[x.g.cods[0]] && (vistos[x.g.cods[0]] = 1)).sort((x, y) => x.para.localeCompare(y.para));
+      const n = (x) => `<td class="${x < 0 ? 'mf-neg' : ''}">${mi(x)}</td>`;
+      const linha = (t, f, dif) => `<tr><td class="l">${t}</td>${f(a)}${f(b)}<td>${dif}</td></tr>`;
+      const df = (x, y) => { const d = y - x; return Math.abs(d) < 5e4 ? '=' : (d > 0 ? '+' : '-') + mi(Math.abs(d)); }, di = (x, y) => (x === y ? '=' : (y > x ? '+' : '-') + Math.abs(y - x));
+      const menor = (r) => `<td class="${r.menor.v < 0 ? 'mf-neg' : ''}">${mi(r.menor.v)} <small>(${rot(r.menor.k)})</small></td>`;
+      const cxs = ['2030', '2032', '2035'].map((y) => linha('Caixa em dez/' + y, (r) => n(r.cx[y]), df(a.cx[y], b.cx[y]))).join('');
+      const piorou = b.cx['2035'] < a.cx['2035'] - 5e4;
+      return `<div class="mf-card">${cab}
+        <p><b>${muda.length ? `Sugestão pronta: ${muda.length} lançamento(s) mudam de data.` : 'Não achei datas melhores que as do cenário aberto.'}</b> A tabela abaixo ainda não mudou e nada foi gravado.${S.parou ? ` <b>A busca parou antes do fim${S.tempoEsgotado ? ' (limite de 2 minutos)' : ''}</b>: dá para continuar de onde parou.` : ''}</p>
+        ${S.divergiu ? '<p class="mf-erro">A conta rápida da busca não bateu com a simulação completa. Os números abaixo são os da simulação completa.</p>' : ''}
+        <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Moura Leite, em R$ milhões</th><th>${this.esc(S.nome)}</th><th>Sugestão</th><th>Diferença</th></tr></thead><tbody>
+          ${linha('Menor caixa até dez/2035', menor, df(a.menor.v, b.menor.v))}
+          ${linha(`Meses com caixa negativo (${this.ponte.kProj.slice(0, 4)} a 2035)`, (r) => `<td>${r.negativos || '–'}</td>`, di(a.negativos, b.negativos))}
+          ${cxs}${linha('Lançamentos de 2027 a 2035', (r) => `<td>${r.totalLanc}</td>`, di(a.totalLanc, b.totalLanc))}</tbody></table></div>
+        ${piorou ? '<p><small>Adiar lançamentos alivia o pior mês, mas parte do dinheiro deles passa a entrar depois de 2035: por isso o caixa de dez/2035 fica menor.</small></p>' : ''}
+        ${muda.some((x) => x.para > FIM) ? `<p><small><b>Fica para depois de 2035:</b> ${muda.filter((x) => x.para > FIM).map((x) => this.esc(x.l.emp) + ' (' + rot(x.para) + ')').join('; ')}.</small></p>` : ''}
+        ${muda.length ? `<div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empreendimento</th><th>Data atual</th><th>${this.esc(S.nome)}</th><th>Sugestão</th><th>Meses além da data atual</th></tr></thead><tbody>${muda.map((x) => `<tr><td class="l"><b>${this.esc(x.l.emp)}</b></td><td>${rot(x.l.lanc)}</td><td>${rot(x.de)}</td><td><b>${rot(x.para)}</b></td><td>${idx(x.para) - idx(x.l.lanc)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${muda.length ? '<button type="button" class="btn btn-primary" onclick="OrionModelagemApp.usarSug()">Usar estas datas</button>' : ''}${S.parou ? '<button type="button" class="btn btn-secondary" onclick="OrionModelagemApp.sugerirDatas(true)">Continuar a busca</button>' : ''}<button type="button" class="btn btn-secondary" onclick="OrionModelagemApp.descartarSug()">Descartar</button></p>
+        <p><small>A busca adia um lançamento por vez: é uma boa solução, não a melhor garantida. O resultado depende do cenário de partida.</small></p></div>`;
     },
 
     /** Gráfico de linhas simples (SVG) do caixa mês a mês. */
@@ -261,22 +385,17 @@
       const lista = this.cenLista();
       const op = lista.map((c) => `<option value="${this.esc(c.id)}" ${c.id === this.cenAtivo ? 'selected' : ''}>${this.esc(c.nome)}</option>`).join('');
       const salvo = lista.find((c) => c.id === this.cenAtivo && !c.fixo);
-      const sug = this.cenSug;
-      const sugTxt = !sug ? '' : sug.rodando
-        ? `<p><b>Procurando datas…</b> ${sug.passos} adiamento(s); menor caixa da Moura Leite: R$ ${mi(sug.ini.v)} mi → R$ ${mi(sug.menor.v)} mi (${rotLongo(sug.menor.k)}).</p>`
-        : `<p><b>Sugestão aplicada na tabela abaixo</b> (${sug.passos} adiamento(s), ${sug.tempo}s${sug.parou ? ', parou pelo tempo' : ''}): menor caixa da Moura Leite de R$ ${mi(sug.ini.v)} mi para R$ ${mi(sug.menor.v)} mi (${rotLongo(sug.menor.k)}). Confira as datas, ajuste se quiser e grave com um nome.</p>`;
       const quem = salvo ? `<small>Gravado por ${this.esc(salvo.por || salvo.criadoPor || '—')} em ${salvo.em ? new Date(salvo.em).toLocaleString('pt-BR').slice(0, 17) : '—'}</small>` : '';
       return `<div class="mf-card"><h3>Cenários gravados</h3>
-        <p><b>Atual (0+12)</b> e <b>Cenário 1 – sem Zarif</b> são fixos. Para guardar outro, mude as datas na tabela "Lançamentos do cenário" (ou use <b>Sugerir datas</b>), dê um nome e grave. Arquivar só tira da lista.</p>
+        <p><b>Atual (0+12)</b> e <b>Cenário 1 – sem Zarif</b> são fixos. Para guardar outro, mude as datas na tabela "Lançamentos do cenário" (ou use a <b>Sugestão de datas</b>), dê um nome e grave. Arquivar só tira da lista.</p>
         <div class="mf-barra" style="align-items:flex-end;flex-wrap:wrap">
           <label>Abrir<select class="idx-select" onchange="OrionModelagemApp.abrirCen(this.value)"><option value="">—</option>${op}</select></label>
           <label>Nome para gravar<input class="idx-input" style="width:280px;height:40px" value="${this.esc(this.cenNome)}" oninput="OrionModelagemApp.cenNome=this.value"></label>
           <button type="button" class="btn btn-primary" style="height:40px" onclick="OrionModelagemApp.gravarCen()">Gravar cenário</button>
           ${salvo ? `<button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionModelagemApp.arquivarCen('${this.esc(salvo.id)}')">Arquivar</button>` : ''}
-          <button type="button" class="btn btn-secondary" style="height:40px" ${sug && sug.rodando ? 'disabled' : ''} onclick="OrionModelagemApp.sugerirDatas()" title="Só adia; nada em dez/jan/fev; até 1 lançamento por mês; ano com 2 ou mais lançamentos não fica com menos de 2">Sugerir datas (menor exposição)</button>
           ${quem}
         </div>
-        ${this.cenMsg ? `<p><b>${this.esc(this.cenMsg)}</b></p>` : ''}${(this.cenSalvos || {}).erro ? `<p class="mf-erro">${this.esc(this.cenSalvos.erro)}</p>` : ''}${sugTxt}</div>`;
+        ${this.cenMsg ? `<p><b>${this.esc(this.cenMsg)}</b></p>` : ''}${(this.cenSalvos || {}).erro ? `<p class="mf-erro">${this.esc(this.cenSalvos.erro)}</p>` : ''}</div>${this.htmlSugestao(v)}`;
     },
     htmlCenComparativo(v) {
       const lista = this.cenLista();

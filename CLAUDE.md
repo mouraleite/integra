@@ -158,6 +158,11 @@ Pergunta do Marcelo: como a Modelagem fica sem carregar novas planilhas M_. Plan
   - O repasse retido aparece na linha "Repasse do parceiro retido" (Vendas novas) e em Partes relacionadas (Balanço). Vale para Caixa, DFC, Cenários, DRE, Balanço e aba 05 do Book.
   - Menor caixa da Moura Leite (antes → depois, mi): Atual −28,3 → −49,1 (fev/31); Cenário 1 −21,9 → −42,8 (fev/31); Cenário 3 −5,6 → −38,3 (mar/32). **As datas do Cenário 3 foram sugeridas com a conta antiga**: precisa sugerir de novo. Os números de menor caixa escritos antes desta data neste arquivo ficaram velhos.
   - Conferido com M_ em 2030 (R$ mil): Ramos lucro 7.489 × 7.487; Terras de Itu receita 45.356 × 45.602.
+- **Botão "Carregar pasta 0+12" fora da tela** (22/12/2026, pedido do Marcelo): a versão 0+12 de 07/12/2026 continua guardada (lista das 11 empresas, Integra × modelo, Premissas e checks e as fotos). O Resumo mostra só o Integra; a tabela da planilha fica em "Ver a foto 0+12 da planilha" (`resumoFoto`). As funções de carga ficaram no código, sem botão. Empresa nova na Modelagem depende de inclusão no código.
+- **Sugestão de datas** (22/12/2026; `buscarDatas`, `avaliadorML`, `sugerirDatas`, `htmlSugestao` em `orion-modelagem-cenarios-salvos.js`): quadro próprio na aba Cenários; compara cenário aberto × sugestão antes de mexer na tabela ("Usar estas datas" / "Descartar"); gravar é outro passo.
+  - Regra nova (decisão do Marcelo): as fases do mesmo empreendimento (`FASES`) guardam pelo menos o intervalo das datas atuais; adiar uma empurra as seguintes. Empreendimento novo com fases precisa entrar em `FASES`.
+  - Conta rápida igual à simulação completa (diferença zero); a busca leva cerca de 15 s.
+  - Menor caixa da sugestão em 22/12/2026 (mi): do Atual −49,1 → −16,2; do Cenário 1 −42,8 → −10,7; do Cenário 3 −38,3 → −6,8 (mas dez/2035 cai de 46,4 para −5,3 e Cerqueira César II vai para ago/37). Nada foi gravado: o Marcelo decide.
 - Limitações: o comparativo dos Cenários fica em 2027–2035; a Modelagem lê o orçamento/forecast do Órion atual, não a seção nova de Orçamento e Forecast.
 
 ## Balanço Patrimonial gerencial (09/12/2026)
