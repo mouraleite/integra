@@ -204,6 +204,7 @@
         this.geo = await lerGeo();
         this.carregando = false; this.render();
         try { this.emps = await empsDisponiveis(); } catch (e) { this.emps = []; }
+        try { this.esgotados = await empsEsgotados(); } catch (e) { this.esgotados = this.esgotados || []; }
       } catch (e) {
         const m = (e && e.message) || String(e);
         this.erro = /does not exist|schema cache/i.test(m) ? "A fila de espera ainda não foi criada no banco." : "Não foi possível ler a fila: " + m;
@@ -224,7 +225,7 @@
       });
     },
     interesseTxt(f) {
-      const nomes = (f.empreendimentos || []).map((id) => { const e = (this.emps || []).find((x) => String(x.id) === String(id)); return e ? e.nome : id; });
+      const nomes = (f.empreendimentos || []).map((id) => { const e = (this.emps || []).concat(this.esgotados || []).find((x) => String(x.id) === String(id)); return e ? e.nome : id; });
       const p = [];
       if (nomes.length) p.push(nomes.length === 1 ? nomes[0] : nomes[0] + " +" + (nomes.length - 1));
       if (Number(f.raio_km) > 0) p.push("até " + f.raio_km + " km");
@@ -411,6 +412,8 @@
     filtrarBase() {
       const F = this.form; if (!F || F.cli) return;
       clearTimeout(this._tbase);
+      // 22/12/2026: depois do Buscar (Sienge + CV), o filtro automático não apaga o resultado até o texto mudar.
+      if (F.buscou != null && F.buscou === String(F.q || "").trim()) return;
       const q = String(F.q || "").trim();
       this.erroForm("");
       if (!q) { F.sug = []; F.sugMsg = ""; return this.pintarSug(); }
@@ -440,7 +443,9 @@
       if (d.length < 11 && String(t || "").replace(/[\s#]+/g, "").length < 3 && !/^#?\d+$/.test(String(t || "").trim())) return this.erroForm("Digite o CPF/CNPJ, o código, o número do lead do CV ou pelo menos 3 letras do nome.");
       // 22/12/2026 (Stefany): busca no Sienge e nos leads do CV ao mesmo tempo (quem ainda não é cliente só está no CV).
       const termo = String(t || "").trim();
-      const leadsP = (d.length === 11 || d.length === 14) ? Promise.resolve([]) : fetch("/api/sdr-cliente?acao=buscar-lead&q=" + encodeURIComponent(termo))
+      clearTimeout(this._tq); clearTimeout(this._tbase); F.q = termo; F.buscou = termo;
+      // celular com DDD também tem 11 dígitos, como o CPF: nesse caso procura o CPF no Sienge e o telefone no CV.
+      const leadsP = d.length === 14 ? Promise.resolve([]) : fetch("/api/sdr-cliente?acao=buscar-lead&q=" + encodeURIComponent(termo))
         .then((r) => r.ok ? r.json() : { itens: [] }).then((j) => (j && j.itens) || []).catch(() => []);
       this.erroForm(""); F.sugMsg = "Buscando no Sienge e no CV…"; this.pintarSug();
       if (/^#\d+$/.test(termo)) {
