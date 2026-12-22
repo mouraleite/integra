@@ -302,7 +302,7 @@
       const nPlano = (f.semPlano || []).reduce((s, x) => s + x.total, 0);
       const trav = [...f.trav].sort((a, b) => a - b).map((m) => MESES[m - 1]);
       const html = `${this.cabJanela('Lançar nas áreas · prévia')}<div class="onc-corpo">
-        ${this.lanc.ver ? `<div class="onc-aviso is-info">Versão do quadro <b>${esc(this.lanc.vNome)}</b>: lança na versão "${esc(this.lanc.vNome)}" do documento de despesas de Pessoas${this.lanc.base ? `, que nasce como cópia da versão que vale ("${esc(L().nomeVersao(this.lanc.base))}") com a folha desta versão do quadro` : ''}. Ela só entra nas leituras do orçamento quando a Controladoria marcar como valendo.</div>` : ''}
+        ${this.lanc.ver ? `<div class="onc-aviso is-info">Versão do quadro <b>${esc(this.lanc.vNome)}</b>: lança na versão "${esc(this.lanc.vNome)}" do documento de despesas de Pessoas${this.lanc.base ? `, que nasce como cópia da versão vigente ("${esc(L().nomeVersao(this.lanc.base))}") com a folha desta versão do quadro` : ''}. Ela só entra nas leituras do orçamento quando a Controladoria definir como vigente.</div>` : ''}
         <p class="npe-exp">A folha de todas as pessoas vai para o documento de despesas de Pessoas do ciclo ${esc(this.rotulo(this.ciclo()))}, em linhas "${OBS}" que a área não edita. ${trav.length ? `Meses travados (${trav.join(', ')}) ficam como estão.` : 'Todos os meses estão abertos.'} Linhas antigas de folha que não vêm mais do quadro ficam zeradas nos meses abertos. Vagas em estudo não entram.</p>
         ${nSem ? `<div class="npq-alerta">⚠ <span><b>Departamento Pessoas não está no cadastro de Departamentos</b>: ${C().fmtReais(nSem)} não serão lançados (${[...new Set(f.semDep.map((x) => x.k.split('|')[0]))].join(', ')}).</span></div>` : ''}
         ${nPlano ? `<div class="npq-alerta">⚠ <span><b>Componente sem plano</b> na premissa: ${C().fmtReais(nPlano)} não serão lançados (${(f.semPlano || []).map((x) => esc(x.componente)).join(', ')}).</span></div>` : ''}
@@ -351,7 +351,7 @@
             if (lc.ver) {
               Object.assign(doc, { versao_n: Number(lc.ver.slice(1)) || 2, versao_nome: lc.vNome || lc.ver, versao_de: lc.base ? lc.base._id : `${c.id}_${x.id}_DESPESAS`,
                 origem: { tipo: 'pessoas', rotulo: `Quadro de pessoas · versão "${lc.vNome}"` } });
-              if (lc.base) doc.anterior = { rotulo: `Versão que vale: ${L().nomeVersao(lc.base)}`, linhas: (lc.base.linhas || []).map((l) => ({ cc: l.cc, plano: l.plano, m: (l.m || []).slice(0, 12) })) };
+              if (lc.base) doc.anterior = { rotulo: `Versão vigente: ${L().nomeVersao(lc.base)}`, linhas: (lc.base.linhas || []).map((l) => ({ cc: l.cc, plano: l.plano, m: (l.m || []).slice(0, 12) })) };
             }
           }
           delete doc._id;

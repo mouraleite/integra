@@ -260,7 +260,7 @@
         if (this.qe && this.qe.sujo) return; // não gravou (o motivo já apareceu)
       }
       const atual = (this.D.qVersoes || []).find((v) => v.ver === this.qVer) || { nome: 'Principal' };
-      const txt = `Copia o quadro "${atual.nome}" como está gravado. A versão nova lança numa versão própria do documento de despesas de Pessoas, que só entra nas leituras do orçamento quando a Controladoria marcar como valendo.`;
+      const txt = `Copia o quadro "${atual.nome}" como está gravado. A versão nova lança numa versão própria do documento de despesas de Pessoas, que só entra nas leituras do orçamento quando a Controladoria definir como vigente.`;
       const nome = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Nova versão do quadro', texto: txt, rotulo: 'Nome da versão (ex.: Desligar 50% em agosto)', botao: 'Criar versão' }) : window.prompt('Nome da versão');
       if (!nome || !String(nome).trim()) return;
       const nm = String(nome).trim().slice(0, 80);
@@ -281,10 +281,10 @@
     htmlVersaoQuadro() {
       const vs = (this.D && this.D.qVersoes) || [{ ver: '', nome: 'Principal' }], vv = this.verValendo();
       const v = this.D && this.D.qValendo;
-      const selo = vv === this.qVer && v ? '<span title="A versão do documento de Pessoas lançada por este quadro é a que vale" style="display:inline-block;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VALENDO</span>'
-        : v ? `<span title="Esta versão não entra nas leituras do orçamento" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.66rem;font-weight:800">NÃO ESTÁ VALENDO</span>` : '';
-      return `<label>Versão do quadro<select onchange="OrionNovoPessoalApp.trocarVersaoQuadro(this.value)">${vs.map((x) => `<option value="${esc(x.ver)}"${x.ver === this.qVer ? ' selected' : ''}>${esc(x.nome)}${x.ver === vv && v ? ' · valendo' : ''}</option>`).join('')}</select></label>${selo}
-        ${this.pode() ? '<button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoPessoalApp.novaVersaoQuadro()" title="Copia este quadro para simular (ex.: desligamentos), sem mexer na versão que vale">+ Nova versão do quadro</button>' : ''}`;
+      const selo = vv === this.qVer && v ? '<span title="A versão do documento de Pessoas lançada por este quadro é a vigente" style="display:inline-block;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VIGENTE</span>'
+        : v ? `<span title="Esta versão não entra nas leituras do orçamento" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.66rem;font-weight:800">NÃO VIGENTE</span>` : '';
+      return `<label>Versão do quadro<select onchange="OrionNovoPessoalApp.trocarVersaoQuadro(this.value)">${vs.map((x) => `<option value="${esc(x.ver)}"${x.ver === this.qVer ? ' selected' : ''}>${esc(x.nome)}${x.ver === vv && v ? ' · vigente' : ''}</option>`).join('')}</select></label>${selo}
+        ${this.pode() ? '<button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoPessoalApp.novaVersaoQuadro()" title="Copia este quadro para simular (ex.: desligamentos), sem mexer na versão vigente">+ Nova versão do quadro</button>' : ''}`;
     },
     /** Grava o quadro (confere a versão lida). itens = { pessoas, ... }. */
     async gravarQuadro(itens, versaoLida) {

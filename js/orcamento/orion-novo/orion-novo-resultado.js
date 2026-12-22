@@ -286,7 +286,7 @@
     },
 
     /** Saldo bancário de hoje no Sienge por empresa (sem a conta 1-1, como a Disponibilidade do Balanço) e o cadastro de
-     *  caixa mínimo. Também guarda as despesas das áreas por empresa (documentos de despesas que valem no ciclo). */
+     *  caixa mínimo. Também guarda as despesas das áreas por empresa (documentos de despesas vigentes no ciclo). */
     async lerSaldos(R) {
       R.saldo = {}; R.desp = {};
       try { if (window.OrionCaixaMinimo) await window.OrionCaixaMinimo.carregar(); } catch (e) { R.cmErro = e.message || String(e); }
@@ -474,7 +474,7 @@
       else if (this.aba === 'premissas') corpo += this.htmlPremissas();
       else if (this.aba === 'resultado' && this.R) corpo += this.htmlResultadoCiclo();
       else if (ETAPA[this.aba]) corpo += this.htmlProxima(this.aba);
-      else if (!this.R) corpo += `<div class="onc-aviso is-info">Escolha o ciclo e a empresa e clique em <b>Calcular</b>. A carteira é lida no Sienge (a mesma leitura da Modelagem Financeira) e as vendas novas vêm da versão que vale de Vendas e distratos do ciclo. Calcular não grava nada; só o Lançar no orçamento grava, depois da prévia.</div>`;
+      else if (!this.R) corpo += `<div class="onc-aviso is-info">Escolha o ciclo e a empresa e clique em <b>Calcular</b>. A carteira é lida no Sienge (a mesma leitura da Modelagem Financeira) e as vendas novas vêm da versão vigente de Vendas e distratos do ciclo. Calcular não grava nada; só o Lançar no orçamento grava, depois da prévia.</div>`;
       else if (this.aba === 'carteira') corpo += this.htmlCarteira();
       else if (this.aba === 'vendas') corpo += this.htmlVendas();
       else if (this.aba === 'impostos') corpo += this.htmlImpostos();
@@ -495,7 +495,7 @@
       const pz = {}; ((Ci && Ci.prazos ? Ci.prazos(c) : []) || []).forEach((p) => { pz[p.chave] = p; });
       const passo = (k, nome, txt) => { const p = pz[k], on = hoje === k;
         return `<span style="padding:4px 10px;border-radius:8px;border:1px solid ${on ? '#1b8253' : '#e2e8f0'};background:${on ? '#e7f6ee' : '#f8fafc'};color:${on ? '#105436' : '#475569'}">${on ? '● ' : ''}<b>${esc(nome)}</b>${p && p.inicio ? ` <span style="font-size:0.66rem">(${esc(dBr(p.inicio).slice(0, 5))} a ${esc(dBr(p.fim).slice(0, 5))})</span>` : ''}: ${esc(txt)}</span>`; };
-      return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:0.72rem;margin:0 0 8px">${passo('premissas', 'Premissas', 'preencher a aba Premissas')}<span>›</span>${passo('consolidacao', 'Consolidação', 'com as áreas aprovadas, Calcular e Lançar no orçamento')}<span>›</span>${passo('oficial', 'Versão oficial', 'conferir as versões que valem e fechar o ciclo')}${hoje && ['premissas', 'consolidacao', 'oficial'].indexOf(hoje) < 0 ? `<span class="onc-mini">hoje o ciclo está em ${esc(et.etapa.nome)}</span>` : ''}</div>`;
+      return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:0.72rem;margin:0 0 8px">${passo('premissas', 'Premissas', 'preencher a aba Premissas')}<span>›</span>${passo('consolidacao', 'Consolidação', 'com as áreas aprovadas, Calcular e Lançar no orçamento')}<span>›</span>${passo('oficial', 'Versão oficial', 'conferir as versões vigentes e fechar o ciclo')}${hoje && ['premissas', 'consolidacao', 'oficial'].indexOf(hoje) < 0 ? `<span class="onc-mini">hoje o ciclo está em ${esc(et.etapa.nome)}</span>` : ''}</div>`;
     },
     thMeses() {
       const trav = this.travados();
@@ -523,7 +523,7 @@
         const erro = E && E.erro ? `<tr><td colspan="14" style="color:#b91c1c;white-space:normal">Carteira não lida: ${esc(E.erro)}</td></tr>` : '';
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))}</td>${this.tdsMeses(ent)}</tr>${ab ? `${erro}
           <tr class="nrs-sub"><td>Carteira (parcelas a receber + correção)</td>${this.tdsMeses(cart)}</tr>
-          <tr class="nrs-sub"><td>Vendas novas (Vendas e distratos que vale)</td>${this.tdsMeses(vend)}</tr>
+          <tr class="nrs-sub"><td>Vendas novas (versão vigente de Vendas e distratos)</td>${this.tdsMeses(vend)}</tr>
           <tr class="nrs-sub"><td>(−) Impostos: PIS, COFINS, IRPJ, CSLL</td>${this.tdsMeses(imp, true)}</tr>
           <tr class="nrs-sub"${tot ? '' : ' style="color:#94a3b8"'}><td title="${tot ? '' : 'Na visão parte da empresa a parte do parceiro já está fora (% ML do centro): o repasse aparece só para conferência e não é descontado.'}">(−) Repasse de parceria${tot ? '' : ' (só conferência)'}</td>${this.tdsMeses(rp, true)}</tr>
           <tr class="nrs-sub"${tot ? '' : ' style="color:#94a3b8"'}><td title="Cadastro Caixa mínimo e dividendos; saldo inicial na aba Distribuição">(−) Distribuição de lucro / (+) aporte${tot ? '' : ' (só conferência)'}</td>${this.tdsMeses(dl)}</tr>` : ''}`;
@@ -579,7 +579,7 @@
           ${soma(x.r.abate) ? `<tr class="nrs-sub"><td style="color:#b91c1c">(−) Parcelas dos distratos</td>${this.tdsMeses(mult(x, x.r.abate), true)}</tr>` : ''}
           ${x.r.depois ? `<tr class="nrs-sub"><td colspan="14" style="color:#64748b">Parcelas destas vendas depois de dezembro: R$ ${fm(this.visao === 'emp' ? x.r.depois * x.pEmp : x.r.depois)} mil</td></tr>` : ''}` : ''}`;
       }).join('');
-      return `<div class="onc-mini" style="margin-bottom:6px">Mesma regra da aba "Receita das vendas" do orçamento de vendas: entrada no mês da venda e o saldo em parcelas (tabela Price) a partir do mês seguinte; cada distrato tira uma parcela média dos meses seguintes. Condições: tabela vigente do empreendimento, senão contratos do Sienge dos últimos 12 meses, senão a viabilidade aprovada. Vale só a versão VALENDO de cada documento de Vendas e distratos (${V.docs} documento(s) no ciclo).</div>
+      return `<div class="onc-mini" style="margin-bottom:6px">Mesma regra da aba "Receita das vendas" do orçamento de vendas: entrada no mês da venda e o saldo em parcelas (tabela Price) a partir do mês seguinte; cada distrato tira uma parcela média dos meses seguintes. Condições: tabela vigente do empreendimento, senão contratos do Sienge dos últimos 12 meses, senão a viabilidade aprovada. Entra só a versão vigente de cada documento de Vendas e distratos (${V.docs} documento(s) no ciclo).</div>
         ${sem ? `<div class="onc-aviso is-erro">${sem} plano(s) sem condição de pagamento: abra o empreendimento para ver qual.</div>` : ''}
         <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
         <thead><tr><th>Vendas novas · R$ mil · ${this.visao === 'emp' ? 'parte da empresa' : '100%'}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
@@ -633,7 +633,7 @@
           ${x.dist.map((r) => `<tr class="nrs-sub"><td title="${esc(r.id + ' ' + r.nome)}">${esc(r.id)} ${esc(r.nome)}</td>${this.tdsMeses(r.m, true)}</tr>`).join('')}` : ''}`;
       }).join('');
       const socTxt = soc.length ? `<div class="onc-mini" style="margin-top:6px;white-space:normal">Sociedades (distribuição aos sócios, entram na etapa 4): ${soc.map((x) => esc(x.nome + ' · empresa ' + x.emp)).join('; ')}.</div>` : '';
-      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Regra da aba Repasses do Israel (Orçamento › Estimativas), sem mudar o código dele: para cada parceria da Parametrização de parceiro, o resultado dos centros da obra (receitas − despesas, com o % do parceiro e as contas que entram na parceria) é repassado no mês seguinte. Linhas usadas: carteira, vendas novas e impostos desta tela, mais as despesas das áreas nos documentos de despesas que valem no ciclo (${Rr.despesasDocs} documento(s)). Os documentos de receitas digitados à mão não entram (a carteira e as vendas daqui os substituem). <b>Janeiro</b> paga o resultado de dezembro do ano anterior, que não está neste ciclo: fica fora. Valor positivo = pago ao parceiro; negativo = resultado negativo da obra no mês.</div>
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Regra da aba Repasses do Israel (Orçamento › Estimativas), sem mudar o código dele: para cada parceria da Parametrização de parceiro, o resultado dos centros da obra (receitas − despesas, com o % do parceiro e as contas que entram na parceria) é repassado no mês seguinte. Linhas usadas: carteira, vendas novas e impostos desta tela, mais as despesas das áreas nos documentos de despesas vigentes no ciclo (${Rr.despesasDocs} documento(s)). Os documentos de receitas digitados à mão não entram (a carteira e as vendas daqui os substituem). <b>Janeiro</b> paga o resultado de dezembro do ano anterior, que não está neste ciclo: fica fora. Valor positivo = pago ao parceiro; negativo = resultado negativo da obra no mês.</div>
         <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
         <thead><tr><th>Repasse aos parceiros · R$ mil · 100% (mês do pagamento)</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhuma parceria nas empresas calculadas.</td></tr>'}</tbody>
@@ -661,11 +661,11 @@
             <label onclick="event.stopPropagation()">Trocar (R$ mil) <input type="text" style="width:110px;height:30px" placeholder="${s0.v == null ? '' : (Math.round(s0.v / 100000)).toLocaleString('pt-BR')}" value="${this.saldoEdit[e] != null ? (this.saldoEdit[e] / 100000).toLocaleString('pt-BR') : ''}" onchange="OrionNovoResultadoApp.setSaldo('${esc(e)}', this.value)"></label>${this.saldoEdit[e] != null ? `<button type="button" class="btn btn-outline" style="height:30px" onclick="event.stopPropagation();OrionNovoResultadoApp.setSaldo('${esc(e)}','')">Voltar ao Sienge</button>` : ''}</div></td></tr>
           ${linhaV('Carteira + vendas novas (100%)', x.cart.map((v, i) => v + x.vend[i]))}
           ${linhaV('(−) Impostos', x.imp, true)}${linhaV('(−) Repasse de parceria', x.rp, true)}
-          ${linhaV('(−) Despesas das áreas (documentos que valem)', x.desp, true)}
+          ${linhaV('(−) Despesas das áreas (documentos vigentes)', x.desp, true)}
           ${linhaV('= Fluxo do mês', x.fluxo, false, 'font-weight:700')}
           ${x.d ? `${linhaV('(+) Aporte dos sócios', x.d.aporte)}${linhaV('(−) Distribuição de lucro', x.d.dist, true)}${porSocio}${linhaV('Reserva para os déficits seguintes do ano', x.d.reserva, false, 'color:#64748b')}${linhaV('Caixa no fim do mês', x.d.saldo, false, 'font-weight:700')}` : ''}` : ''}`;
       }).join('');
-      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Regra do Caixa projetado da Modelagem Financeira, com o cadastro <b>Caixa mínimo e dividendos</b> (Parametrização de parceiro › Caixa mínimo, versão vigente em cada mês): o fluxo do mês (carteira + vendas novas a 100% − impostos − repasse − despesas das áreas nos documentos que valem no ciclo) soma no caixa; na regra de aporte, abaixo do mínimo os sócios cobrem a diferença; o que passar do caixa mínimo mais a reserva para os déficits dos meses seguintes <b>do ano</b> é distribuído. Caixa no início do ano: saldo bancário de hoje no Sienge (sem a conta 1-1, como a Disponibilidade do Balanço), que pode ser trocado abrindo a empresa; o valor trocado ainda não é gravado (as Premissas da etapa 5 gravam). A divisão por sócio vem da Parametrização de parceiro. Empresa sem regra no cadastro (ex.: Moura Leite) não distribui.${R.cmErro ? ` <span style="color:#b91c1c">Cadastro de caixa mínimo não lido: ${esc(R.cmErro)}</span>` : ''}${CM && CM.temVersao && !CM.temVersao() ? ' <span style="color:#b91c1c">O cadastro Caixa mínimo e dividendos ainda não tem versão gravada.</span>' : ''}</div>
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Regra do Caixa projetado da Modelagem Financeira, com o cadastro <b>Caixa mínimo e dividendos</b> (Parametrização de parceiro › Caixa mínimo, versão vigente em cada mês): o fluxo do mês (carteira + vendas novas a 100% − impostos − repasse − despesas das áreas nos documentos vigentes no ciclo) soma no caixa; na regra de aporte, abaixo do mínimo os sócios cobrem a diferença; o que passar do caixa mínimo mais a reserva para os déficits dos meses seguintes <b>do ano</b> é distribuído. Caixa no início do ano: saldo bancário de hoje no Sienge (sem a conta 1-1, como a Disponibilidade do Balanço), que pode ser trocado abrindo a empresa; o valor trocado ainda não é gravado (as Premissas da etapa 5 gravam). A divisão por sócio vem da Parametrização de parceiro. Empresa sem regra no cadastro (ex.: Moura Leite) não distribui.${R.cmErro ? ` <span style="color:#b91c1c">Cadastro de caixa mínimo não lido: ${esc(R.cmErro)}</span>` : ''}${CM && CM.temVersao && !CM.temVersao() ? ' <span style="color:#b91c1c">O cadastro Caixa mínimo e dividendos ainda não tem versão gravada.</span>' : ''}</div>
         <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
         <thead><tr><th>Distribuição (−) e aporte (+) · R$ mil · 100%</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas}</tbody>
@@ -697,7 +697,7 @@
         const a = ant[k], b = at[k], x = b || a, nome = `${x.dep} · ${tipo[x.tipo] || x.tipo}`;
         if (!a) out.push(`${nome}: documento novo ("${b.nome}")`);
         else if (!b) out.push(`${nome}: o documento lançado não existe mais`);
-        else if (a.id !== b.id) out.push(`${nome}: lançado com "${a.nome}", agora vale "${b.nome}"`);
+        else if (a.id !== b.id) out.push(`${nome}: lançado com "${a.nome}", agora a vigente é "${b.nome}"`);
         else if (a.h !== undefined && a.h !== b.h) out.push(`${nome} ("${b.nome}") mudou depois do lançamento`);
       });
       return out.length ? out : null;
@@ -715,7 +715,7 @@
       this._premC = {};
       const R = this.R, c = this.ciclo();
       if (!R || !c || R.cicloId !== x.cicloId || this.calculando) { if (this.D) { try { this.D.docs = await L().listar(); } catch (e) { /* fica */ } this.render(); } return; }
-      this.calculando = true; this.passo = 'A versão que vale mudou: refazendo o resultado com ela (sem ler o Sienge de novo)…'; this.render();
+      this.calculando = true; this.passo = 'A versão vigente mudou: refazendo o resultado com ela (sem ler o Sienge de novo)…'; this.render();
       try {
         this.D.docs = await L().listar();
         if (x.tipo === 'VENDAS') { R.vendas = await this.vendasNovas(c); R.imp = this.impostos(R); }
@@ -747,7 +747,7 @@
         const deps = Object.values(dd).sort((a, b) => soma(b.m) - soma(a.m));
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('r${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))} <span style="font-weight:400">· caixa no fim do mês</span></td>${this.tdsCaixa(cx)}</tr>
           ${ab ? `${lin('Receitas (carteira + vendas novas, 100%)', rec)}${lin('(−) Impostos', x.imp, true)}${lin('(−) Repasse de parceria', x.rp, true)}
-          ${lin('(−) Despesas das áreas (versões que valem)', x.desp, true)}${deps.map((d) => lin(`${esc(d.dep)} <span class="onc-mini">· ${esc(d.versao)}</span>`, d.m, true, 'padding-left:30px;color:#475569')).join('')}
+          ${lin('(−) Despesas das áreas (versões vigentes)', x.desp, true)}${deps.map((d) => lin(`${esc(d.dep)} <span class="onc-mini">· ${esc(d.versao)}</span>`, d.m, true, 'padding-left:30px;color:#475569')).join('')}
           ${lin('= Resultado do mês', x.fluxo, false, 'font-weight:700')}${temD ? `${lin('(+) Aporte dos sócios', ap)}${lin('(−) Distribuição de lucro', di, true)}` : ''}
           <tr class="nrs-sub"><td style="font-weight:700">Caixa no fim do mês${x.s0.v == null ? ' (sem caixa inicial)' : ''}</td>${this.tdsCaixa(cx)}</tr>` : ''}`;
       }).join('');
@@ -757,14 +757,14 @@
       const tipoN = { DESPESAS: 'Despesas', VENDAS: 'Vendas e distratos', RECEITAS: 'Receitas' };
       const grupos = [...mp.entries()].map(([k, v]) => ({ v, outras: docsC.filter((d) => Lc.chave(d) === k && d._id !== v._id) }))
         .sort((a, b) => (b.outras.length - a.outras.length) || String(a.v.departamento.nome).localeCompare(String(b.v.departamento.nome), 'pt-BR'));
-      const vers = grupos.map((g) => `<tr><td>${esc(g.v.departamento.nome)}</td><td>${esc(tipoN[g.v.tipo] || g.v.tipo)}</td><td title="${esc(Lc.nomeVersao(g.v))}"><b>${esc(Lc.nomeVersao(g.v))}</b> <span style="display:inline-block;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VALENDO</span> <span class="onc-mini">${esc(g.v.status)}</span></td>
-        <td style="white-space:normal">${g.outras.map((o) => `<span style="display:inline-flex;gap:6px;align-items:center;margin:2px 10px 2px 0">${esc(Lc.nomeVersao(o))} <span class="onc-mini">${esc(o.status)}</span>${o.status === 'Aprovado' && podeM ? `<button type="button" class="btn btn-outline" style="height:26px;padding:0 8px;border-color:#ea580c;color:#9a3412;font-weight:700" title="Passa a valer no lugar de &quot;${esc(Lc.nomeVersao(g.v))}&quot;, que continua aprovada e pode voltar" onclick="OrionNovoResultadoApp.marcarAqui('${esc(o._id)}')">★ Marcar como valendo</button>` : ''}</span>`).join('') || '<span class="onc-mini">–</span>'}</td></tr>`).join('');
-      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Resultado e caixa do ciclo, empresa por empresa, a 100%, com a <b>versão que vale</b> de cada documento: receitas (carteira + vendas novas), impostos, repasse, despesas de todas as áreas (sem as linhas 🔒 RESULTADO), distribuição/aporte e caixa. Trocar a versão que vale (aqui embaixo ou no Elaborar) refaz esta conta na hora, sem ler o Sienge de novo. Nada é gravado aqui: o orçamento muda quando a Controladoria clica em Lançar no orçamento.</div>
+      const vers = grupos.map((g) => `<tr><td>${esc(g.v.departamento.nome)}</td><td>${esc(tipoN[g.v.tipo] || g.v.tipo)}</td><td title="${esc(Lc.nomeVersao(g.v))}"><b>${esc(Lc.nomeVersao(g.v))}</b> <span style="display:inline-block;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VIGENTE</span> <span class="onc-mini">${esc(g.v.status)}</span></td>
+        <td style="white-space:normal">${g.outras.map((o) => `<span style="display:inline-flex;gap:6px;align-items:center;margin:2px 10px 2px 0">${esc(Lc.nomeVersao(o))} <span class="onc-mini">${esc(o.status)}</span>${o.status === 'Aprovado' && podeM ? `<button type="button" class="btn btn-outline" style="height:26px;padding:0 8px;border-color:#ea580c;color:#9a3412;font-weight:700" title="Passa a ser a vigente no lugar de &quot;${esc(Lc.nomeVersao(g.v))}&quot;, que continua aprovada e pode voltar" onclick="OrionNovoResultadoApp.marcarAqui('${esc(o._id)}')">★ Definir como vigente</button>` : ''}</span>`).join('') || '<span class="onc-mini">–</span>'}</td></tr>`).join('');
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Resultado e caixa do ciclo, empresa por empresa, a 100%, com a <b>versão vigente</b> de cada documento: receitas (carteira + vendas novas), impostos, repasse, despesas de todas as áreas (sem as linhas 🔒 RESULTADO), distribuição/aporte e caixa. Trocar a versão vigente (aqui embaixo ou no Elaborar) refaz esta conta na hora, sem ler o Sienge de novo. Nada é gravado aqui: o orçamento muda quando a Controladoria clica em Lançar no orçamento.</div>
         <div class="cc-scroll" style="max-height:56vh"><table class="cc-table nrs-tab">${this.colgroup()}
         <thead><tr><th>Caixa no fim do mês · R$ mil · 100% (abra a empresa)</th>${this.thMeses()}<th class="is-right" title="Nas linhas de caixa, o caixa de dezembro; nas outras, a soma do ano">Ano · caixa dez</th></tr></thead><tbody>${linhas}</tbody>
         <tfoot><tr class="nrs-tot"><td>Receitas</td>${this.tdsMeses(tot.rec)}</tr><tr class="nrs-tot"><td>(−) Impostos, repasse e despesas das áreas</td>${this.tdsMeses(tot.imp.map((v, i) => v + tot.rep[i] + tot.desp[i]), true)}</tr><tr class="nrs-tot"><td>= Resultado</td>${this.tdsMeses(tot.fl)}</tr><tr class="nrs-tot"><td>(+) Aporte (−) Distribuição</td>${this.tdsMeses(tot.ap.map((v, i) => v - tot.di[i]))}</tr><tr class="nrs-tot"><td>Caixa no fim do mês (empresas com caixa inicial)</td>${this.tdsCaixa(tot.cx)}</tr></tfoot></table></div>
-        <h4 style="margin:14px 0 6px;color:#105436">Versões que valem neste cálculo</h4>
-        <div class="cc-scroll" style="max-height:40vh"><table class="cc-table"><colgroup><col style="width:170px"><col style="width:140px"><col style="width:360px"><col></colgroup><thead><tr><th>Departamento</th><th>Tipo</th><th>Versão que vale</th><th>Outras versões do ciclo</th></tr></thead><tbody>${vers || '<tr><td colspan="4" style="text-align:center;padding:14px">Nenhum documento no ciclo.</td></tr>'}</tbody></table></div>${this.avisoTrav()}`;
+        <h4 style="margin:14px 0 6px;color:#105436">Versões vigentes neste cálculo</h4>
+        <div class="cc-scroll" style="max-height:40vh"><table class="cc-table"><colgroup><col style="width:170px"><col style="width:140px"><col style="width:360px"><col></colgroup><thead><tr><th>Departamento</th><th>Tipo</th><th>Versão vigente</th><th>Outras versões do ciclo</th></tr></thead><tbody>${vers || '<tr><td colspan="4" style="text-align:center;padding:14px">Nenhum documento no ciclo.</td></tr>'}</tbody></table></div>${this.avisoTrav()}`;
     },
 
     // ---------- etapa 5: premissas e lançar no orçamento (18/12/2026) ----------
@@ -877,7 +877,7 @@
       const nomeAcao = { criar: 'Cria em Rascunho', atualizar: 'Atualiza (Rascunho)', pular: 'Não mexe (peça a devolução)', nada: 'Nada a lançar' };
       const fR = (v) => (v / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const nOk = plano.filter((x) => x.acao === 'criar' || x.acao === 'atualizar').length;
-      const html = `<p style="white-space:normal">Vai para os documentos do ciclo <b>${esc(window.OrionNovoCiclos.rotulo(c))}</b>, na versão que vale de cada departamento e tipo, em linhas "${OBS}" que a área não edita (🔒 RESULTADO). Valores a 100%, por centro (a parte do parceiro no centro dele). ${trav.size ? `Meses de realizado ou fechados (${[...trav].sort((a, b) => a - b).map((x) => MESES[x - 1]).join(', ')}) ficam como estão.` : 'Todos os meses estão abertos.'} Linhas do resultado de antes que não vêm mais ficam zeradas nos meses abertos. Empresas calculadas: ${emps.size}${this.emp ? ' (só a escolhida: as outras empresas não mudam)' : ''}.</p>
+      const html = `<p style="white-space:normal">Vai para os documentos do ciclo <b>${esc(window.OrionNovoCiclos.rotulo(c))}</b>, na versão vigente de cada departamento e tipo, em linhas "${OBS}" que a área não edita (🔒 RESULTADO). Valores a 100%, por centro (a parte do parceiro no centro dele). ${trav.size ? `Meses de realizado ou fechados (${[...trav].sort((a, b) => a - b).map((x) => MESES[x - 1]).join(', ')}) ficam como estão.` : 'Todos os meses estão abertos.'} Linhas do resultado de antes que não vêm mais ficam zeradas nos meses abertos. Empresas calculadas: ${emps.size}${this.emp ? ' (só a escolhida: as outras empresas não mudam)' : ''}.</p>
         ${avisos.map((a) => `<div class="onc-aviso is-erro" style="margin:4px 0">${esc(a)}</div>`).join('')}
         <div class="cc-scroll" style="max-height:50vh"><table class="cc-table"><colgroup><col style="width:180px"><col style="width:90px"><col style="width:150px"><col style="width:120px"><col style="width:120px"><col style="width:110px"><col style="width:170px"><col></colgroup>
         <thead><tr><th>Departamento</th><th>Tipo</th><th>Documento</th><th class="is-right">Hoje (resultado)</th><th class="is-right">Calculado</th><th class="is-right">Diferença</th><th>O que acontece</th><th>Avisos</th></tr></thead>
