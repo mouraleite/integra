@@ -366,7 +366,7 @@
     },
 
     /** Gráfico de linhas simples (SVG) do caixa mês a mês. */
-    svgCaixa(rs) {
+    svgCenarios(rs) {
       const cores = ['#1f3864', '#c0504d', '#9bbb59', '#f79646', '#8064a2', '#4bacc6'];
       const W = 900, H = 260, pl = 50, pr = 10, pt = 10, pb = 24;
       const todos = rs.flatMap((r) => r.serie.map((p) => p.v));
@@ -425,7 +425,7 @@
         <p>Mesma simulação do Caixa projetado, só a Moura Leite, em R$ milhões, de 2027 a 2035 (horizonte da apresentação; a aba Caixa projetado vai até 2055). ${this.esc(this.textoPonte())} <b>Captação máxima, sem juros</b>: o quanto o caixa fica abaixo de zero no pior mês (sem custo de captação). Lançamentos por ano: cada produto conta uma vez no mês em que lança (as duas linhas do Parque Cidade II contam uma). Os números seguem o Integra e podem diferir da apresentação feita fora dele.</p>
         <div style="margin-bottom:8px">${chk}</div>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">R$ milhões</th>${rs.map((r) => `<th>${this.esc(r.nome)}</th>`).join('')}</tr></thead><tbody>${corpo}</tbody></table></div>
-        <h4 style="margin:12px 0 4px">Caixa da Moura Leite no fim de cada mês (R$ milhões)</h4>${this.svgCaixa(rs)}
+        <h4 style="margin:12px 0 4px">Caixa da Moura Leite no fim de cada mês (R$ milhões)</h4>${this.svgCenarios(rs)}
         <h4 style="margin:12px 0 4px">Lançamentos por ano</h4><div class="mf-scroll"><table class="cc-table mf-tab"><tbody>${porAno}</tbody></table></div>
         ${adiados}</div>`;
     }
