@@ -75,7 +75,7 @@
         const r0 = V.calcular(V.faseDoDoc(d, i), null, this.vvTaxas);
         if (visao === "consolidado") return r0;
         const cons = r0.monthly_cashflow || [], emp = r0.monthly_cashflow_empreendedor || cons;
-        const fl = visao === "empreendedor" ? emp : cons.map((c, j) => { const e = emp[j] || {}, o = {}; Object.keys(c).forEach((kk) => { o[kk] = typeof c[kk] === "number" ? c[kk] - (Number(e[kk]) || 0) : c[kk]; }); return o; });
+        const fl = this.fluxoVisao(cons, emp, visao, visao === "mldu" ? this.pctMlduDoc(doc).p : null) || [];
         return Object.assign({}, r0, { monthly_cashflow: fl });
       });
     },
@@ -84,7 +84,7 @@
       const V = window.OrionViabilidadeCalc;
       if (!V || !this.vvTaxas) return null;
       const visao = visaoForcada || this.vvVisao || "consolidado";
-      const k = doc._id + "|" + (doc.versao || 0) + "|" + (doc.atualizado_em || "") + "|" + visao;
+      const k = doc._id + "|" + (doc.versao || 0) + "|" + (doc.atualizado_em || "") + "|" + visao + (visao === "mldu" ? "|" + this.mlduSig() : "");
       if (this.vvMemo[k]) return this.vvMemo[k];
       const fases = this.vvFases(doc);
       const rs = this.vvFluxos(doc, visao);
@@ -170,7 +170,7 @@
       const alvo = (id && l.some((r) => r.id === id) ? id : null) || (this.aberto && l.some((r) => r.id === this.aberto) ? this.aberto : null) || (this.vvItem && l.some((r) => r.id === this.vvItem) ? this.vvItem : null)
         || ((l[0] || {}).id);
       this.telaVV = true; this.vvItem = alvo || null; this.vvAberto = true; this.aberto = null; this.comoLemos = false;
-      if (this.vvVisao !== "empreendedor" && this.vvVisao !== "parceiro") this.vvVisao = "empreendedor";
+      if (["empreendedor", "parceiro", "mldu"].indexOf(this.vvVisao) < 0) this.vvVisao = "empreendedor";
       this.render(); window.scrollTo(0, 0);
       if (typeof this.garantirParcerias === "function") Promise.resolve(this.garantirParcerias()).then(() => { if (this.telaVV) this.render(); }).catch(() => {});
     },
@@ -179,7 +179,7 @@
       const item = l.find((r) => r.id === this.vvItem);
       // 07/12/2026: mesma barra da aba Empreendimentos (só o nome do empreendimento, sem o código interno da obra)
       const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: r.nome })), selectedId: this.vvItem || "", largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." }) : "";
-      const visSel = window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVvVisao(this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${(this.vvVisao || "empreendedor") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`);
+      const visSel = window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVvVisao(this.value)">${this.opcoesVisao(this.vvVisao || "empreendedor")}</select>`);
       const barra = `<div class="oac-nao-imprime">${window.OrionFiltros.grade([{ campos: [`<div class="ofg-f ofg-span2">${sel}</div>`, visSel] }],
           `${item ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrir('${this.esc(item.id)}')">Abrir em Empreendimentos</button>` : ""}
             <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: "ofg-acao3" })}</div>`;
@@ -377,6 +377,7 @@
       const prev = this.vvPrevisto(doc);
       const ac = this.vvAcomp(item);
       if (!ac) return `<div id="oob-vv" class="oac-card" style="overflow:visible;margin-top:16px">${titulo}<div style="padding:16px;color:#64748b;font-size:0.82rem">Viabilidade ligada: <b>${this.esc(doc.project_name)}</b>. Clique em <b>Atualizar com o Sienge</b> para ler o caixa da obra e montar a comparação.${this.vvPodeVincular() ? ` <button type="button" class="btn oac-out" style="height:30px;padding:0 10px;margin-left:8px" onclick="OrionObrasApp.vvDesvincular('${this.esc(doc._id)}')">✕ Desvincular</button>` : ""}</div></div>`;
+      if (this.vvVisao === "mldu" && this.semMldu(item)) return `<div id="oob-vv" class="oac-card" style="margin-top:16px">${titulo}<div style="padding:20px;text-align:center;color:#92400e">${this.esc(this.textoMldu(item))}</div></div>`;
       if (!prev || !ac) return `<div id="oob-vv" class="oac-card" style="overflow:visible;margin-top:16px;scroll-margin-top:16px">${titulo}<div style="padding:20px;text-align:center;color:#64748b"><div class="spinner" style="margin:0 auto 8px"></div>Calculando a viabilidade…</div></div>`;
       const R = (v) => this.R$(Math.abs(v || 0) < 0.5 ? 0 : v);
       const N0 = (v) => (Math.abs(v || 0) < 0.5 ? "—" : Math.round(v).toLocaleString("pt-BR"));
@@ -432,7 +433,7 @@
       }).join("");
       const kp = (t, v, a) => `<div style="border:1px solid #dfe9e3;border-radius:8px;padding:8px 10px;background:#fff"><div style="font-size:0.64rem;color:#64748b;font-weight:700;text-transform:uppercase">${t}</div><div style="font-size:0.85rem;font-weight:800;color:#1c2e24">${v} <span style="color:#94a3b8;font-weight:600">→</span> ${a}</div><div style="font-size:0.64rem;color:#64748b">viabilidade → acompanhamento</div></div>`;
       return `<div id="oob-vv" class="oac-card" style="overflow:visible;margin-top:16px;scroll-margin-top:16px">${titulo}
-        <div style="display:flex;gap:12px;align-items:flex-start;padding:0 16px 6px">        <div style="flex:1;font-size:0.72rem;color:#6b8474">Viabilidade <b>${this.esc(doc.project_name)}</b> (aprovada${doc.versao_de ? ", cenário" : ""}) · ${this.vvFases(doc).length} fase(s) · mês 1 = ${ini ? this.esc(ini.split("-").reverse().join("/")) : "sem data (o por ano fica vazio)"} · ligada ao centro ${this.esc(doc.obra_cc)}. Viabilidade e acompanhamento na visão ${{ consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[this.vvVisao || "consolidado"]}, com a projeção do estoque. Semáforo: custo acima do previsto ou receita/lucro abaixo ficam em vermelho.</div>
+        <div style="display:flex;gap:12px;align-items:flex-start;padding:0 16px 6px">        <div style="flex:1;font-size:0.72rem;color:#6b8474">Viabilidade <b>${this.esc(doc.project_name)}</b> (aprovada${doc.versao_de ? ", cenário" : ""}) · ${this.vvFases(doc).length} fase(s) · mês 1 = ${ini ? this.esc(ini.split("-").reverse().join("/")) : "sem data (o por ano fica vazio)"} · ligada ao centro ${this.esc(doc.obra_cc)}. Viabilidade e acompanhamento na visão ${this.nomeVisao(this.vvVisao).de}, com a projeção do estoque.${this.vvVisao === "mldu" ? " " + this.esc(this.textoMldu(item)) : ""} Semáforo: custo acima do previsto ou receita/lucro abaixo ficam em vermelho.</div>
           ${this.vvPodeVincular() ? `<button type="button" class="btn oac-out oac-nao-imprime" style="height:32px;padding:0 12px;white-space:nowrap;flex-shrink:0" ${this.vvGravando ? "disabled" : ""} title="Tira o centro de custo da obra desta viabilidade" onclick="OrionObrasApp.vvDesvincular('${this.esc(doc._id)}')">${this.vvGravando ? "Gravando…" : "✕ Desvincular"}</button>` : ""}</div>
         ${this.vvMsg ? `<div style="padding:0 16px 6px;font-size:0.75rem;color:#105436">${this.esc(this.vvMsg)}</div>` : ""}
         <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:6px 16px 10px">
@@ -444,7 +445,7 @@
           <div><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Fluxo de caixa por ano <span style="font-weight:600;color:#6b8474;text-transform:none">(R$)</span></div>
             <div class="cc-scroll" style="max-height:420px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Ano</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanh.</th><th class="is-right">Diferença</th><th class="is-right">Acum. viab.</th><th class="is-right">Acum. acomp.</th></tr></thead>
             <tbody>${anosT || `<tr><td colspan="6" style="text-align:center;padding:14px">Sem mês 1 na viabilidade.</td></tr>`}${anos.length ? `<tr class="oob-total"><td>Total</td><td class="is-right">${N0(acV)}</td><td class="is-right">${N0(acA)}</td><td class="is-right">${N0(acA - acV)}</td><td></td><td></td></tr>` : ""}</tbody></table></div></div></div>
-        <div style="padding:0 16px 16px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Indicadores <span style="font-weight:600;color:#6b8474;text-transform:none">(viabilidade aprovada × acompanhamento com projeção, na visão ${{ consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[this.vvVisao || "consolidado"]}; verde melhor, vermelho pior que a viabilidade)</span></div>
+        <div style="padding:0 16px 16px"><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Indicadores <span style="font-weight:600;color:#6b8474;text-transform:none">(viabilidade aprovada × acompanhamento com projeção, na visão ${this.nomeVisao(this.vvVisao).de}; verde melhor, vermelho pior que a viabilidade)</span></div>
           <div class="cc-scroll"><table class="cc-table" style="font-size:0.78rem"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:160px"></colgroup>
           <thead><tr><th>Indicador</th><th class="is-right">Viabilidade</th><th class="is-right">Acompanhamento</th><th class="is-right">Diferença</th></tr></thead><tbody>${indT}</tbody></table></div>
           <div style="font-size:0.68rem;color:#6b8474;margin-top:4px">Payback, período de exposição e vida contam meses a partir do mês 1 de cada fluxo (viabilidade: mês 1 = ${ini ? this.esc(ini.split("-").reverse().join("/")) : "sem data"}; acompanhamento: primeiro mês com movimento — realizado, em aberto ou projeção).</div></div></div>`;

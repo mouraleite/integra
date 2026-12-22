@@ -45,6 +45,7 @@ const OrionObrasDfcApp = {
     if (!cache) return { g, semDados: true };
     // o mesmo cálculo do Acompanhamento (aba Empreendimentos), na visão de parceria escolhida
     const visao = g.tipo === "obra" || g.membros ? this.visao : "consolidado";
+    if (visao === "mldu" && O.semMldu(g)) return { g, semDados: true, motivo: O.textoMldu(g) };
     const acts = O.actsDe(g, visao, false);
     const lista = O.actsDe(g, visao, true);
     const tma = O.tmaDe(g.membros.map((m) => m.cc));
@@ -75,6 +76,7 @@ const OrionObrasDfcApp = {
     if (!doc) return { g, semDados: true, viab: true, motivo: "A viabilidade deste produto não foi encontrada." };
     if (!O.vvTaxas || typeof O.vvFluxos !== "function") return { g, semDados: true, viab: true, motivo: "Lendo as taxas do funding…" };
     const visao = this.visao;
+    if (visao === "mldu" && O.semMldu(g)) return { g, semDados: true, viab: true, motivo: O.textoMldu(g) };
     const rs = O.vvFluxos(doc, visao) || [];
     const prev = O.vvPrevisto(doc, visao) || {};
     const ini = O.vvInicio(doc);
@@ -110,7 +112,7 @@ const OrionObrasDfcApp = {
     const d = this.montar();
     if (!d || d.semDados || typeof XLSX === "undefined") return;
     const cols = this.colunas(d);
-    const lin = [["Código", "Descrição"].concat(cols.map((c) => c.rot)).concat(["Total"])];
+    const lin = [[`${d.g.nome} · visão ${this.O().nomeVisao(d.visao).titulo}`], ["Código", "Descrição"].concat(cols.map((c) => c.rot)).concat(["Total"])];
     d.linhas.forEach((l) => {
       lin.push([l.codigo, l.descricao].concat(cols.map((c) => Math.round((c.ano ? l.valores[c.ano] : l.valores_mes[c.mes]) || 0))).concat([Math.round(this.totalVis(l, cols))]));
       l.planos.forEach((p) => lin.push(["", "   " + p.descricao].concat(cols.map((c) => Math.round((c.ano ? p.valores[c.ano] : p.valores_mes[c.mes]) || 0))).concat([Math.round(this.totalVis(p, cols))])));
@@ -147,7 +149,7 @@ const OrionObrasDfcApp = {
     const d = this.montar();
     let corpo = "";
     if (!d) corpo = `<div style="padding:20px;color:#64748b">${lista.length ? "Escolha o empreendimento." : todos.length ? "Nenhum empreendimento nesta categoria." : "Nenhuma obra acompanhada. Faça a carga do Órion (parte 5)."}</div>`;
-    else if (d.semDados) corpo = `<div style="padding:20px;text-align:center;color:#64748b">${d.viab ? this.esc(d.motivo || "") : "Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b>."}</div>`;
+    else if (d.semDados) corpo = `<div style="padding:20px;text-align:center;color:#64748b">${d.viab || d.motivo ? this.esc(d.motivo || "") : "Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b>."}</div>`;
     else {
       const cols = this.colunas(d);
       const cf = d.conferencia;
@@ -181,10 +183,10 @@ const OrionObrasDfcApp = {
         if (ab) l.planos.forEach((p) => { rows += `<tr><td style="padding-left:${28 + l.nivel * 16}px;color:#475569">${this.esc(p.descricao)}</td>${cols.map((c) => { const v = (c.ano ? p.valores[c.ano] : p.valores_mes[c.mes]) || 0; return `<td class="is-right" style="${v < -0.5 ? "color:#b91c1c" : ""}">${this.R$(v)}</td>`; }).join("")}<td class="is-right">${this.R$(this.totalVis(p, cols))}</td></tr>`; });
       });
       const M = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-      const visTxt = { consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[d.visao] || d.visao;
+      const visTxt = O.nomeVisao(d.visao).de + (d.visao === "mldu" ? " (" + O.textoMldu(d.g).replace(/\.$/, "") + ")" : "");
       const rodape = d.viab ? `${this.esc(d.g.nome)} · ${this.esc(d.g.cidade)} · ${this.esc(d.g.categoria)} · fluxo da viabilidade aprovada "${this.esc(d.doc.project_name || "")}" · mês 1 = ${M[Number(d.ini.slice(5, 7)) - 1]}/${d.ini.slice(0, 4)} · visão ${this.esc(visTxt)} · visão DFC do Integra · entradas +, saídas − (valores em R$). Os planos "Viabilidade: …" são as linhas do fluxo da viabilidade (as receitas já sem a comissão). Clique no grupo para ver os planos.` : "";
       corpo = d.viab ? `${conf}<div style="font-size:0.7rem;color:#64748b;margin-bottom:6px">${rodape}</div>
-        <div class="cc-scroll" style="max-height:70vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:320px">Categoria / plano</th>${cols.map((c) => `<th class="is-right">${c.rot}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${rows}</tbody></table></div>` : `${conf}${O.avisoOrcadoMkt && O.avisoOrcadoMkt(d.g) ? `<div style="font-size:0.72rem;margin-bottom:4px">${O.avisoOrcadoMkt(d.g)}</div>` : ""}<div style="font-size:0.7rem;color:#64748b;margin-bottom:6px">${this.esc(d.g.nome)} · ${this.esc(d.g.cidade)} · centros ${d.g.membros.map((m) => this.esc(m.cc)).join(", ")} · lido do Sienge em ${new Date(d.cache.em).toLocaleString("pt-BR")} · visão ${this.esc({ consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[d.visao] || d.visao)} · visão DFC do Integra · entradas +, saídas − (valores em R$). A projeção do estoque aparece nos planos "Projeção: …". Clique no grupo para ver os planos.${d.sem_mes && d.sem_mes.n ? ` ${d.sem_mes.n} lançamento(s) sem mês (R$ ${this.R$(d.sem_mes.valor)}) entram no lucro mas não aparecem em nenhuma coluna.` : ""}</div>
+        <div class="cc-scroll" style="max-height:70vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:320px">Categoria / plano</th>${cols.map((c) => `<th class="is-right">${c.rot}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${rows}</tbody></table></div>` : `${conf}${O.avisoOrcadoMkt && O.avisoOrcadoMkt(d.g) ? `<div style="font-size:0.72rem;margin-bottom:4px">${O.avisoOrcadoMkt(d.g)}</div>` : ""}<div style="font-size:0.7rem;color:#64748b;margin-bottom:6px">${this.esc(d.g.nome)} · ${this.esc(d.g.cidade)} · centros ${d.g.membros.map((m) => this.esc(m.cc)).join(", ")} · lido do Sienge em ${new Date(d.cache.em).toLocaleString("pt-BR")} · visão ${this.esc(visTxt)} · visão DFC do Integra · entradas +, saídas − (valores em R$). A projeção do estoque aparece nos planos "Projeção: …". Clique no grupo para ver os planos.${d.sem_mes && d.sem_mes.n ? ` ${d.sem_mes.n} lançamento(s) sem mês (R$ ${this.R$(d.sem_mes.valor)}) entram no lucro mas não aparecem em nenhuma coluna.` : ""}</div>
         <div class="cc-scroll" style="max-height:70vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:320px">Categoria / plano</th>${cols.map((c) => `<th class="is-right">${c.rot}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
     const anosDisp = d && !d.semDados ? d.anos : [];
@@ -196,7 +198,7 @@ const OrionObrasDfcApp = {
           ? `<div class="ofg-f ofg-span3">${MlSelectUnico.html({ id: "odfc-emp", label: "Empreendimento", items: lista.map((g) => ({ id: g.id, label: `${g.cidade} - ${g.nome}` })), selectedId: this.id || "", semId: true, semSeta: true, placeholder: "Digite o nome ou escolha na lista..." })}</div>`
           : window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span3"),
         window.OrionFiltros.campo("Categoria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('cat', this.value)"><option value="">Todas categorias</option>${[...new Set(todos.map((g) => g.categoria).filter(Boolean))].sort().map((c) => `<option ${c === this.cat ? "selected" : ""}>${this.esc(c)}</option>`).join("")}</select>`),
-        window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`),
+        window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${O.opcoesVisao(this.visao)}</select>`),
         window.OrionFiltros.campo("Período", window.OrionFiltros.seg([["ano", "Ano", "OrionObrasDfcApp.set('periodo', 'ano')"], ["mes", "Mês", "OrionObrasDfcApp.set('periodo', 'mes')"]], this.periodo)),
         this.periodo === "mes" && anosDisp.length ? window.OrionFiltros.campo("Anos", `<div class="ofg-chips" style="min-height:40px">${anosDisp.map((a) => `<button type="button" class="btn ${this.anos.indexOf(a) >= 0 ? "btn-primary" : "btn-secondary"}" onclick="OrionObrasDfcApp.alternarAno('${a}')">${a}</button>`).join("")}</div>`, "ofg-span3") : ""] }],
         // 16/12/2026 (pedido do Marcelo): barra alinhada: filtros numa linha (empreendimento mais largo), botões na linha de baixo à direita,

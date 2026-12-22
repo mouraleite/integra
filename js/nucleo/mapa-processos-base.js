@@ -11124,7 +11124,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Filtra por empreendimento, categoria e status e escolhe a visão (consolidado, empreendedor, parceiro)."
+       "texto": "Filtra por empreendimento, categoria e status e escolhe a visão de parceria (empreendedor, parceiro ou MLDU)."
       },
       {
        "tipo": "decisao",
@@ -11135,6 +11135,10 @@ window.MAPA_PROCESSOS_BASE = {
       {
        "tipo": "integracao",
        "texto": "Lê no Sienge vendas e distratos, caixa realizado e contas a receber e a pagar em aberto do centro."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Aplica a visão: parte do parceiro pela Parametrização ou pela viabilidade; MLDU = empreendedor × % da Moura Leite. O VGV bruto fica em 100%."
       },
       {
        "tipo": "sistema",
@@ -11158,13 +11162,24 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
-      "Visão parceiro sem rateio configurado fica sem números"
+      "Visão parceiro sem rateio configurado fica sem números",
+      "Visão MLDU sem % da Moura Leite cadastrado mostra traço e o motivo"
      ],
      "origem": [
       "js/orcamento/orion-obras.js: carregarBase, incluirLoteamentosNovos, atualizar, lerCentro",
       "js/orcamento/orion-obras-tela.js"
      ],
      "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "A visão MLDU usa o % da Moura Leite do cadastro de Empresas (obras e produtos em SPE)."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-indices-premissas",
+       "tipo": "depende",
+       "texto": "A visão MLDU do Land Bank usa a Moura Leite em Percentuais dos empreendimentos."
+      },
       {
        "para": "viabilidade.configurar-premissas-e-obras",
        "tipo": "depende",
@@ -11192,7 +11207,7 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "Escolhe o empreendimento."
+       "texto": "Escolhe o empreendimento e a visão de parceria (empreendedor, parceiro ou MLDU)."
       },
       {
        "tipo": "decisao",
@@ -11230,6 +11245,11 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "ligacoes": [
       {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "A visão MLDU usa o % da Moura Leite do cadastro de Empresas (obras e produtos em SPE)."
+      },
+      {
        "para": "viabilidade.aprovar-viabilidade",
        "tipo": "depende",
        "texto": "Só compara com viabilidade aprovada."
@@ -11255,7 +11275,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Escolhe o empreendimento, a visão e o período (ano ou mês)."
+       "texto": "Escolhe o empreendimento, a visão de parceria (empreendedor, parceiro ou MLDU) e o período (ano ou mês)."
       },
       {
        "tipo": "sistema",
@@ -11288,6 +11308,11 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-obras-dfc.js: init, montar, atualizar, exportar"
      ],
      "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "A visão MLDU usa o % da Moura Leite do cadastro de Empresas (obras e produtos em SPE)."
+      },
       {
        "para": "viabilidade.acompanhar-empreendimentos",
        "tipo": "depende",

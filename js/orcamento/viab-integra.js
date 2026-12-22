@@ -110,7 +110,7 @@
       const ctx = { tela: T.nome, filtros: this.filtros(root), cartoes: this.cartoes(root), tabelas: this.tabelas(root) };
       if (tela === "obras") {
         const O = window.OrionObrasApp;
-        ctx.como_ler = "Valores em reais como a tela mostra (R$, mi = milhões). Visão de parceria: Empreendedor (parte da Moura Leite) ou Parceiro. Na Visão Geral, a tabela 'Indicadores' tem uma coluna por empreendimento. Obras com viabilidade ligada mostram os números da viabilidade; as outras, Sienge (realizado) + projeção. '—' = sem dado.";
+        ctx.como_ler = "Valores em reais como a tela mostra (R$, mi = milhões). Visão de parceria: Empreendedor, Parceiro ou MLDU (parte da Moura Leite dentro do empreendedor); o VGV bruto é sempre 100% do empreendimento. Na Visão Geral, a tabela 'Indicadores' tem uma coluna por empreendimento. Obras com viabilidade ligada mostram os números da viabilidade; as outras, Sienge (realizado) + projeção. '—' = sem dado.";
         if (O) {
           ctx.parte = O.editor ? "Configurar obras" : O.aberto ? "Detalhe do empreendimento" : "Visão Geral";
           ctx.visao = O.aberto ? O.visao : O.visaoVG;
@@ -173,7 +173,7 @@
       if (tela === "dfc" && c.filtros) { const e = Object.entries(c.filtros).find(([k]) => /empreend/i.test(k)); if (e) p.push(e[1]); }
       if (c.filtros && c.filtros.aba_aberta) p.push(c.filtros.aba_aberta);
       if (c.curvas_do_tipo) { const P = window.OrionPremissasApp, g = P && (P.TIPOS_GRUPO || []).find((x) => x.k === c.curvas_do_tipo.tipo); p.push("Curvas padrão · " + (g ? g.t : c.curvas_do_tipo.tipo === "todas" ? "Todas" : c.curvas_do_tipo.tipo)); }
-      if (c.visao) p.push("visão " + ({ empreendedor: "Empreendedor", parceiro: "Parceiro", consolidado: "Consolidada" }[c.visao] || c.visao));
+      if (c.visao) p.push("visão " + ({ empreendedor: "Empreendedor", parceiro: "Parceiro", mldu: "MLDU", consolidado: "Consolidada" }[c.visao] || c.visao));
       return p.filter(Boolean).join(" · ");
     },
     sugestoes(tela) {

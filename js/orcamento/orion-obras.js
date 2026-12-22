@@ -92,6 +92,7 @@ const OrionObrasApp = {
       this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
       await this.garantirParcerias();
       this.garantirImpostosEmpresa(); // em segundo plano: quando chegar, a tela redesenha com o imposto pago rateado
+      this.garantirPercMldu(); // em segundo plano: % da Moura Leite no Land Bank para a visão MLDU (22/12/2026)
       this.garantirOrcadoMkt(); // em segundo plano: marketing e comercial do ano seguinte pelo orçado (21/12/2026)
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
@@ -404,8 +405,10 @@ const OrionObrasApp = {
     // 21/12/2026 (decisão do Marcelo): o repasse aos sócios de uma sociedade (ex.: família Vercellino, empresa 13) é pago em centros
     // dos sócios, fora das obras; entra como repasse ao parceiro nas visões Empreendedor e Consolidada (repasseSociosRealizados/Linhas).
     // Só a comparação com a viabilidade (semRepasse pedido pela tela) o tira.
-    const comSocios = !(opts && opts.semRepasse) && visao !== "parceiro";
-    opts = Object.assign({}, opts || {}, visao === "empreendedor" || visao === "parceiro" ? { semRepasse: true } : {});
+    // 22/12/2026: na visão MLDU também ficam fora: o % da Moura Leite na sociedade já é a parte dela sem os outros sócios.
+    if (visao === "mldu" && this.semMldu(g)) return null;
+    const comSocios = !(opts && opts.semRepasse) && visao !== "parceiro" && visao !== "mldu";
+    opts = Object.assign({}, opts || {}, visao === "empreendedor" || visao === "parceiro" || visao === "mldu" ? { semRepasse: true } : {});
     const ehRepasse = (r) => r && r.tipo === "OUTCOME" && !(r.repasseSocio && comSocios) && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
@@ -844,6 +847,97 @@ const OrionObrasApp = {
     const alvo = parc ? parc.cc : this.centroAlvo(g);
     return { [alvo]: Object.entries(rp).map(([mes, v]) => ({ tipo: "OUTCOME", categoria: `Repasse projetado ao parceiro (${String(par.pct).replace(".", ",")}%, regra da Prestação de Contas)`, plano: "", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes, valor: Math.round(v * 100) / 100, projetado: "repasse" })) };
   },
+  /* ---------- visões de parceria: nomes e % da MLDU (22/12/2026, pedido do Marcelo) ---------- */
+  NOME_VISAO: { consolidado: { curto: "consolidado", de: "consolidada", titulo: "Consolidada" }, empreendedor: { curto: "empreendedor", de: "do empreendedor", titulo: "Empreendedor" }, parceiro: { curto: "parceiro", de: "do parceiro", titulo: "Parceiro" }, mldu: { curto: "MLDU", de: "da MLDU", titulo: "MLDU" } },
+  nomeVisao(v) { return this.NOME_VISAO[v] || this.NOME_VISAO.consolidado; },
+  opcoesVisao(sel) { return ["empreendedor", "parceiro", "mldu"].map((v) => `<option value="${v}" ${sel === v ? "selected" : ""}>${this.nomeVisao(v).titulo}</option>`).join(""); },
+  /**
+   * MLDU = números do empreendedor × parte da Moura Leite dentro do empreendedor (decisões do Marcelo, 22/12/2026):
+   *  - obra do Sienge (e viabilidade ligada a ela): % MLDU da empresa do centro no cadastro de Empresas;
+   *  - Land Bank: % final da Moura Leite em Percentuais dos empreendimentos ÷ % do empreendedor na viabilidade (até 100%);
+   *  - Land Bank feito numa SPE (Terras de Itu, Parque Cidade II): % MLDU da empresa, sobre a parte do empreendedor;
+   *  - Zarif: a parte do empreendedor é toda da MLDU enquanto não houver linha em Percentuais.
+   * Sem %: a visão MLDU mostra "–" e o motivo; nada é estimado. A ligação é pelo nome do produto; produto novo precisa de linha aqui
+   * ou do mesmo nome em Percentuais.
+   */
+  MLDU_PRODUTOS: [[/\bTERRAS DE ITU\b/, { empresa: "4" }], [/\bPARQUE CIDADE II\b/, { empresa: "17" }], [/\bZARIF\b/, { busca: "ZARIF", padrao: 1 }],
+    [/\bGRANJA\b/, { cod: "16900" }], [/\bFAZENDA CERRADO\b/, { cod: "15900" }], [/\bBACIA DA CASCATA\b/, { cod: "16300" }], [/\bPARQUE CIDADE III\b/, { cod: "16500" }],
+    [/\bPIRAPITINGUI I\b/, { cod: "15400" }], [/\bPIRAPITINGUI II\b/, { cod: "15400 - P2" }], [/\bPIRAPITINGUI III\b/, { cod: "15400 - P3" }],
+    [/\bIGAVETA\b/, { cod: "15700" }], [/\bVALE DO ABAETE\b/, { cod: "15500" }], [/\bELLENCO\b/, { cod: "20004" }], [/\bMADUREIRA\b/, { cod: "16000" }], [/\bFAMILIA MENDONCA\b/, { cod: "15200" }],
+    [/\bMARCELO TOLEDO FASE I\b/, { cod: "20002" }], [/\bMARCELO TOLEDO FASE II\b/, { cod: "20003" }], [/\bMIRANTE DA SERRA\b/, { cod: "20001" }],
+    [/\bRAMOS II\b/, { cod: "16200" }], [/\bRAMOS III\b/, { cod: "16700" }], [/\bSHIGUENO\b/, { cod: "15800" }], [/\bGASTAO\b/, { cod: "16400" }], [/\bTRIADE\b/, { cod: "20005" }]],
+  normProduto(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^\s*\d{2}\/\d{2}\/\d{4}\s*-\s*/, "").replace(/[^A-Z0-9]+/g, " ").trim(); },
+  empresasCad() {
+    try { if (typeof EmpresasState !== "undefined" && EmpresasState.customFields && Object.keys(EmpresasState.customFields).length) return EmpresasState.customFields; return JSON.parse(localStorage.getItem("crm_empresas_custom") || "{}") || {}; } catch (e) { return {}; }
+  },
+  txtPct(p) { return (p * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%"; },
+  pctMlduEmpresa(id) {
+    const x = this.empresasCad()[String(id || "")] || {}, b = x.percentual_mldu;
+    const v = typeof b === "string" ? Number(b.replace(/\s|%/g, "").replace(",", ".")) : Number(b);
+    return v > 0 && v <= 100 ? { p: v / 100, fonte: `empresa ${id}${x.nome_usual ? " (" + x.nome_usual + ")" : ""}: ${this.txtPct(v / 100)}, cadastro de Empresas` } : { p: null, fonte: id ? `empresa ${id} sem % MLDU no cadastro de Empresas` : "centro sem empresa no cadastro" };
+  },
+  /** % MLDU de um centro de custo: o da empresa dele (centro sem empresa no cadastro: a mais comum dos outros centros da mesma obra). */
+  pctMlduCc(cc) {
+    let emp = this.empresaDoCc(cc);
+    if (!emp) Object.values(this.cache || {}).some((s) => (s.centros || []).some((c) => String(c.cc) === String(cc) && c.entrada && c.entrada.empresa && (emp = String(c.entrada.empresa))));
+    if (!emp) {
+      const n = {}, g = (this.grupos || []).find((x) => (x.membros || []).some((m) => String(m.cc) === String(cc)));
+      ((g && g.membros) || []).forEach((m) => { const e = this.empresaDoCc(m.cc); if (e) n[e] = (n[e] || 0) + 1; });
+      emp = (Object.entries(n).sort((x, y) => y[1] - x[1])[0] || [""])[0];
+    }
+    return this.pctMlduEmpresa(emp);
+  },
+  /** % MLDU de uma viabilidade: { p (0 a 1, ou null), fonte }. */
+  pctMlduDoc(doc) {
+    if (doc && doc.obra_cc) {
+      const cc = String(doc.obra_cc).replace(/\D/g, ""), g = (this.grupos || []).find((x) => (x.membros || []).some((m) => String(m.cc) === cc));
+      if (g) return this.pctMlduCc(cc);
+    }
+    const nome = this.normProduto(doc && doc.project_name), regra = (this.MLDU_PRODUTOS.find(([re]) => re.test(nome)) || [])[1];
+    if (regra && regra.empresa) return this.pctMlduEmpresa(regra.empresa);
+    const P = this._percMldu;
+    if (!P) return { p: null, fonte: this._percMlduErro ? "não consegui ler Percentuais dos empreendimentos" : "lendo Percentuais dos empreendimentos…" };
+    const l = (P.linhas || []).find((x) => (regra && regra.cod ? String(x.cod).trim() === regra.cod : regra && regra.busca ? this.normProduto(x.projeto).indexOf(regra.busca) >= 0 : nome && this.normProduto(x.projeto) === nome));
+    if (!l) return regra && regra.padrao ? { p: regra.padrao, fonte: "toda a parte do empreendedor é da MLDU" } : { p: null, fonte: "produto sem linha em Percentuais dos empreendimentos" };
+    const ml = (Number((l.E || {}).ML) || 0) + (Number((l.T || {}).ML) || 0);
+    let emp = 100;
+    try { const xc = ((window.OrionViabilidadesApp.fasesDe(doc) || [])[0] || {}).exchanges || {}; if (Number(xc.perc_parceria_empreendedor) > 0) emp = Number(xc.perc_parceria_empreendedor); } catch (e) { /* sem parceria: 100% */ }
+    if (!(ml > 0)) return { p: null, fonte: "Moura Leite sem % em Percentuais dos empreendimentos" };
+    let p = Math.min(1, (ml * 100) / emp); if (p > 0.9999) p = 1;
+    return { p, fonte: `Moura Leite ${this.txtPct(ml)} do projeto em Percentuais dos empreendimentos, ${this.txtPct(emp / 100)} do empreendedor na viabilidade` };
+  },
+  docDoItem(item) { const VA = window.OrionViabilidadesApp; return item && item.tipo === "viabilidade" ? ((VA && VA.lista) || []).find((d) => "v-" + d._id === item.id) || null : null; },
+  /** Motivo de o produto não ter visão MLDU ("" quando tem). */
+  semMldu(item) {
+    if (item && item.tipo === "viabilidade") { const d = this.docDoItem(item), x = d ? this.pctMlduDoc(d) : { p: null, fonte: "viabilidade não encontrada" }; return x.p == null ? x.fonte : ""; }
+    const f = ((item && item.membros) || []).map((m) => this.pctMlduCc(m.cc)).find((x) => x.p == null);
+    return f ? f.fonte : "";
+  },
+  /** Texto curto com o % usado na visão MLDU e de onde ele vem. */
+  textoMldu(item) {
+    const sem = this.semMldu(item);
+    if (sem) return `Sem a visão MLDU: ${sem}.`;
+    const l = item.tipo === "viabilidade" ? [this.pctMlduDoc(this.docDoItem(item))] : item.membros.map((m) => this.pctMlduCc(m.cc));
+    if (item.tipo === "viabilidade") return `MLDU = ${this.txtPct(l[0].p)} da parte do empreendedor (${l[0].fonte}).`;
+    return `MLDU = parte do empreendedor × % da Moura Leite na empresa de cada centro (${[...new Set(l.map((x) => x.fonte))].join("; ")}).`;
+  },
+  /** Muda quando muda algum % usado na MLDU (entra na chave dos cálculos guardados na memória). */
+  mlduSig() { const c = this.empresasCad(); return Object.keys(c).map((k) => (c[k] && c[k].percentual_mldu != null ? k + ":" + c[k].percentual_mldu : "")).join(",") + "|" + ((this._percMldu || {}).id || ""); },
+  /** Percentuais dos empreendimentos vigentes no mês. Só leitura (não chama a sincronização com o Integra, que grava versão nova). */
+  async garantirPercMldu() {
+    const P = window.OrionPercentuais, A2 = window.OrionPercentuaisApp;
+    if (!P || !A2) { this._percMlduErro = true; return; }
+    try { await P.versoes(); const v = A2.versaoEm(A2.hojeYm()) || null, mudou = v && (!this._percMldu || this._percMldu.id !== v.id); this._percMldu = v; this._percMlduErro = !v; if (mudou) this.render(); }
+    catch (e) { this._percMlduErro = true; }
+  },
+  /** Fluxo mensal da viabilidade na visão pedida: cons = 100%; emp = fluxo do empreendedor (null = sem parceria); p = % da MLDU no empreendedor. */
+  fluxoVisao(cons, emp, visao, p) {
+    const por = (l, fn) => l.map((c, i) => { const o = {}; Object.keys(c).forEach((k) => { o[k] = typeof c[k] === "number" ? fn(c[k], k, i) : c[k]; }); return o; });
+    if (visao === "consolidado") return cons;
+    if (visao === "empreendedor") return emp || cons;
+    if (visao === "mldu") return p == null ? null : p === 1 ? emp || cons : por(emp || cons, (v, k) => (k === "Mes" ? v : v * p));
+    return emp && emp.length === cons.length ? por(cons, (v, k, i) => v - (Number((emp[i] || {})[k]) || 0)) : null;
+  },
   /** Regras da visão de parceria de um centro (as mesmas no Acompanhamento e na DFC de empreendimentos). */
   optsVisao(cc, visao) {
     const par = visao === "consolidado" ? null : this.parceriaDoCc(cc);
@@ -854,7 +948,8 @@ const OrionObrasApp = {
     const p = par ? par.pct / 100 : pCad / 100;
     // sem parametrização no Integra, o Órion usava as regras da parceria por grupo; sem regra cadastrada, todas desligadas
     const regras = visao === "consolidado" ? null : {};
-    const mult = visao === "empreendedor" ? [1 - p, 1] : visao === "parceiro" ? [p, 0] : [1, 1];
+    const ml = visao === "mldu" ? Number(this.pctMlduCc(cc).p) || 0 : 1; // MLDU = parte do empreendedor × % da Moura Leite na empresa do centro
+    const mult = visao === "empreendedor" || visao === "mldu" ? [(1 - p) * ml, ml] : visao === "parceiro" ? [p, 0] : [1, 1];
     return Object.assign({ regras, multApportioned: mult[0], multDefault: mult[1] }, par ? { rateada: par.rateada, vendasRateadas: par.vendasRateadas } : {});
   },
   linhasLista() {
