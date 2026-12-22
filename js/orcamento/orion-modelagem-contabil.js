@@ -131,9 +131,9 @@
         const vgv = and ? and.vN[i] : x.VGV_Vendido || 0; vac += vgv; oac += x.Obras || 0; iac += (x.Obras || 0) + (x.Terreno || 0);
         if (and && i < and.iHoje) return;
         const t = base + i, k = Math.floor(t / 12) + '-' + pad((t % 12) + 1), rec0 = x.Receitas || 0, rec = and ? and.rec[i] : rec0;
-        const pj = rec0 > 0 ? (x.Receitas_Juros || 0) / rec0 : 0, f = and ? (rec0 > 0 ? rec / rec0 : 0) : 1, ir = x.Impostos_IRPJ_CSLL || 0;
+        const c100 = and ? '_100' : '', b0 = and ? x.Receitas_100 || 0 : rec0, pj = b0 ? (x['Receitas_Juros' + c100] || 0) / b0 : 0, f = and ? (b0 > 0 ? rec / b0 : 0) : 1, ir = x['Impostos_IRPJ_CSLL' + c100] || 0;
         m[k] = { vgv: vgv * p, vnd: vac * liq * p, poc: oTot > 0 ? Math.min(1, oac / oTot) : 1, inc: iac * p, fr: vTot > 0 ? vac / vTot : 0, recV: rec * (1 - pj) * p, recJ: rec * pj * p,
-          obra: (x.Obras || 0) * p, est: ((x.Obras || 0) + (x.Terreno || 0)) * p, desp: (x.Despesas || 0) * p, piscof: ((x.Impostos || 0) - ir) * f * p, ircs: ir * f * p,
+          obra: (x.Obras || 0) * p, est: ((x.Obras || 0) + (x.Terreno || 0)) * p, desp: (x.Despesas || 0) * p, piscof: ((x['Impostos' + c100] || 0) - ir) * f * p, ircs: ir * f * p,
           funE: (x.Funding_Entrada || 0) * p, funD: (x.Funding_Despesas || 0) * p, funA: (x.Funding_Amortizacao || 0) * p };
       });
       return { nome: l.emp, m };

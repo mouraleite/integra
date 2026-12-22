@@ -153,7 +153,11 @@ Pergunta do Marcelo: como a Modelagem fica sem carregar novas planilhas M_. Plan
   - Conferido em 22/12/2026 com números reais: ativo = passivo + PL e caixa = DFC nas 11 empresas. Taguaí 2027 (R$ mil, Integra × M_): receita 8.278 × 8.711, custo 3.111 × 3.166, lucro 4.406 × 4.748. Itatinga 2027: lucro 1.202 × 1.211 (receita a apropriar 4.114 × 3.218). Ao somar a DRE dos M_ por ano, não incluir a coluna do total do ano (dobra o valor).
   - Sem explicação ainda: juros do Vercellino menores que no M_ (2030: 2.364 × 3.577). Ramos: 61,7 mi de adiantamentos ficam no passivo, porque não há obra em andamento no Integra (o M_ também não apropria).
   - Conferência do POC de 21/12/2026 (Sienge × T_POC): Itatinga 23,94 × 23,99%; Taguaí orçamento 6.201.676 × 6.564.664 e incorrido 106.115 × 80.735.
-- **A conferir (22/12/2026)**: `viabRes` usa o fluxo de 100% do empreendimento (`monthly_cashflow`) e `pctDe` aplica a parte da empresa **dentro do empreendedor**. Em viabilidade com terrenista, a parte dele parece não sair do caixa das vendas novas (o M_ desconta "Repasse líquido ao terrenista"). Confirmar nas viabilidades reais antes de mudar: altera o menor caixa da Moura Leite.
+- **Vendas novas pela parte do empreendedor** (22/12/2026, aprovado pelo Marcelo; `viabRes` em `orion-modelagem-viab.js`): antes o caixa recebia 100% do empreendimento, inclusive a parte do terrenista, e descontava também a despesa administrativa da viabilidade, que já está nas despesas da empresa.
+  - Agora usa `monthly_cashflow_empreendedor`, sem `Despesas_Adm` (regra dos M_). O VGV e as colunas `_100` continuam de 100%. Empreendimento já lançado: perfil de recebimento de 100% × parte do empreendedor.
+  - O repasse retido aparece na linha "Repasse do parceiro retido" (Vendas novas) e em Partes relacionadas (Balanço). Vale para Caixa, DFC, Cenários, DRE, Balanço e aba 05 do Book.
+  - Menor caixa da Moura Leite (antes → depois, mi): Atual −28,3 → −49,1 (fev/31); Cenário 1 −21,9 → −42,8 (fev/31); Cenário 3 −5,6 → −38,3 (mar/32). **As datas do Cenário 3 foram sugeridas com a conta antiga**: precisa sugerir de novo. Os números de menor caixa escritos antes desta data neste arquivo ficaram velhos.
+  - Conferido com M_ em 2030 (R$ mil): Ramos lucro 7.489 × 7.487; Terras de Itu receita 45.356 × 45.602.
 - Limitações: o comparativo dos Cenários fica em 2027–2035; a Modelagem lê o orçamento/forecast do Órion atual, não a seção nova de Orçamento e Forecast.
 
 ## Balanço Patrimonial gerencial (09/12/2026)

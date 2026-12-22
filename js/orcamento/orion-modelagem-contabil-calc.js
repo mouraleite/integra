@@ -189,7 +189,7 @@
           entra('emprest', m.funE - m.funA); entra('financeiro', -m.funD); viabRecebido += m.recV + m.recJ - m.est - m.desp - m.piscof - m.ircs + m.funE - m.funA - m.funD;
         }
       });
-      if (proj) { const sobra = (X.vn[k] || 0) - viabRecebido; if (Math.abs(sobra) > 0.005) { entra('outrosAtivos', sobra); notas.viabSobra = (notas.viabSobra || 0) + Math.abs(sobra); } }
+      if (proj) { const sobra = (X.vn[k] || 0) - viabRecebido; /* repasse do parceiro retido (a pagar) ou pago depois */ if (Math.abs(sobra) > 0.005) { entra('partes', sobra); notas.viabSobra = (notas.viabSobra || 0) + Math.abs(sobra); } }
       custoVendido(custoLotes);
 
       /* 6) equivalência patrimonial das investidas com modelo */

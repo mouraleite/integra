@@ -3,7 +3,7 @@
  * base) a uma empresa do modelo, com o % da empresa e o mês de lançamento. A lista começa com o Cadastro do
  * T_Viabilidades da Controladoria (pasta 0+12: empresa de destino, %, lançamento e ativo) e a viabilidade do Integra de
  * nome mais parecido (a versão de nome mais recente); tudo é editável e só vale depois de gravado.
- * O fluxo da viabilidade (100% do projeto, mês 1, 2, …) é posto no calendário com o 1º mês de venda no mês de
+ * O fluxo da viabilidade (parte do empreendedor, mês 1, 2, …) é posto no calendário com o 1º mês de venda no mês de
  * lançamento e multiplicado pelo % da empresa. Gravado: orion_config/modelagem_viabilidades (lista de vínculos). */
 (function () {
   const A = window.OrionModelagemApp;
@@ -123,6 +123,9 @@
       const f = (v) => (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
       return { p, ok: true, fonte: `${x.projeto} (Percentuais ${P.vigencia ? P.vigencia.slice(5) + '/' + P.vigencia.slice(0, 4) : ''}): ${daML ? 'Moura Leite ' + f(ml) : 'sócios ' + f(soma)} de ${f(Number(x.emp))} do empreendedor` };
     },
+    /** Resultado mensal da viabilidade na parte do EMPREENDEDOR (sem a do terrenista/parceiro), que é a base do % de pctDe, e sem a
+     *  despesa administrativa da viabilidade, que já está nas despesas da empresa (regra dos M_: "G&A fora do modelo"). Correção
+     *  aprovada pelo Marcelo em 22/12/2026. O VGV e as colunas _100 continuam de 100% do empreendimento. */
     viabRes(id) {
       const V = window.OrionViabilidadeCalc, st = this.viab;
       if (st.calc[id] !== undefined) return st.calc[id];
@@ -134,7 +137,12 @@
           const d = Object.assign({}, doc, { fases });
           const res = fases.map((f, i) => V.calcular(V.faseDoDoc(d, i), null, st.taxas));
           const df = [];
-          res.forEach((x) => (x.monthly_cashflow || []).forEach((m, i) => { const o = df[i] || (df[i] = {}); Object.keys(m).forEach((k) => { if (k !== 'Mes' && typeof m[k] === 'number') o[k] = (o[k] || 0) + m[k]; }); }));
+          res.forEach((x) => {
+            if (!Array.isArray(x.monthly_cashflow_empreendedor) || !x.monthly_cashflow_empreendedor.length) throw new Error('a viabilidade não trouxe o fluxo do empreendedor');
+            x.monthly_cashflow_empreendedor.forEach((m, i) => { const o = df[i] || (df[i] = {}); Object.keys(m).forEach((k) => { if (k !== 'Mes' && k !== 'VGV_Vendido' && typeof m[k] === 'number') o[k] = (o[k] || 0) + m[k]; }); });
+            (x.monthly_cashflow || []).forEach((m, i) => { const o = df[i] || (df[i] = {}); o.VGV_Vendido = (o.VGV_Vendido || 0) + (m.VGV_Vendido || 0); ['Receitas', 'Receitas_Juros', 'Impostos', 'Impostos_IRPJ_CSLL'].forEach((k) => { o[k + '_100'] = (o[k + '_100'] || 0) + (m[k] || 0); }); });
+          });
+          for (let i = 0; i < df.length; i++) { const o = df[i] || (df[i] = {}), adm = o.Despesas_Adm || 0; o.Despesas = (o.Despesas || 0) - adm; o.Fluxo_de_Caixa = (o.Fluxo_de_Caixa || 0) + adm; o.Despesas_Adm = 0; }
           const i0 = Math.max(0, (df || []).findIndex((x) => (x.VGV_Vendido || 0) > 0));
           r = { df: df || [], i0, vgv: (df || []).reduce((s, x) => s + (x.VGV_Vendido || 0), 0) };
         } catch (e) { r = { erro: e.message || String(e) }; }
@@ -152,7 +160,9 @@
       const iHoje = kHoje - base;
       if (iHoje <= r.i0) return null;
       const ob = this.viab.estoque && this.viab.estoque.obras ? this.viab.estoque.obras[String(l.cc)] : null;
-      const df = r.df, N = df.length, V = df.map((x) => x.VGV_Vendido || 0), R = df.map((x) => x.Receitas || 0);
+      const df = r.df, N = df.length, V = df.map((x) => x.VGV_Vendido || 0), R = df.map((x) => x.Receitas_100 || 0);
+      // perfil de recebimento de 100% × parte do empreendedor (o fluxo dele tem o acerto do repasse retido, que distorce o perfil)
+      const r100 = R.reduce((a, b) => a + b, 0), parte = r100 > 0 ? df.reduce((s, x) => s + (x.Receitas || 0), 0) / r100 : 1;
       // perfil de recebimento por R$ 1 vendido (deconvolução a partir do 1º mês de venda)
       const K = new Array(N).fill(0), v0 = V[r.i0];
       if (!(v0 > 0)) return null;
@@ -165,7 +175,7 @@
         nota = `${aVenda} de ${ob.total} lotes à venda (foto ${this.viab.estoque.mes}); vendas restantes da viabilidade × ${f.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`;
       }
       const vN = V.map((x, i) => (i >= iHoje ? x * f : 0)), rec = new Array(N).fill(0);
-      for (let s2 = Math.max(0, iHoje); s2 < N; s2++) if (vN[s2]) for (let t = s2; t < N; t++) rec[t] += vN[s2] * K[t - s2];
+      for (let s2 = Math.max(0, iHoje); s2 < N; s2++) if (vN[s2]) for (let t = s2; t < N; t++) rec[t] += vN[s2] * K[t - s2] * parte;
       return { iHoje, vN, rec, nota };
     },
     /** Fluxo da linha no calendário, mês a mês: { 'AAAA-MM': {rec, cus, imp, fun, fl, vgv} } × % da empresa. */
@@ -180,15 +190,15 @@
       r.df.forEach((x, i) => {
         if (and && i < and.iHoje) return;
         const k = chave(base + i);
-        const o = out[k] || (out[k] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 });
+        const o = out[k] || (out[k] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0, ret: 0 });
         const cus = (x.Obras || 0) + (x.Despesas || 0) + (x.Terreno || 0), fun = (x.Funding_Entrada || 0) - (x.Funding_Despesas || 0) - (x.Funding_Amortizacao || 0);
         if (and) {
-          const recV = x.Receitas || 0, imp = recV > 0 ? (x.Impostos || 0) * and.rec[i] / recV : 0;
+          const recV = x.Receitas_100 || 0, imp = recV > 0 ? (x.Impostos_100 || 0) * and.rec[i] / recV : 0;
           o.vgv += and.vN[i] * p; o.rec += and.rec[i] * p; o.cus += cus * p; o.imp += imp * p; o.fun += fun * p;
           o.fl += (and.rec[i] - cus - imp + fun) * p;
         } else {
           o.vgv += (x.VGV_Vendido || 0) * p; o.rec += (x.Receitas || 0) * p; o.cus += cus * p;
-          o.imp += (x.Impostos || 0) * p; o.fun += fun * p; o.fl += (x.Fluxo_de_Caixa || 0) * p;
+          o.imp += (x.Impostos || 0) * p; o.fun += fun * p; o.fl += (x.Fluxo_de_Caixa || 0) * p; o.ret += ((x.Fluxo_de_Caixa || 0) - (x.Receitas || 0) + cus + (x.Impostos || 0) - fun) * p;
         }
       });
       return out;
@@ -198,7 +208,7 @@
       const m = this.viabMeses(l);
       if (!m) return null;
       const out = {};
-      Object.entries(m).forEach(([k, x]) => { const o = out[k.slice(0, 4)] || (out[k.slice(0, 4)] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 }); Object.keys(x).forEach((c) => { o[c] += x[c]; }); });
+      Object.entries(m).forEach(([k, x]) => { const o = out[k.slice(0, 4)] || (out[k.slice(0, 4)] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0, ret: 0 }); Object.keys(x).forEach((c) => { o[c] += x[c]; }); });
       return out;
     },
     setViab(i, campo, valor) {
@@ -258,16 +268,16 @@
       }).join('');
       // por empresa e ano
       const porEnt = {};
-      linhas.forEach(({ e, y }) => { if (!e || !y) return; const o = porEnt[e.chave] || (porEnt[e.chave] = { nome: e.nome, a: {} }); Object.entries(y).forEach(([a, x]) => { const t = o.a[a] || (o.a[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0 }); Object.keys(x).forEach((k) => { t[k] += x[k]; }); }); });
+      linhas.forEach(({ e, y }) => { if (!e || !y) return; const o = porEnt[e.chave] || (porEnt[e.chave] = { nome: e.nome, a: {} }); Object.entries(y).forEach(([a, x]) => { const t = o.a[a] || (o.a[a] = { rec: 0, cus: 0, imp: 0, fun: 0, fl: 0, vgv: 0, ret: 0 }); Object.keys(x).forEach((k) => { t[k] += x[k]; }); }); });
       const blocos = Object.entries(porEnt).filter(([k]) => !d || k === d.chave).map(([, o]) => {
-        const lin = [['vgv', 'VGV vendido'], ['rec', 'Recebimentos'], ['cus', 'Custos e despesas (obra, terreno, comercial, adm.)'], ['imp', 'Impostos'], ['fun', 'Funding (entradas − custos − amortização)'], ['fl', 'Fluxo de caixa']];
+        const lin = [['vgv', 'VGV vendido'], ['rec', 'Recebimentos'], ['cus', 'Custos e despesas (obra, terreno, comercial, marketing)'], ['imp', 'Impostos'], ['fun', 'Funding (entradas − custos − amortização)'], ['ret', 'Repasse do parceiro retido (+) e pago depois (−)'], ['fl', 'Fluxo de caixa']];
         return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(o.nome)}</td></tr>` + lin.map(([k, t]) => `<tr class="${k === 'fl' ? 'mf-forte' : ''}"><td class="l" style="padding-left:16px">${t}</td>${anos.map((a) => { const x = o.a[a] ? (k === 'cus' || k === 'imp' ? -o.a[a][k] : o.a[a][k]) : 0; return `<td class="${x < 0 ? 'mf-neg' : ''}">${this.fv(x)}</td>`; }).join('')}</tr>`).join('');
       }).join('');
       const trocas = st.linhas.filter((l) => l._trocou);
       const aviso = trocas.length ? `<div class="mf-card" style="border-left:4px solid #e8a33d"><b>Versão nova de viabilidade já em uso na Modelagem:</b> ${trocas.map((l) => `${this.esc(l.emp)}: ${this.esc(l._trocou.de)} → <b>${this.esc(l._trocou.para)}</b>`).join(' · ')}. O caixa projetado e os cenários já usam a versão nova.${adm ? ' Grave os vínculos para guardar a troca.' : ''}</div>` : '';
       const fonte = st.gravado ? 'vínculos gravados no Integra' : 'proposta inicial (Cadastro do T_Viabilidades + viabilidade do Integra de nome mais parecido), ainda não gravada';
       return `${aviso}<div class="mf-card"><h3>Vendas novas pelas viabilidades do Integra</h3>
-        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. A linha segue sozinha a <b>última versão aprovada</b> da família da viabilidade (a original e as versões e cenários criados dela), como o Acompanhamento de empreendimentos; escolher outra versão à mão fixa a linha nela. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. O lançamento é a data de Lançamento gravada na própria viabilidade (Marcos Principais; com fases, a mais cedo), para não ficar diferente da viabilidade; o mês digitado só vale quando a viabilidade não tem essa data. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
+        <p>Cada linha liga uma viabilidade do Integra (cenário base) a uma empresa do modelo. Entra a parte do empreendedor, já sem a do terrenista ou parceiro, e sem a despesa administrativa da viabilidade, que já está nas despesas da empresa; o VGV é de 100% do empreendimento. A linha segue sozinha a <b>última versão aprovada</b> da família da viabilidade (a original e as versões e cenários criados dela), como o Acompanhamento de empreendimentos; escolher outra versão à mão fixa a linha nela. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. O lançamento é a data de Lançamento gravada na própria viabilidade (Marcos Principais; com fases, a mais cedo), para não ficar diferente da viabilidade; o mês digitado só vale quando a viabilidade não tem essa data. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
         ${adm ? `<p><button type="button" class="btn btn-primary mf-btn" ${st.sujo || !st.gravado ? '' : 'disabled'} onclick="OrionModelagemApp.gravarViab()"><i data-lucide="save"></i> Gravar vínculos</button> ${st.msg ? '<b>' + this.esc(st.msg) + '</b>' : ''}</p>` : ''}
         <div class="mf-scroll"><table class="cc-table mf-tab mfv-tab"><thead><tr><th class="l">Empreendimento (T_Viabilidades)</th><th class="l">Viabilidade do Integra</th><th class="l">Empresa do modelo</th><th class="l">% da empresa (Percentuais dos empreendimentos)</th><th>Lançamento</th><th>Ativo</th><th>VGV vendido</th><th>Fluxo de caixa total</th></tr></thead><tbody>${rowsCad || '<tr><td colspan="8">Nenhuma viabilidade ligada a esta empresa.</td></tr>'}</tbody></table></div></div>
         <div class="mf-card"><h3>Fluxo das vendas novas por empresa e ano</h3><p>Soma das viabilidades ativas, já com o % da empresa. Saídas com sinal negativo.</p>
