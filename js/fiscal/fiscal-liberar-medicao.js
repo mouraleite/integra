@@ -444,7 +444,9 @@
       const travado = !pode || concluida ? " disabled" : "";
       const sg = s.sienge[it.id];
       const fonte = it.retencoesFiscal ? "conferidas por " + (it.retencoesFiscal.conferidoPor || "Fiscal") + " em " + this.dataBr(it.retencoesFiscal.conferidoEm)
-        : (it.retencoes ? "lidas da NF (" + (it.retencoes.fonte || "documento") + "); confira" : "a NF não foi lida: informe");
+        : (it.retencoes ? "lidas da NF (" + (it.retencoes.fonte || "documento") + "); confira"
+          : (s.nota[it.id] && s.nota[it.id].retencoes ? "lidas da NF anexada; confira"
+            : (s.nota[it.id] && s.nota[it.id].carregando ? "lendo a NF…" : "a NF não foi lida: informe")));
       let situacao;
       if (!sg || sg.carregando) situacao = `<span class="tvm-sem">consultando o Sienge…</span>`;
       else if (sg.erro) situacao = `<span class="ctit-aviso">Não consegui consultar: ${this.esc(sg.erro)}</span>`;
