@@ -8301,6 +8301,12 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Confere duplicidades, termos de cessão e TCD repetidos antes de liberar o botão Enviar."
       },
       {
+       "tipo": "decisao",
+       "texto": "A TAG repetida para o mesmo cliente é de comprovante de endereço/residência?",
+       "sim": "Libera o envio: o novo comprovante entra como atualização de endereço (o anterior continua no Sienge).",
+       "nao": "Bloqueia: a mesma TAG não pode repetir para a mesma pessoa ou unidade."
+      },
+      {
        "tipo": "operador",
        "texto": "Confirma o envio; o destino (Unidade ou Cliente) segue a TAG de cada arquivo."
       },
@@ -8324,7 +8330,7 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "travas": [
       "Não envia sem confirmar as TAGs sugeridas automaticamente",
-      "Bloqueia envio de arquivo duplicado ou cessão/TCD repetidos",
+      "Bloqueia envio de arquivo duplicado ou cessão/TCD repetidos (exceto comprovante de endereço/residência, que pode repetir por atualização de endereço)",
       "Só lotes com contrato ativo são clicáveis no mapa"
      ],
      "origem": [

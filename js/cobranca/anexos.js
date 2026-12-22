@@ -419,6 +419,13 @@ function anexosTagExataDoNome(nome) {
   return tags.find((t) => apelidos[norm(t)] === sn) || '';
 }
 
+/** 22/12/2026: tags de comprovante de endereço/residência (podem repetir para o mesmo cliente). */
+function anexosTagEhComprovanteEndereco(tags) {
+  const t = String((Array.isArray(tags) ? tags[0] : tags) || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  return /^COMPROVANTE DE (ENDERECO|RESIDENCIA)\b/.test(t);
+}
+
 function anexosAttId(att) {
   if (!att) return '';
   const raw = att.attachmentid ?? att.attachmentId ?? att.attachmentID ?? att.id ?? att.fileId ?? att.documentId;
@@ -5112,6 +5119,7 @@ const AnexosApp = {
     let hasTcdSemData = false;
     let hasTcdNaUnidade = false;
     let hasMissingTarget = false;
+    let comprovanteRepetido = false;
     const prontos = AnexosState.files.filter(f => f.status === 'Pronto' || f.status === 'Enviado' || isModal);
     const cessoes = prontos.filter(f => anexosTagEhCessao(f.tags));
     const comparaCessao = cessoes.length > 1;
@@ -5168,6 +5176,12 @@ const AnexosApp = {
           if (!ids.length) hasMissingTarget = true;
           ids.forEach(cid => {
             const uniqueKey = `${f.tags.join('-')}__${cid}`;
+            // 22/12/2026: comprovante de endereço/residência pode repetir (atualização de endereço do cliente).
+            if (anexosTagEhComprovanteEndereco(f.tags)) {
+              if (seenKeys.has(uniqueKey)) comprovanteRepetido = true;
+              seenKeys.add(uniqueKey);
+              return;
+            }
             if (seenKeys.has(uniqueKey)) hasDuplicates = true;
             seenKeys.add(uniqueKey);
           });
@@ -5203,7 +5217,12 @@ const AnexosApp = {
     if (canSend) {
       btn.removeAttribute('disabled');
       btn.innerHTML = `<i data-lucide="${isModal ? 'save' : 'send'}" style="width:20px"></i> ${isModal ? 'Enviar para Jurídico' : 'Enviar ' + AnexosState.files.filter(f => f.status === 'Pronto').length + ' para o Sienge'}`;
-      if (hint) hint.style.display = 'none';
+      if (hint) {
+        if (comprovanteRepetido) {
+          hint.innerText = 'Já há um comprovante de endereço deste cliente: o novo entra como atualização de endereço.';
+          hint.style.display = 'block';
+        } else hint.style.display = 'none';
+      }
       lucide.createIcons();
     } else {
       btn.setAttribute('disabled', 'true');
