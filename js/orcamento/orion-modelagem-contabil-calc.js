@@ -10,21 +10,35 @@
  * Saldos com sinal contábil: devedor positivo, credor negativo. Valores em reais. */
 (function () {
   const PISCOF = 0.0365;
-  const CONTAS = ['caixa', 'estoque', 'clientes', 'outrosAtivos', 'invest', 'imob', 'concil', 'forn', 'trab', 'trib', 'dif', 'partes', 'divp', 'adiant', 'outrosPass', 'emprest', 'pl', 'res'];
+  const CONTAS = ['caixa', 'estoque', 'clientes', 'outrosAtivos', 'divrec', 'invest', 'imob', 'concil', 'forn', 'trab', 'trib', 'dif', 'partes', 'divp', 'adiant', 'outrosPass', 'emprest', 'pl', 'res'];
   const DRE = ['receita', 'juros', 'servicos', 'deducoes', 'custo', 'despesas', 'financeiro', 'equiv', 'outras', 'ircs'];
 
-  /** Saldos de abertura (D+/C−) a partir do balancete { conta: saldo com sinal }. O que não tem linha própria fica em "outros". */
-  function abertura(cur) {
-    const g = (c) => Number(cur[c]) || 0;
+  /** Saldos de abertura (D+/C−) a partir do balancete { conta: saldo com sinal } e dos nomes das contas. Adiantamento de clientes,
+   *  dividendos e impostos diferidos são separados pelo nome, porque cada empresa os guarda em grupos diferentes (inclusive no
+   *  longo prazo). O que não tem linha própria fica em "outros". */
+  function abertura(cur, nomes) {
+    const g = (c) => Number(cur[c]) || 0, N = nomes || {};
     const S = {}; CONTAS.forEach((c) => { S[c] = 0; });
-    S.caixa = g('1.1.01'); S.estoque = g('1.1.02'); S.clientes = g('1.1.03') + g('1.2.01');
-    S.outrosAtivos = g('1.1') - S.caixa - S.estoque - g('1.1.03');
-    S.invest = g('1.2.02'); S.imob = g('1') - g('1.1') - g('1.2.01') - g('1.2.02');
-    S.dif = ['005', '006', '007', '008'].reduce((s, x) => s + g('2.1.03.02.' + x), 0);
-    S.forn = g('2.1.01'); S.trab = g('2.1.02'); S.trib = g('2.1.03') - S.dif; S.partes = g('2.1.05'); S.adiant = g('2.1.06'); S.divp = g('2.1.08');
-    S.emprest = g('2.2.01');
+    const todas = Object.keys(cur), folha = (c) => !todas.some((x) => x !== c && x.indexOf(c + '.') === 0);
+    const tira = {}; // o que saiu de cada grupo pelo nome
+    const leva = (c, conta) => { const v = g(c), gr = c.split('.').slice(0, 3).join('.'); S[conta] += v; tira[gr] = (tira[gr] || 0) + v; };
+    todas.forEach((c) => {
+      if (!folha(c)) return;
+      const n = String(N[c] || '').toUpperCase();
+      if (/^1\./.test(c) && /DIVIDENDO|^DIV\. ?A REC/.test(n) && /RECEB|A REC/.test(n)) leva(c, 'divrec');
+      else if (/^2\.[123]\./.test(c)) {
+        if (/^2\.1\.06/.test(c) || /(ADIANT|ADTO).*CLIENTE|^ADIANTAMENTO LP/.test(n)) leva(c, 'adiant');
+        else if (/^2\.1\.08/.test(c) || /^DIV(\.|IDENDO).*PAGAR/.test(n)) leva(c, 'divp');
+        else if (/^2\.1\.03\.02\.00[5-8]$/.test(c) || /DIFERID/.test(n)) leva(c, 'dif');
+      }
+    });
+    const q = (gr) => g(gr) - (tira[gr] || 0);
+    S.caixa = g('1.1.01'); S.estoque = g('1.1.02'); S.clientes = q('1.1.03') + q('1.2.01'); S.invest = g('1.2.02');
+    S.outrosAtivos = g('1.1') - g('1.1.01') - g('1.1.02') - g('1.1.03') - (['1.1.04', '1.1.05', '1.1.06', '1.1.07', '1.1.08'].reduce((s, x) => s + (tira[x] || 0), 0));
+    S.imob = g('1') - g('1.1') - g('1.2.01') - g('1.2.02');
+    S.forn = q('2.1.01'); S.trab = q('2.1.02'); S.trib = q('2.1.03'); S.partes = q('2.1.05'); S.emprest = q('2.2.01');
     S.pl = g('2.4');
-    S.outrosPass = g('2') - S.forn - S.trab - g('2.1.03') - S.partes - S.adiant - S.divp - S.emprest - S.pl;
+    S.outrosPass = g('2') - S.forn - S.trab - S.trib - S.partes - S.adiant - S.divp - S.dif - S.emprest - S.pl;
     S.res = g('3') + g('4');
     return S;
   }
@@ -40,7 +54,7 @@
    *   impMes(base) → { mês: imposto }; mep: { mês: R$ } equivalência }
    */
   function calcular(e) {
-    const S = abertura(e.cur), bp = {}, dre = {}, erros = [], notas = {};
+    const S = abertura(e.cur, e.nomes), bp = {}, dre = {}, erros = [], notas = {};
     const iniDif = Object.keys(S).reduce((s, c) => s + S[c], 0);
     const X = e.X, soma = (o) => Object.values(o || {}).reduce((a, b) => a + (Number(b) || 0), 0);
     let D = null;
@@ -72,9 +86,11 @@
     const liq0 = S.clientes + S.adiant, dif0 = principal0 - liq0;
     const obras = (e.obras || []).filter((o) => o.orc > 0 && o.inc < o.orc - 0.5).map((o) => Object.assign({}, o, { i: o.inc, poc: Math.min(1, Math.max(0, o.inc / o.orc)) }));
     const pesoT = obras.reduce((s, o) => s + Math.max(0, o.peso || 0) * (1 - o.poc), 0);
-    const aprop0 = obras.length ? Math.max(0, dif0) : 0;
-    obras.forEach((o) => { o.a = pesoT > 0 ? aprop0 * Math.max(0, o.peso || 0) * (1 - o.poc) / pesoT : aprop0 / obras.length; });
-    notas.principal = principal0; notas.clientes0 = liq0; notas.aprop0 = aprop0; notas.semApropriar = obras.length ? Math.min(0, dif0) : dif0;
+    // com o saldo a apropriar já separado por obra (contas do balancete com o código da obra), vale o de cada obra; senão, o da empresa
+    const porObra = obras.length > 0 && obras.every((o) => o.aprop != null);
+    const aprop0 = porObra ? obras.reduce((s, o) => s + Math.max(0, o.aprop), 0) : obras.length ? Math.max(0, dif0) : 0;
+    obras.forEach((o) => { o.a = porObra ? Math.max(0, o.aprop) : pesoT > 0 ? aprop0 * Math.max(0, o.peso || 0) * (1 - o.poc) / pesoT : aprop0 / obras.length; });
+    notas.principal = principal0; notas.clientes0 = liq0; notas.aprop0 = aprop0; notas.semApropriar = dif0 - aprop0;
     notas.obraSemCaixa = 0; notas.custoCortado = 0; notas.obras = obras.map((o) => ({ nome: o.nome, orc: o.orc, inc: o.inc, poc0: o.poc, vend: o.vend, total: o.total, aprop: o.a, pocs: {} }));
 
     // base dos impostos da carteira: o recebido da empresa (sem as vendas novas, que têm o imposto da viabilidade)
@@ -128,7 +144,7 @@
           else if (c.indexOf('09.01') === 0 || c.indexOf('09.02') === 0) entra('financeiro', v);
           else if (c.indexOf('09.03') === 0) entra('outrosAtivos', v);
           else if (c.indexOf('09') === 0) entra('emprest', v);
-          else if (c.indexOf('11.02') === 0) entra('invest', v);
+          else if (c.indexOf('11.02') === 0) recDiv(v);
           else if (c.indexOf('11.03') === 0) { if (e.ehML && v < 0) entra('invest', v); else entra('partes', v); }
           else if (c.indexOf('11') === 0) pagaDiv(-v);
           else entra('outrosAtivos', v);
@@ -138,12 +154,12 @@
       } else {
         entra('clientes', X.cart[k] || 0); recebidoSpe = X.cart[k] || 0;
         entra('despesas', X.desp[k] || 0);
-        entra('invest', (X.recebido[k] || 0) + (X.aporteML[k] || 0));
+        recDiv(X.recebido[k] || 0); entra('invest', X.aporteML[k] || 0);
         entra('equiv', X.outros[k] || 0); // investidas sem modelo e parceria: receita quando recebida (não há DRE delas no Integra)
         if (X.pagos[k]) pagaDiv(-X.pagos[k]);
         const ap = X.aporte[k] || 0, di = -(X.distrib[k] || 0);
         entra('partes', ap); cc += ap;
-        const dev = Math.min(di, cc); cc -= dev; entra('partes', -dev); entra('pl', -(di - dev));
+        const dev = Math.min(di, cc); cc -= dev; entra('partes', -dev); pagaDiv(di - dev);
       }
 
       /* 3) juros e correção da carteira */
@@ -188,9 +204,10 @@
       const tot = CONTAS.reduce((s, c) => s + S[c], 0);
       if (Math.abs(tot - iniDif) > 1) erros.push({ k, t: 'balanço', v: tot - iniDif });
     });
+    function recDiv(v) { const a = Math.max(0, Math.min(v, Math.max(0, S.divrec))); entra('divrec', a); entra('invest', v - a); }
     function pagaDiv(v) { const a = Math.max(0, Math.min(v, Math.max(0, -S.divp))); entra('divp', -a); entra('pl', -(v - a)); }
     notas.iniDif = iniDif;
-    return { ini: abertura(e.cur), bp, dre, erros, notas };
+    return { ini: abertura(e.cur, e.nomes), bp, dre, erros, notas };
   }
 
   const M = { calcular, abertura, CONTAS, DRE };

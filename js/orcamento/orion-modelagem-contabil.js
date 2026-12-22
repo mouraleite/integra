@@ -12,14 +12,14 @@
   const MESN = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const mesBr = (k) => MESN[Number(k.slice(5, 7)) - 1] + '/' + k.slice(0, 4);
   const stemDe = (e) => String(e.arquivo || '').replace(/^M_|\.xlsx$/gi, '').toUpperCase();
-  const CACHE = 'mf_vp_v1_';
+  const CACHE = 'mf_vp_v2_';
 
   // o resumo do balancete passa a guardar também o saldo de cada conta (só na memória da tela)
   const oLer = A.lerBalancete;
   A.lerBalancete = function (L) {
-    const r = oLer.call(this, L), cur = {};
-    (L || []).forEach((x) => { const c = String(x.account || ''), b = x.balances && x.balances.current; if (!c || !b || !Number.isFinite(Number(b.value))) return; cur[c] = (String(b.type || '').toUpperCase().indexOf('C') === 0 ? -1 : 1) * Number(b.value); });
-    r.cur = cur;
+    const r = oLer.call(this, L), cur = {}, nomes = {};
+    (L || []).forEach((x) => { const c = String(x.account || ''), b = x.balances && x.balances.current; if (!c || !b || !Number.isFinite(Number(b.value))) return; cur[c] = (String(b.type || '').toUpperCase().indexOf('C') === 0 ? -1 : 1) * Number(b.value); nomes[c] = x.accountName || ''; });
+    r.cur = cur; r.nomes = nomes;
     return r;
   };
 
@@ -28,7 +28,8 @@
     setCtbFoto(x) { this.ctbFoto = !!x; this.render(); },
     setCtbAno(a) { this.ctbAno = this.ctbAno === a ? '' : a; this.render(); },
     relerCtb() { this.ctb = null; Object.keys(this.real || {}).forEach((k) => { if (this.real[k] && this.real[k].erro) delete this.real[k]; }); this.render(); },
-    /** Principal e valor cheio das parcelas a vencer (saldo devedor do Sienge), por mês e centro. Fica 24 h neste navegador. */
+    /** Valor cheio e amortização das parcelas a vencer (saldo devedor do Sienge), por mês e centro. Juros do mês = saldo do contrato ×
+     *  taxa do contrato (a taxa sai do valor presente do Sienge); amortização = parcela − juros, como no T_Carteira. 24 h no navegador. */
     async lerVp(emp) {
       try { const c = JSON.parse(localStorage.getItem(CACHE + emp) || 'null'); if (c && Date.now() - c.em < 864e5) return c; } catch (e) { /* lê de novo */ }
       const r = await window.siengeFetchWithRetry(`/bulk-data/v1/customer-debt-balance?startDueDate=2000-01-01&endDueDate=2070-12-31&companyId=${encodeURIComponent(emp)}&calculatePresentValue=true`);
@@ -36,12 +37,17 @@
       L.forEach((b) => {
         if (b.cancellationDate) return;
         const cc = String((b.costCenter && b.costCenter.id) || ''), p = window.OrionCarteiraProj.percCc(cc).p;
+        const pg = {}; let saldo = 0, ult = 0, taxa = 0;
         (b.installments || []).forEach((i) => {
           if (i.status !== 'A vencer') return;
           const k = String(i.dueDate || '').slice(0, 7), vf = (Number(i.correctedValue) || 0) * p, vp = (Number(i.presentValue) || 0) * p;
           if (!/^\d{4}-\d{2}$/.test(k) || !(vf > 0)) return;
-          const m = o.m[k] || (o.m[k] = [0, 0]); m[0] += vf; m[1] += Math.min(vf, vp); o.cc[cc] = (o.cc[cc] || 0) + Math.min(vf, vp);
+          const v = Math.min(vf, vp), t = (new Date(String(i.dueDate).slice(0, 10) + 'T12:00:00') - Date.now()) / 2629800000;
+          pg[k] = (pg[k] || 0) + vf; saldo += v; o.cc[cc] = (o.cc[cc] || 0) + v;
+          if (t > ult && t >= 1 && v > 0) { ult = t; taxa = Math.pow(vf / v, 1 / t) - 1; }
         });
+        const ks = Object.keys(pg).sort(), fim = ks[ks.length - 1];
+        for (let k = ks.length ? new Date().toISOString().slice(0, 7) : null; k && k <= fim; k = prox(k)) { const vf = pg[k] || 0, a = k === fim ? saldo : vf - saldo * taxa, m = o.m[k] || (o.m[k] = [0, 0]); saldo -= a; m[0] += vf; m[1] += a; }
       });
       try { localStorage.setItem(CACHE + emp, JSON.stringify(o)); } catch (e) { /* sem espaço */ }
       return o;
@@ -76,8 +82,8 @@
       return [];
     },
     /** Obras em andamento de uma empresa: orçamento e pago (Sienge), lotes vendidos (foto do estoque) e a curva do que falta. */
-    obrasCtb(emp, kb, avisos) {
-      const O = window.OrionObrasApp, C = O.C(), P = this.ponte, est = (this.viab.estoque && this.viab.estoque.obras) || {}, vp = this.ctb.vp[emp] || {};
+    obrasCtb(emp, kb, avisos, vp) {
+      const O = window.OrionObrasApp, C = O.C(), P = this.ponte, est = (this.viab.estoque && this.viab.estoque.obras) || {};
       const out = [];
       (O.grupos || []).forEach((g) => {
         if (g.categoria !== 'Em Andamento') return;
@@ -98,9 +104,21 @@
         const l = (this.viab.linhas || []).find((x) => x.ativo && (ccs.indexOf(String(x.cc)) >= 0 || String(x.cc) === String(cr.building)));
         const q = l ? this.viabContab(l) : null, resto = q ? {} : null;
         if (q) Object.keys(q.m).forEach((k) => { if (q.m[k].obra > 0) resto[k] = q.m[k].obra; });
-        out.push({ nome: g.nome, orc, inc, custo, resto, vend, total, peso: ccs.reduce((s, c) => s + ((vp.cc && vp.cc[c]) || 0), 0) });
+        out.push({ nome: g.nome, orc, inc, custo, resto, vend, total, ccs, peso: ccs.reduce((s, c) => s + ((vp.cc && vp.cc[c]) || 0), 0) });
       });
-      return out;
+      // obra que tem centro nesta empresa mas nenhuma carteira nela (é da SPE): fica só na SPE
+      const L = out.filter((o) => o.peso > 0);
+      // saldo a apropriar: empresa de uma obra só usa o total dela; com várias, o de cada obra pelas contas com o código ou o nome dela
+      const B = (this.real || {})[emp + '|' + kb], ccsCart = Object.keys(vp.cc || {});
+      if (L.length && !(L.length === 1 && ccsCart.every((c) => L[0].ccs.indexOf(c) >= 0)) && B && B.cur) {
+        const todas = Object.keys(B.cur), folhas = todas.filter((c) => /^(1\.1\.03|1\.2\.01|2\.[12]\.)/.test(c) && !todas.some((x) => x !== c && x.indexOf(c + '.') === 0));
+        L.forEach((o) => {
+          const cods = [...new Set(o.ccs.map((c) => String(c).slice(0, 3)))], pal = String(o.nome).trim().split(/[\s-]+/).pop().toUpperCase();
+          const liq = folhas.reduce((s, c) => { const n = String(B.nomes[c] || '').toUpperCase(), ad = /^2/.test(c); if (ad && !/(ADIANT|ADTO).*CLIENTE/.test(n)) return s; return cods.some((x) => new RegExp('(^|\\D)' + x + '\\d\\d(\\D|$)').test(n)) || (ad && pal.length >= 3 && !/^[IVX]+$/.test(pal) && n.indexOf(pal) >= 0) ? s + B.cur[c] : s; }, 0);
+          o.aprop = o.peso - liq;
+        });
+      }
+      return L;
     },
     /** Viabilidade no calendário, separada por natureza (mesmas contas e mesmo % de viabMeses). */
     viabContab(l) {
@@ -128,15 +146,18 @@
       (v.entidades || []).filter((e) => R[e.chave]).sort((a, b) => ord(a) - ord(b)).forEach((e) => {
         const X = R[e.chave], emp = String(X.emp || ''), B = emp ? (this.real || {})[emp + '|' + kb] : null, avisos = [], stem = stemDe(e);
         if (!B || B.erro || !B.n || !B.cur || B.cur['1'] == null) { out[e.chave] = { erro: !emp ? 'sem empresa do Sienge' : B && B.erro ? 'balancete: ' + B.erro : `o balancete de ${mesBr(kb)} veio sem saldos` }; return; }
-        const vp = this.ctb.vp[emp] || {}, E = this.cart.emp[emp];
+        const E = this.cart.emp[emp], vp = Object.assign({}, this.ctb.vp[emp] || {});
+        // só os centros da carteira do Caixa projetado (o Sienge traz também recebíveis entre empresas, ex.: dividendos)
+        // comparados pela obra (3 primeiros dígitos): uma leitura traz o centro principal e a outra o da parceria
+        const cartOb = new Set(Object.keys((E && E.p && E.p.porCc) || {}).map((c) => c.slice(0, 3))); vp.cc = Object.fromEntries(Object.entries(vp.cc || {}).filter(([c]) => cartOb.has(c.slice(0, 3))));
         if (vp.erro) avisos.push('Não foi possível separar principal e juros da carteira (' + vp.erro + '); a DRE sai sem os juros da carteira.');
         const dfc = {};
         P.anos.forEach((a) => { const o = this.integra[a].porEmp ? this.integra[a].porEmp[emp] : null; if (!o) return; Object.keys(o).forEach((c) => o[c].m.forEach((y, i) => { const k = a + '-' + pad(i + 1); if (y && k > kb && k < P.kProj) (dfc[k] || (dfc[k] = {}))[c] = y / 100; })); });
         const juros = {}; let face = 0, spe = 0;
         if (E && E.p) Object.entries(E.p.mensal).forEach(([k, x]) => { const c = x.face + x.cor, q = vp.m && vp.m[k]; face += c; spe += x.spe; if (q && q[0] > 0 && c > 0) juros[k] = Math.max(0, x.spe - x.spe * (x.face / c) * (q[1] / q[0])); });
         const viabs = (this.viab.linhas || []).filter((l) => l.ativo && String(l.modelo).toUpperCase() === stem).map((l) => this.viabContab(l)).filter(Boolean);
-        const r = K.calcular({ ks, k0: P.k0, kProj: P.kProj, cur: B.cur, X, ehML: stem === 'MOURA_LEITE', dfc, juros, principal: Object.values(vp.cc || {}).reduce((a, b) => a + b, 0), pctParceiro: face > 0 ? 1 - spe / face : 0,
-          obras: this.obrasCtb(emp, kb, avisos), viabs, impMes: (b) => this.impostosCarteiraMes(b), mep: mep[stem] || {} });
+        const r = K.calcular({ ks, k0: P.k0, kProj: P.kProj, cur: B.cur, nomes: B.nomes, X, ehML: stem === 'MOURA_LEITE', dfc, juros, principal: Object.values(vp.cc || {}).reduce((a, b) => a + b, 0), pctParceiro: face > 0 ? 1 - spe / face : 0,
+          obras: this.obrasCtb(emp, kb, avisos, vp), viabs, impMes: (b) => this.impostosCarteiraMes(b), mep: mep[stem] || {} });
         Object.entries(X.dest || {}).forEach(([d, p]) => { if (!p) return; const o = mep[d] || (mep[d] = {}); ks.forEach((k) => { o[k] = (o[k] || 0) + r.dre[k].lucro * p; }); });
         out[e.chave] = Object.assign(r, { X, emp, real: B, avisos, kb });
       });
@@ -146,10 +167,10 @@
     LIN_DRE: [['Receita de vendas (obra executada)', (d) => d.receita], ['Juros e correção da carteira', (d) => d.juros], ['Receita de serviços', (d) => d.servicos], ['Receita bruta', (d) => d.receita + d.juros + d.servicos, 'bruta', 1], ['(−) Impostos sobre a receita (PIS e COFINS) e deduções', (d) => d.deducoes, 'deducao'],
       ['Receita líquida', (d) => d.receita + d.juros + d.servicos + d.deducoes, 'liquida', 1], ['(−) Custo dos lotes vendidos', (d) => d.custo, 'custo'], ['Lucro bruto', (d) => d.receita + d.juros + d.servicos + d.deducoes + d.custo, 'bruto', 1], ['(−) Despesas operacionais', (d) => d.despesas, 'despesas'],
       ['Resultado financeiro', (d) => d.financeiro, 'financeiro'], ['Equivalência patrimonial e participações', (d) => d.equiv, 'equiv'], ['Outras receitas', (d) => d.outras, 'demais'], ['(−) IRPJ e CSLL (corrente e diferido)', (d) => d.ircs, 'imposto'], ['Lucro líquido', (d) => d.lucro, 'liquido', 1]],
-    LIN_BP: [['ATIVO', (s) => A.ativoDe(s), 1], ['Caixa e equivalentes de caixa', (s) => s.caixa], ['Clientes (curto e longo prazo, com o ajuste a valor presente)', (s) => s.clientes], ['Estoque de imóveis', (s) => s.estoque], ['Adiantamentos e outros ativos', (s) => s.outrosAtivos], ['Investimentos', (s) => s.invest], ['Imobilizado e outros', (s) => s.imob], ['Conciliação do caixa no ponto de partida', (s) => s.concil],
-      ['PASSIVO', (s) => A.passivoDe(s), 1], ['Fornecedores', (s) => -s.forn], ['Obrigações trabalhistas', (s) => -s.trab], ['Tributos a recolher', (s) => -s.trib], ['Tributos diferidos', (s) => -s.dif], ['Partes relacionadas (sócios e repasses de parceria)', (s) => -s.partes], ['Dividendos a pagar', (s) => -s.divp], ['Adiantamento de clientes', (s) => -s.adiant], ['Empréstimos e financiamentos', (s) => -s.emprest], ['Outros passivos', (s) => -s.outrosPass],
+    LIN_BP: [['ATIVO', (s) => A.ativoDe(s), 1], ['Caixa e equivalentes de caixa', (s) => s.caixa], ['Clientes (curto e longo prazo, com o ajuste a valor presente)', (s) => s.clientes], ['Estoque de imóveis', (s) => s.estoque], ['Adiantamentos e outros ativos', (s) => s.outrosAtivos], ['Dividendos a receber', (s) => s.divrec], ['Investimentos', (s) => s.invest], ['Imobilizado e outros', (s) => s.imob], ['Conciliação do caixa no ponto de partida', (s) => s.concil],
+      ['PASSIVO', (s) => A.passivoDe(s), 1], ['Fornecedores', (s) => -s.forn], ['Obrigações trabalhistas', (s) => -s.trab], ['Tributos a recolher', (s) => -s.trib], ['Tributos diferidos', (s) => -s.dif], ['Partes relacionadas (sócios e repasses de parceria)', (s) => -s.partes], ['Dividendos a pagar (curto e longo prazo)', (s) => -s.divp], ['Adiantamento de clientes', (s) => -s.adiant], ['Empréstimos e financiamentos', (s) => -s.emprest], ['Outros passivos', (s) => -s.outrosPass],
       ['PATRIMÔNIO LÍQUIDO', (s) => -s.pl - s.res, 1], ['Capital, reservas e lucros acumulados', (s) => -s.pl], ['Resultado do ano', (s) => -s.res]],
-    ativoDe(s) { return s.caixa + s.clientes + s.estoque + s.outrosAtivos + s.invest + s.imob + s.concil; },
+    ativoDe(s) { return s.caixa + s.clientes + s.estoque + s.outrosAtivos + s.divrec + s.invest + s.imob + s.concil; },
     passivoDe(s) { return -(s.forn + s.trab + s.trib + s.dif + s.partes + s.divp + s.adiant + s.emprest + s.outrosPass); },
     htmlCtb(v, d, k) {
       const nomeQ = k === 'dre' ? 'DRE' : 'Balanço', falta = this.faltaCtb(v);
