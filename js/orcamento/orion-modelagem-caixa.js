@@ -241,6 +241,7 @@
           if (c < -0.5) X.negativos += 1;
         });
         X.mSaldo = mSaldo;
+        X.dest = P && !ehML ? P.para || { MOURA_LEITE: P.pml } : {}; // quem recebe o resultado desta empresa (equivalência na DRE)
         X.regra = ehML ? 'recebe das investidas e paga OCA, SOMA e PR&F' : P ? `${P.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'} a partir de ${(P.desde > kProj ? P.desde : kProj).slice(5)}/${(P.desde > kProj ? P.desde : kProj).slice(0, 4)}, caixa mínimo R$ ${Math.round(P.min).toLocaleString('pt-BR')}${P.para ? ', distribui para a Ellenco (' + (P.para.ELLENCO * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%)' : ', Moura Leite ' + (P.pml * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%'} (${P.fontePml})` : 'sem regra de dividendos no modelo';
         { const Rh = P && !ehML && emp && window.OrionCaixaMinimo && window.OrionCaixaMinimo.temVersao() ? window.OrionCaixaMinimo.regraEm(emp, kProj) : null; if (Rh) X.regra = `${Rh.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'} a partir de ${Rh.desde.slice(5)}/${Rh.desde.slice(0, 4)}, caixa mínimo R$ ${Math.round(Rh.min).toLocaleString('pt-BR')} (cadastro do Integra: ${Rh.versao})${P.para ? ', distribui para a Ellenco (' + (P.para.ELLENCO * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%)' : ', Moura Leite ' + (P.pml * 100).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) + '%'} (${P.fontePml})`; }
         R[e.chave] = X;

@@ -14513,7 +14513,7 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "travas": [
       "Edição dos orçamentos continua no Órion até a parte 2.",
-      "Modelagem não recalcula: mostra os números dos arquivos."
+      "Modelagem: DFC, DRE, Balanço e caixa são calculados pelo Integra na hora, sem gravar; os números dos arquivos ficam no botão da foto."
      ],
      "origem": [
       "js/orcamento/orion-orcamentos.js",
@@ -14524,6 +14524,7 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-dfc-visao.js",
       "js/orcamento/orion-dfc.js",
       "js/orcamento/orion-modelagem.js",
+      "js/orcamento/orion-modelagem-contabil.js",
       "js/orcamento/orion-bp.js"
      ],
      "ligacoes": [

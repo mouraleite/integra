@@ -229,7 +229,7 @@
         corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
       }
       el.innerHTML = `<div class="mf">
-        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa até 2055. Resumo, DFC, Caixa projetado e Cenários são calculados pelo Integra (saldo do Sienge, DFC gerencial, carteira e viabilidades). DRE, Balanço e Premissas e checks ainda mostram a foto dos arquivos M_ carregados.</p></div></div>
+        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa até 2055. Resumo, DFC, DRE, Balanço, Caixa projetado e Cenários são calculados pelo Integra (Sienge, DFC gerencial, carteira e viabilidades). Premissas e checks mostra a foto dos arquivos M_ carregados.</p></div></div>
         ${barra}${aviso}${estado}${corpo}</div>`;
       if (window.lucide) window.lucide.createIcons();
       if (window.MlSelectUnico && document.getElementById('mf-ent')) MlSelectUnico.bind('mf-ent', { onSelect: (id) => this.setEnt(id) });
@@ -313,7 +313,7 @@
         if (E.erro) throw new Error(E.erro);
         const { porId } = E.grupos();
         const corte = E.C().corteForecast(E.fechamento, String(ano));
-        const porEmp = {}, nomes = {};
+        const porEmp = {}, porCc = {}, nomes = {};
         Object.values(porId).forEach((g) => { const n = String(g.name || g.nome || ''), c = n.split(' ')[0]; if (c && !nomes[c]) nomes[c] = n.slice(c.length).trim(); });
         E.folhas(true).forEach((f) => {
           const g = porId[f.gid]; if (!g) return;
@@ -324,9 +324,11 @@
           for (let i = 0; i < 12; i++) {
             const v = i < corte ? f.real[i] : temFc ? f.fc[i] : f.orc[i];
             s.m[i] += v; if (i < corte) s.real += v; else s.proj += v;
+            // por centro só a obra (04.03 e 05.11): avanço da obra na DRE e no Balanço (22/12/2026)
+            if (v && (cod === '04.03' || cod === '05.11')) { const c = porCc[f.cc] || (porCc[f.cc] = {}); (c[cod] || (c[cod] = new Array(12).fill(0)))[i] += v; }
           }
         });
-        this.integra[ano] = { pronto: true, corte, porEmp, nomes, versaoFc: E.versaoAtual() };
+        this.integra[ano] = { pronto: true, corte, porEmp, porCc, nomes, versaoFc: E.versaoAtual() };
       } catch (e) { this.integra[ano] = { pronto: true, erro: e.message || String(e) }; }
       this.render();
     },
