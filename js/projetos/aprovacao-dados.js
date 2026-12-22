@@ -157,6 +157,176 @@
     return { pesos, tarefas: Object.keys(pesos).length, soma };
   }
 
+  // Pesos padrão da Doação (pedido da Isabella, 22/12/2026): loteamento aberto segue a planilha
+  // 13900_10_PESO_ATIVIDADES_LB0.xlsx e fechado a 14000_10_PESO_ATIVIDADES_LB0.xlsx (PESO_ATIVIDADES_DOACAO do
+  // Time Projetos), tarefa a tarefa pela descrição. Vale para a obra que não tem planilha própria carregada.
+  const MODELOS_PESOS_DOACAO = {
+    aberto: [
+      ["Contratar o as built da energia", 0.0102],
+      ["Receber o as built da energia", 0.0102],
+      ["Conferir o as built da energia", 0.0102],
+      ["Alterar o as built da energia", 0.0102],
+      ["Validar o as built da energia", 0.0102],
+      ["Contratar o processo de doação da energia", 0.0099],
+      ["Receber o processo de doação da energia", 0.0099],
+      ["Conferir o processo de doação da energia", 0.0099],
+      ["Alterar o processo de doação da energia", 0.0099],
+      ["Validar o processo de doação da energia", 0.0099],
+      ["*Protocolar a doação da energia", 0.0099],
+      ["Receber o aceite da doação da energia, com pendências", 0.0099],
+      ["Atender as demandas das pendências da energia", 0.0099],
+      ["Protocolar as pendências da doação da energia", 0.0099],
+      ["**Receber o aceite da doação da energia", 0.0099],
+      ["Contratar o as built de projetos para o TVO", 0.025],
+      ["Receber o as built de projetos para o TVO", 0.025],
+      ["Conferir o as built de projetos para o TVO", 0.025],
+      ["Alterar o as built de projetos para o TVO", 0.025],
+      ["Validar o as built de projetos para o TVO", 0.025],
+      ["*Protocolar o TVO", 0.025],
+      ["Receber o TVO, com pendências", 0.025],
+      ["Atender as demandas do TVO", 0.025],
+      ["Protocolar as pendências do TVO", 0.025],
+      ["**Receber o TVO", 0.025],
+      ["Contratar o processo de LO", 0.025],
+      ["Receber o processo de LO", 0.025],
+      ["Conferir o processo de LO", 0.025],
+      ["Alterar o processo de LO", 0.025],
+      ["Validar o processo de LO", 0.025],
+      ["*Protocolar o LO", 0.025],
+      ["Receber o LO, com pendências", 0.025],
+      ["Atender as demandas do LO", 0.025],
+      ["Protocolar as pendências do LO", 0.025],
+      ["**Receber o LO", 0.025],
+      ["*Protocolar a carta de aceite de operação", 0.03125],
+      ["Receber a carta de aceite de operação", 0.03125],
+      ["Contratar o as built da água e esgoto", 0.0125],
+      ["Receber o as built da água e esgoto", 0.0125],
+      ["Conferir o as built da água e esgoto", 0.0125],
+      ["Alterar o as built da água e esgoto", 0.0125],
+      ["Validar o as built da água e esgoto", 0.0125],
+      ["Contratar o processo de doação da água e esgoto", 0.0125],
+      ["Receber o processo de doação da água e esgoto", 0.0125],
+      ["Conferir o processo de doação da água e esgoto", 0.0125],
+      ["Alterar o processo de doação da água e esgoto", 0.0125],
+      ["Validar o processo de doação da água e esgoto", 0.0125],
+      ["*Protocolar a doação de água e esgoto", 0.0125],
+      ["Receber o aceite da doação de água e esgoto, com pendências", 0.0125],
+      ["Atender as demandas das pendências da doação de água e esgoto", 0.0125],
+      ["Protocolar as pendências da doação de água e esgoto", 0.0125],
+      ["**Receber o aceite da doação de água e esgoto", 0.0125],
+      ["Solicitar a baixa da hipoteca na prefeitura", 0.017],
+      ["Receber a baixa da hipoteca da prefeitura", 0.017],
+      ["*Protocolar a baixa da hipoteca no cartório", 0.017],
+      ["Receber a baixa da hipoteca do cartório", 0.017],
+      ["Averbar o descaucionamento", 0.016],
+      ["**Receber as matrículas sem hipoteca", 0.016]
+    ],
+    fechado: [
+      ["Contratar o as built da energia", 0.0102],
+      ["Receber o as built da energia", 0.0102],
+      ["Conferir o as built da energia", 0.0102],
+      ["Alterar o as built da energia", 0.0102],
+      ["Validar o as built da energia", 0.0102],
+      ["Contratar o processo de doação da energia", 0.0099],
+      ["Receber o processo de doação da energia", 0.0099],
+      ["Conferir o processo de doação da energia", 0.0099],
+      ["Alterar o processo de doação da energia", 0.0099],
+      ["Validar o processo de doação da energia", 0.0099],
+      ["**Protocolar a doação da energia", 0.0099],
+      ["Receber o aceite da doação da energia, com pendências", 0.0099],
+      ["Atender as demandas das pendências da energia", 0.0099],
+      ["Protocolar as pendências da doação da energia", 0.0099],
+      ["**Receber o aceite da doação da energia", 0.0099],
+      ["Contratar o as built de projetos para o TVO", 0.025],
+      ["Receber o as built de projetos para o TVO", 0.025],
+      ["Conferir o as built de projetos para o TVO", 0.025],
+      ["Alterar o as built de projetos para o TVO", 0.025],
+      ["Validar o as built de projetos para o TVO", 0.025],
+      ["*Protocolar o TVO", 0.025],
+      ["Receber o TVO, com pendências", 0.025],
+      ["Atender as demandas do TVO", 0.025],
+      ["Protocolar as pendências do TVO", 0.025],
+      ["**Receber o TVO", 0.025],
+      ["Contratar o processo de LO", 0.02],
+      ["Receber o processo de LO", 0.02],
+      ["Conferir o processo de LO", 0.02],
+      ["Alterar o processo de LO", 0.02],
+      ["Validar o processo de LO", 0.02],
+      ["*Protocolar o LO", 0.02],
+      ["Receber o LO, com pendências", 0.02],
+      ["Atender as demandas do LO", 0.02],
+      ["Protocolar as pendências do LO", 0.02],
+      ["**Receber o LO", 0.02],
+      ["*Protocolar a carta de aceite de operação", 0.025],
+      ["Receber a carta de aceite de operação", 0.025],
+      ["Contratar o as built da água e esgoto", 0.01],
+      ["Receber o as built da água e esgoto", 0.01],
+      ["Conferir o as built da água e esgoto", 0.01],
+      ["Alterar o as built da água e esgoto", 0.01],
+      ["Validar o as built da água e esgoto", 0.01],
+      ["Contratar o processo de doação da água e esgoto", 0.01],
+      ["Receber o processo de doação da água e esgoto", 0.01],
+      ["Conferir o processo de doação da água e esgoto", 0.01],
+      ["Alterar o processo de doação da água e esgoto", 0.01],
+      ["Validar o processo de doação da água e esgoto", 0.01],
+      ["*Protocolar a doação de água e esgoto", 0.01],
+      ["Receber o aceite da doação de água e esgoto, com pendências", 0.01],
+      ["Atender as demandas das pendências da doação de água e esgoto", 0.01],
+      ["Protocolar as pendências da doação de água e esgoto", 0.01],
+      ["**Receber o aceite da doação de água e esgoto", 0.01],
+      ["Contratar o as built condominial", 0.0066],
+      ["Receber o as built condominial", 0.0066],
+      ["Conferir o as built condominial", 0.0066],
+      ["Alterar o as built condominial", 0.0066],
+      ["Validar o as built condominial", 0.0066],
+      ["Contratar o processo de doação condominial", 0.0066],
+      ["Receber o processo de doação condominial", 0.0066],
+      ["Conferir o processo de doação condominial", 0.0066],
+      ["Alterar o processo de doação condominial", 0.0066],
+      ["Validar o processo de doação condominial", 0.0066],
+      ["*Protocolar a doação condominial", 0.0068],
+      ["Receber o aceite da doação condominial, com pendências", 0.0068],
+      ["Atender as demandas das pendências condominial", 0.0068],
+      ["Protocolar as pendências da doação condominial", 0.0068],
+      ["**Receber o aceite da doação condominial", 0.0068],
+      ["Solicitar a baixa da hipoteca na prefeitura", 0.017],
+      ["Receber a baixa da hipoteca da prefeitura", 0.017],
+      ["*Protocolar a baixa da hipoteca no cartório", 0.017],
+      ["Receber a baixa da hipoteca do cartório", 0.017],
+      ["Averbar o descaucionamento", 0.016],
+      ["**Receber as matrículas sem hipoteca", 0.016]
+    ]
+  };
+  const chaveTarefa = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[*.,;:()]/g, ' ').split(/\s+/)
+    .filter(w => w && !['o', 'a', 'os', 'as', 'de', 'da', 'do', 'das', 'dos', 'e', 'para', 'na', 'no', 'com'].includes(w)).join(' ');
+  const MAPAS_DOACAO = Object.fromEntries(Object.entries(MODELOS_PESOS_DOACAO)
+    .map(([tipo, lista]) => [tipo, new Map(lista.map(([d, p]) => [chaveTarefa(d), p]))]));
+
+  // Pesos padrão da Doação para a obra: { presentationId: peso } pelo modelo da tipologia (Landbank).
+  // null quando a tipologia não é aberta/fechada ou alguma tarefa folha não está no modelo (outro formato de
+  // planejamento, ex.: 15300): aí continua a regra das etapas.
+  async function pesosPadraoDoacao(obra, tarefas) {
+    const lb = await window.DadosNucleo.listarDocs('landbank').catch(() => null);
+    const doc = lb?.docs?.map(d => d.data()).find(d => String(d.idSienge) === String(obra));
+    const tipo = /fechad/i.test(doc?.tipologia || '') ? 'fechado' : /abert/i.test(doc?.tipologia || '') ? 'aberto' : null;
+    if (!tipo) return null;
+    const mapa = MAPAS_DOACAO[tipo];
+    const folhas = (tarefas || []).filter(t => !t.summary);
+    if (!folhas.length) return null;
+    const pesos = {};
+    for (const t of folhas) {
+      const peso = mapa.get(chaveTarefa(t.description));
+      if (!(peso > 0)) return null;
+      pesos[String(t.presentationId)] = peso;
+    }
+    const soma = Object.values(pesos).reduce((a, b) => a + b, 0);
+    return {
+      obra: String(obra), unidade: 10, modelo: tipo, tarefas: folhas.length, soma, pesos,
+      arquivo: (tipo === 'fechado' ? '14000' : '13900') + '_10_PESO_ATIVIDADES_LB0.xlsx (padrão de loteamento ' + tipo + ')'
+    };
+  }
+
   // Um conjunto de consultas por unidade construtiva do Sienge: Aprovação usa a 1 e Doação a 10
   // (pedido da Isabella, 18/12/2026). As consultas guardadas levam a unidade na chave.
   function criar(unidade) {
@@ -197,7 +367,9 @@
       if (!COLECAO_PESOS[u]) return Promise.resolve(null);
       return guardar('pesos|' + u + '|' + obra, async () => {
         const doc = await window.DadosNucleo.lerConfig(String(obra), COLECAO_PESOS[u]);
-        return doc.exists() ? doc.data() : null;
+        if (doc.exists()) return doc.data();
+        // Doação sem planilha própria: padrão do loteamento aberto (13900) ou fechado (14000).
+        return u === '10' ? pesosPadraoDoacao(obra, await this.tarefas(obra)) : null;
       });
     },
     async gravarPesos(obra, dados) {
