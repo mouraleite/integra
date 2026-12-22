@@ -658,7 +658,14 @@
       }
       const quem = window.currentUser || (window.AppState && AppState.currentUser && AppState.currentUser.name) || "";
       partes.push("medição lançada pelo Integra" + (quem ? " por " + quem : ""));
-      return partes.join(" · ").slice(0, 480);
+      const nossa = partes.join(" · ");
+      // Observação interna do contrato (GET /supply-contracts, internalNotes) vem primeiro, como nas medições feitas no Sienge.
+      const c = this.contratoAtual();
+      const doContrato = String((c && c.internalNotes) || "").replace(/\s+/g, " ").trim();
+      if (!doContrato) return nossa.slice(0, 480);
+      const espaco = Math.max(0, 480 - nossa.length - 3);
+      const cabe = doContrato.length > espaco ? doContrato.slice(0, Math.max(0, espaco - 1)).trim() + "…" : doContrato;
+      return (cabe ? cabe + " · " : "") + nossa;
     },
 
     /* ---------- Gravação ---------- */
