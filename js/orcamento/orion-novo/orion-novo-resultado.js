@@ -254,10 +254,10 @@
         const P = this.appPar();
         if (!Rep || !Rep.montarDfc || !P) throw new Error('A regra de repasse (aba Repasses) não carregou.');
         const parts = await this.parcerias();
-        const Lc = L(), docs = (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === c.id && d.tipo === 'DESPESAS');
-        out.despesasDocs = docs.length;
+        const docs = this.docsDespesas(c.id);
+        out.despesasDocs = docs.filter((d) => d.tipo === 'DESPESAS').length;
         const desp = [];
-        docs.forEach((d) => (d.linhas || []).forEach((l) => desp.push(l)));
+        docs.forEach((d) => this.linhasDespesa(d).forEach((l) => desp.push(l)));
         const linhas = {};
         const linhasDe = (e) => {
           e = String(e);
@@ -361,11 +361,15 @@
       if (!F || !(aberto > 0)) { delete this.inadSug[e]; return; } // sem carteira a vencer não há o que reduzir
       this.inadSug[e] = { pct: Math.round((venc / (venc + aberto)) * 10000) / 100, data: F.data, venc, aberto };
     },
+    /** Documentos vigentes do ciclo que entram como despesa das áreas: os de despesas e as receitas que andam com as despesas de Pessoas. */
+    docsDespesas(cid) { const Lc = L(); return (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === cid && (d.tipo === 'DESPESAS' || (d.tipo === 'RECEITAS' && d.par_despesas))); },
+    /** Linhas que contam: tudo nas despesas; nas receitas de Pessoas, só a devolução da SPE lançada pelo Quadro (entra abatendo, sem imposto). */
+    linhasDespesa(d) { return (d.linhas || []).filter((l) => d.tipo === 'DESPESAS' || l.origem === 'pessoas'); },
     /** Despesas das áreas por empresa (R.desp) e por empresa × departamento (R.despDep), dos DESPESAS que valem no ciclo. */
     lerDespesas(R) {
       R.desp = {}; R.despDep = {};
-      const Lc = L(), docs = (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === R.cicloId && d.tipo === 'DESPESAS');
-      docs.forEach((d) => (d.linhas || []).forEach((l) => {
+      const Lc = L();
+      this.docsDespesas(R.cicloId).forEach((d) => this.linhasDespesa(d).forEach((l) => {
         if (l.origem === 'resultado') return;
         const e = this.empDoCc(l.cc); if (!e) return;
         const sinal = String(l.plano || '').charAt(0) === '1' ? -1 : 1; // conta de receita num documento de despesas entra como entrada
