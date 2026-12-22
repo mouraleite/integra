@@ -162,7 +162,10 @@
       if (!coluna.length) return "";
       const out = [coluna[0]];
       for (let i = 1; i < coluna.length && out.length < (linhas || 1); i++) {
-        if (coluna[i].y - out[out.length - 1].y > 12 || /^[A-ZÀ-Ú0-9 ()\/.,-]{12,}$/.test(String(coluna[i].s || "").trim())) break;
+        const prox = String(coluna[i].s || "").trim();
+        // Para no próximo rótulo (caixa alta ou "Descrição/Código/Local/Valor...").
+        if (coluna[i].y - out[out.length - 1].y > 12 || /^[A-ZÀ-Ú0-9 ()\/.,-]{12,}$/.test(prox)
+          || /^(descri[cç][aã]o|discrimina|c[oó]digo|local d|valor|base de c|al[ií]quota|tipo de|munic[ií]pio)/i.test(prox)) break;
         out.push(coluna[i]);
       }
       return out.map((v) => String(v.s || "").trim()).join(" ").replace(/\s+/g, " ").trim();
