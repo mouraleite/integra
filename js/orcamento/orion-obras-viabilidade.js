@@ -128,7 +128,7 @@
       let acc = 0, mn = cf.length ? cf[0] : 0, idx = 0; const acum = cf.map((v) => (acc += v));
       acum.forEach((v, i) => { if (v < mn) { mn = v; idx = i; } });
       const expo = Math.min(0, mn), periodo = cf.length ? idx + 1 : 0;
-      let payback = null; for (let j = Math.max(0, periodo - 1); j < cf.length; j++) if (acum[j] >= 0) { payback = j + 1; break; }
+      let payback = null; for (let j = Math.max(0, periodo - 1); j < cf.length; j++) if (acum[j] >= -0.005) { payback = j + 1; break; } // 22/12/2026: meio centavo de folga; com o repasse retido o acumulado para em zero e o % da MLDU deixa resíduo
       return { tir_am: tirM != null ? tirM * 100 : null, tir_aa: tirA, mtir_am: mtirM, mtir_aa: mtirA, exposicao_maxima: expo, periodo_exposicao: periodo, payback, vida: cf.length,
         expo_vgv: receita > 0 ? (Math.abs(expo) / receita) * 100 : 0, vpl: V.npv ? V.npv(tm, cf) / (doc.vpl_desconta_mes1 ? 1 + tm : 1) : null };
     },
