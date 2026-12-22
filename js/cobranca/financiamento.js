@@ -5810,8 +5810,8 @@ const FinanciamentoApp = {
               <strong class="${credito == null ? "is-aguardando" : ""}">${credito == null ? "Aguardando" : this.esc(this.fmtMoney(credito))}</strong>
             </div>
             <div class="fin-cab-siopi">
-              <label><span>Contrato CAIXA</span><input type="text" inputmode="numeric" placeholder="1.4444.2730728-0" value="${this.esc(proc.contratoCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('contratoCaixa', this.value)"></label>
-              <label><span>Proposta</span><input type="text" inputmode="numeric" placeholder="0007.2839.0002034-6" value="${this.esc(proc.propostaCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('propostaCaixa', this.value)"></label>
+              <label><span>Contrato CAIXA</span><input type="text" inputmode="numeric" value="${this.esc(proc.contratoCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('contratoCaixa', this.value)"></label>
+              <label><span>Proposta</span><input type="text" inputmode="numeric" value="${this.esc(proc.propostaCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('propostaCaixa', this.value)"></label>
               <small id="fin-caixa-extrato" title="Parte do contrato que aparece no extrato bancário (ex.: 730728 CR DESBLOQ)">${this.contratoCaixaExtrato(proc.contratoCaixa) ? ("No extrato: " + this.esc(this.contratoCaixaExtrato(proc.contratoCaixa))) : ""}</small>
             </div>
           </div>
