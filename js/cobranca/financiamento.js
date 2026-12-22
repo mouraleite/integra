@@ -4099,10 +4099,14 @@ const FinanciamentoApp = {
     }).filter(Boolean).sort((a, b) => a.vencimento.localeCompare(b.vencimento)
       || String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
     const futuras = todas.filter((p) => p.vencimento >= hoje);
-    const base = futuras.length ? futuras : todas;
-    const escolhidas = base.slice(0, limite);
+    /* 22/12/2026: a parcela vencida que ainda está em aberto também entra na declaração (antes ficava de fora
+       e o período começava só na próxima a vencer). Vencidas primeiro, depois as próximas a vencer. */
+    const vencidas = todas.filter((p) => p.vencimento < hoje);
+    vencidas.forEach((p) => { p.vencida = true; });
+    const escolhidas = vencidas.concat(futuras.slice(0, limite));
     escolhidas.forEach((parcela, index) => { parcela.indice = index; });
     return {
+      vencidas: vencidas.length,
       parcelas: escolhidas,
       inicio: escolhidas[0] ? escolhidas[0].vencimento : "",
       fim: escolhidas.length ? escolhidas[escolhidas.length - 1].vencimento : "",
@@ -4272,7 +4276,7 @@ const FinanciamentoApp = {
     const periodoCampos = (auto || !lista.length) ? `
       <div class="fin-declaracao-periodo-manual">
         <p class="fin-declaracao-ajuda">${auto
-          ? "Período das próximas 3 parcelas a vencer (preenchido automaticamente)."
+          ? (Number(opt.vencidas) ? "Período da parcela vencida em aberto até a 3ª próxima a vencer (preenchido automaticamente)." : "Período das próximas 3 parcelas a vencer (preenchido automaticamente).")
           : "Informe o período de congelamento que entrará no texto da declaração."}</p>
         <div class="fin-declaracao-periodo-campos">
           <label for="fin-declaracao-inicio">Data inicial
@@ -4292,8 +4296,16 @@ const FinanciamentoApp = {
     const detalheCalc = opt.detalheCalc
       ? `<p class="fin-declaracao-ajuda" style="margin:0 0 12px">${this.esc(opt.detalheCalc)}</p>`
       : "";
+    const qtdVencidas = Number(opt.vencidas) || 0;
+    const quitacaoHoje = Number.isFinite(Number(dados.saldoPresente)) ? `
+      <div class="fin-declaracao-quitacao">
+        <span>Valor de quitação hoje (${this.esc(this.fmtDate(dados.emissao))})<small>Consultado agora no Sienge · é o valor que entra na declaração</small></span>
+        <b>${this.esc(this.fmtMoney(dados.saldoPresente))}</b>
+      </div>` : "";
     const intro = auto
-      ? "Revise o valor comercial e o período das próximas 3 parcelas e gere a declaração."
+      ? (qtdVencidas
+        ? "Revise o valor comercial e o período: " + qtdVencidas + " parcela(s) vencida(s) em aberto + as próximas 3 a vencer."
+        : "Revise o valor comercial e o período das próximas 3 parcelas e gere a declaração.")
       : ("Confirme o valor comercial e " + (lista.length
         ? "selecione as parcelas que ficarão abrangidas pelo congelamento temporário."
         : "informe o período de congelamento temporário."));
@@ -4304,6 +4316,7 @@ const FinanciamentoApp = {
         <div class="fin-declaracao-conteudo">
           <p>${intro}</p>
           ${aviso}
+          ${quitacaoHoje}
           ${detalheCalc}
           <label class="fin-declaracao-valor" for="fin-declaracao-valor">Valor comercial de compra e venda (R$)
             <input id="fin-declaracao-valor" type="text" inputmode="decimal" autocomplete="off" value="${this.esc(valorInicial)}"${readonlyAttr} oninput="FinanciamentoApp.atualizarSelecaoDeclaracao()">
@@ -4332,6 +4345,10 @@ const FinanciamentoApp = {
         .fin-declaracao-fechar { border:0; padding:0 4px; color:#fff; background:transparent; font-size:1.65rem; line-height:1; cursor:pointer; }
         .fin-declaracao-conteudo { overflow:auto; padding:18px 20px; }
         .fin-declaracao-conteudo > p:first-child { margin:0 0 14px; color:#475569; font-size:.82rem; }
+        .fin-declaracao-quitacao { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 14px; padding:12px 14px; border:1px solid #bfe3cc; border-radius:10px; background:#eef8f2; }
+        .fin-declaracao-quitacao span { display:flex; flex-direction:column; gap:2px; color:#105436; font-size:.8rem; font-weight:800; }
+        .fin-declaracao-quitacao small { color:#4b6b5a; font-size:.7rem; font-weight:500; }
+        .fin-declaracao-quitacao b { color:#105436; font-size:1.15rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
         .fin-declaracao-aviso { margin:0 0 14px; padding:10px 12px; border:1px solid #fde68a; border-radius:8px; background:#fffbeb; color:#92400e; font-size:.78rem; line-height:1.4; }
         .fin-declaracao-valor { display:flex; flex-direction:column; gap:6px; color:#334155; font-size:.76rem; font-weight:700; }
         .fin-declaracao-valor input { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; }
@@ -4383,7 +4400,8 @@ const FinanciamentoApp = {
     document.body.insertAdjacentHTML("beforeend", this.declaracaoModalHtml(dados, state.auto ? [] : state.parcelas, state.avisoParcelas, {
       auto: state.auto,
       periodo: state.periodo || {},
-      detalheCalc: opt.detalheCalc || ""
+      detalheCalc: opt.detalheCalc || "",
+      vencidas: opt.vencidas || 0
     }));
     const overlay = document.getElementById("fin-declaracao-modal");
     if (overlay) {
@@ -4576,6 +4594,7 @@ const FinanciamentoApp = {
         + "/m² (" + (resolucao.fonte === "boituva-manual" ? "Boituva, valor informado" : "tabela Comercial") + ").";
       this.abrirModalDeclaracaoSaldo(stageId, dados, periodo.parcelas || [], avisoParcelas, {
         auto: auto,
+        vencidas: periodo.vencidas || 0,
         periodo: {
           inicio: periodo.inicio || "",
           fim: periodo.fim || "",
@@ -4585,7 +4604,7 @@ const FinanciamentoApp = {
       });
       if (status) {
         status.textContent = auto
-          ? "Revise o valor comercial e o período das próximas 3 parcelas."
+          ? (periodo.vencidas ? "Revise o valor de quitação de hoje e o período (inclui a parcela vencida em aberto)." : "Revise o valor comercial e o período das próximas 3 parcelas.")
           : "Confirme o valor comercial e informe o período das parcelas.";
       }
       return true;
@@ -4624,6 +4643,10 @@ const FinanciamentoApp = {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
       }) + " (" + window.valorPorExtensoBRL(valorComercial) + ")";
+      /* 22/12/2026: a declaração mostra que o saldo é o valor de quitação do dia da emissão. */
+      if (dados.saldoPresenteTexto && dados.emissao && !/valor de quitação em/.test(dados.saldoPresenteTexto)) {
+        dados.saldoPresenteTexto += ", valor de quitação em " + this.fmtDate(dados.emissao);
+      }
       dados.parcelasCongeladas = (selecao.selecionadas && selecao.selecionadas.length)
         ? selecao.selecionadas.map((parcela) => ({
           id: parcela.id,
