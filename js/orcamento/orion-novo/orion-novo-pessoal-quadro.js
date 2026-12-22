@@ -59,6 +59,7 @@
   .npq-tab td.is-acao button { height: 26px; padding: 0 7px; border: 1px solid #cbd5e1; background: #fff; border-radius: 5px; cursor: pointer; color: #1b8253; font-size: 0.72rem; }
   .npq-tab td.is-acao button.is-x { color: #dc2626; }
   .npq-tab td.npq-nome { cursor: pointer; color: #105436; font-weight: 600; }
+  .npq-tab .npe-selo.is-ree { display: table; margin-top: 2px; max-width: 100%; white-space: normal; line-height: 1.25; border-radius: 8px; } /* em linha própria: com nome comprido o selo sumia */
   .npq-tit { margin: 14px 0 6px; font-size: 0.9rem; color: #105436; display: flex; align-items: center; gap: 8px; }
   .npq-mm td, .npq-mm th { font-variant-numeric: tabular-nums; }
   .npq-mm tr.is-tot td { background: #105436; color: #fff; font-weight: 700; }
