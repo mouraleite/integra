@@ -6109,6 +6109,9 @@ const FinanciamentoApp = {
             #financiamento-root .fin-tag-box { flex: 1 1 260px; min-width: 240px; max-width: 420px; position: relative; z-index: 30; overflow: visible; }
             #financiamento-root .fin-tag-box .ml-emp-filter { width: 100%; position: relative; overflow: visible; z-index: 30; }
             #financiamento-root .fin-tag-box .ml-emp-filter.is-open { z-index: 80; }
+            /* 22/12/2026: com a lista de tags aberta, o bloco (e os blocos acima dele) sobe de camada, para a lista
+               não ficar por baixo do cabeçalho da tabela "Documentos gerados e anexados". */
+            #financiamento-root :is(.fin-anexo, .fin-bloco, .fin-etapa, .fin-etapa-corpo, section, .crm-card):has(.fin-tag-box .ml-emp-filter.is-open) { position: relative; z-index: 60; }
             #financiamento-root .fin-tag-box .ml-emp-filter-btn { height:40px; min-height:40px; box-sizing:border-box; }
             #financiamento-root .fin-tag-box .ml-emp-filter-panel {
               display: none;
