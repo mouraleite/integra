@@ -16442,7 +16442,9 @@ window.aplicarTravaSubjudiceNaFicha = function(customerId, nome) {
   }
   const simThAcoes = document.querySelector("#simulador-table-container th:last-child");
   if (simThAcoes) simThAcoes.style.display = "none";
-  ["tab-ocorrencias", "tab-boletos", "tab-vizinhos", "tab-outros", "tab-comportamento"].forEach((tabId) => {
+  // 22/12/2026 (Israel): "Outros Contratos" continua visível no sub judice, menos para o ADVOGADO COBRANÇA.
+  const advSub = typeof window.fichaUsuarioEhAdvogadoCobranca === "function" && window.fichaUsuarioEhAdvogadoCobranca();
+  ["tab-ocorrencias", "tab-boletos", "tab-vizinhos", "tab-comportamento"].concat(advSub ? ["tab-outros"] : []).forEach((tabId) => {
     const btn = document.querySelector('button[data-target="' + tabId + '"]');
     if (btn) btn.style.display = "none";
   });
@@ -16722,12 +16724,13 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   bottomTabsIds.forEach(tabId => {
       const btn = document.querySelector(`button[data-target="${tabId}"]`);
       if (!btn) return;
-      if (isAdvogado && hideAdvogadoTabs.includes(tabId)) {
+      if (isAdvogado && (hideAdvogadoTabs.includes(tabId) || (isSubjudice && tabId === 'tab-outros'))) {
           btn.style.display = 'none';
       } else if (isInternoOuApoio) {
           btn.style.display = '';
       } else {
-          const hideInSub = ['tab-ocorrencias', 'tab-boletos', 'tab-vizinhos', 'tab-outros', 'tab-comportamento'];
+          // 22/12/2026 (Israel): "Outros Contratos" aparece no sub judice (o advogado não vê: ramo acima).
+          const hideInSub = ['tab-ocorrencias', 'tab-boletos', 'tab-vizinhos', 'tab-comportamento'];
           btn.style.display = (isSubjudice && hideInSub.includes(tabId)) ? 'none' : '';
       }
   });

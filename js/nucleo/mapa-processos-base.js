@@ -2919,6 +2919,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "Ficha de cliente sub judice esconde Ocorrências, Boletos, Vizinhos e Comportamento; Outros Contratos aparece para todos, menos o ADVOGADO COBRANÇA",
       "Acordo judicial só em PDF"
      ],
      "origem": [
