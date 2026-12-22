@@ -577,7 +577,7 @@
       if (tasks.length && D.pesos) {
         status.textContent += pesosArquivo?.pesos
           ? ' Avanço pelos pesos da planilha ' + (pesosArquivo.arquivo || '') + '.'
-          : ' Sem planilha de pesos para este projeto: avanço pelos pesos das etapas e pela duração das tarefas.';
+          : ' Sem planilha de pesos para este projeto: avanço pelos pesos das etapas e ' + (cfg.nome === 'doacao' ? 'partes iguais dentro de cada etapa.' : 'pela duração das tarefas.');
       }
       if (measurements?.size) {
         status.textContent += ' Medição acumulada encontrada para ' + measurements.size
