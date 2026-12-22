@@ -14720,7 +14720,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Marca a versão VALENDO de um lançamento aprovado, com motivo."
+       "texto": "Define como vigente a versão de um lançamento aprovado, com motivo."
       },
       {
        "tipo": "operador",
@@ -14770,7 +14770,7 @@ window.MAPA_PROCESSOS_BASE = {
       {
        "para": "orcamento-e-orion.receitas-resultado",
        "tipo": "dispara",
-       "texto": "A versão VALENDO marcada aqui é a que entra no cálculo de receitas e resultado."
+       "texto": "A versão vigente definida aqui é a que entra no cálculo de receitas e resultado."
       }
      ]
     },
@@ -14868,7 +14868,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "sistema",
-       "texto": "Soma as vendas novas da versão VALENDO de cada documento de vendas do ciclo."
+       "texto": "Soma as vendas novas da versão vigente de cada documento de vendas do ciclo."
       },
       {
        "tipo": "sistema",
@@ -14907,7 +14907,7 @@ window.MAPA_PROCESSOS_BASE = {
       {
        "para": "orcamento-e-orion.ciclos-e-controladoria",
        "tipo": "depende",
-       "texto": "Soma as vendas novas da versão VALENDO de cada documento do ciclo."
+       "texto": "Soma as vendas novas da versão vigente de cada documento do ciclo."
       },
       {
        "para": "fiscal.configurar-bases-e-aliquotas",
