@@ -3526,6 +3526,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "A última consulta fica guardada só no navegador do usuário logado (apagada ao sair) e abre na hora; a SCOD é relida em segundo plano, 3 páginas por vez; se ela falhar, ficam os dados guardados com aviso",
       "Página menor automática quando a SCOD devolve erro"
      ],
      "origem": [

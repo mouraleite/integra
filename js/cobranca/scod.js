@@ -114,9 +114,8 @@ const ScodApp = {
     let ultimoErro = null;
     for (const tam of (this._tamanhos || this.PAGE_SIZES)) {
       const load = (page) => this.getJson(`${path}${sep}pagina=${page}&qntporpagina=${tam}`);
-      this.state.status = `Buscando ${rotulo} na SCOD…`;
       marcar(0, 1);
-      this.render();
+      this.mostrarProgresso(`Buscando ${rotulo} na SCOD…`);
       let first;
       try { first = await load(1); } catch (e) {
         ultimoErro = e;
@@ -127,18 +126,21 @@ const ScodApp = {
       // A SCOD pode limitar o tamanho da página (proprietários vêm de 50 em 50); vale o total que ela devolve.
       const pages = totalPagesKeys.map((k) => Number(first[k])).find((n) => Number.isFinite(n) && n > 0) || 1;
       marcar(1, pages);
-      for (let p = 2; p <= pages; p++) {
-        this.state.status = `Buscando ${rotulo} na SCOD…`;
-        this.render();
-        await this.sleep(400);
-        try {
-          all.push(...pageList(await load(p)));
-        } catch (e) {
-          e.message = `${e.message} (${rotulo}, página ${p} de ${pages})`;
-          throw e;
+      // 22/12/2026: 3 páginas ao mesmo tempo e sem a pausa fixa (as esperas de 429/5xx do getJson continuam).
+      // A ordem das páginas é mantida.
+      const resto = new Array(Math.max(0, pages - 1));
+      let prox = 2, feitas = 1;
+      const trabalhador = async () => {
+        while (prox <= pages) {
+          const p = prox++;
+          try { resto[p - 2] = pageList(await load(p)); }
+          catch (e) { e.message = `${e.message} (${rotulo}, página ${p} de ${pages})`; throw e; }
+          marcar(++feitas, pages);
+          this.mostrarProgresso(`Buscando ${rotulo} na SCOD…`);
         }
-        marcar(p, pages);
-      }
+      };
+      await Promise.all([1, 2, 3].map(trabalhador));
+      resto.forEach((l) => all.push(...(l || [])));
       return all;
     }
     if (ultimoErro) ultimoErro.message = `${ultimoErro.message} (${rotulo}, primeira página)`;
@@ -323,16 +325,66 @@ const ScodApp = {
     else if (typeof window.openCustomerFromRelacionamento === "function") window.openCustomerFromRelacionamento(id);
   },
 
-  async consultar() {
-    if (this.state.loading) return;
-    Object.assign(this.state, { loading: true, error: "", status: "Conectando à SCOD…", open: {}, dados: {}, page: 0, prog: 2, inicio: Date.now() });
-    this.render();
-    clearInterval(this._relogio);
+  /* 22/12/2026 (Israel: agilizar a consulta). A última consulta fica guardada no navegador (IndexedDB "integra-scod",
+     só do usuário logado; apagada ao sair). Ao abrir, a tela mostra a base guardada na hora e relê a SCOD em segundo
+     plano; os filtros de empreendimento e cidade são feitos no navegador. */
+  BASE_DB: "integra-scod",
+  emailAtual() {
+    const u = (window.AppState && AppState.currentUser) || {};
+    return String(u.email || "").toLowerCase();
+  },
+  baseDb() {
+    return new Promise((ok, ko) => {
+      if (!window.indexedDB) return ko(new Error("sem IndexedDB"));
+      const r = indexedDB.open(this.BASE_DB, 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("kv"); };
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+  },
+  async baseLer() {
     try {
+      const db = await this.baseDb();
+      const v = await new Promise((ok, ko) => { const q = db.transaction("kv", "readonly").objectStore("kv").get("base"); q.onsuccess = () => ok(q.result || null); q.onerror = () => ko(q.error); });
+      db.close();
+      if (!v || !v.email || v.email !== this.emailAtual()) return null;
+      return v;
+    } catch (e) { return null; }
+  },
+  async baseGravar(donos, lista, avisoDonos) {
+    try {
+      const email = this.emailAtual(); if (!email) return;
+      const db = await this.baseDb();
+      await new Promise((ok, ko) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put({ email, em: new Date().toISOString(), donos, lista, avisoDonos: avisoDonos || "" }, "base"); t.oncomplete = ok; t.onerror = () => ko(t.error); });
+      db.close();
+    } catch (e) { console.warn("[Scod] base guardada", e); }
+  },
+  baseApagar() { try { if (window.indexedDB) indexedDB.deleteDatabase(this.BASE_DB); } catch (e) {} },
+
+  /** Progresso: na carga normal redesenha a tela; em segundo plano só troca o texto da faixa (não mexe na busca). */
+  mostrarProgresso(texto) {
+    if (this._fundo) {
+      const el = document.getElementById("scod-fundo");
+      if (el) el.innerHTML = this.fundoHtml();
+      return;
+    }
+    this.state.status = texto;
+    this.render();
+  },
+  fundoHtml() {
+    const s = this.state;
+    const em = s.baseEm ? new Date(s.baseEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    if (s.atualizando) return `<span class="scod-fundo-dot"></span> Base de ${this.esc(em)} · atualizando com a SCOD… ${s.prog ? Math.min(99, s.prog) + "%" : ""}`;
+    if (s.erroFundo) return `⚠️ Base de ${this.esc(em)}. A SCOD não respondeu agora (${this.esc(s.erroFundo)}); os dados são os da base guardada.`;
+    return em ? `Atualizado com a SCOD em ${this.esc(em)}.` : "";
+  },
+
+  /** Baixa proprietários e imóveis da SCOD. Devolve { donos, lista, avisoDonos }. */
+  async baixar() {
       // A lista de proprietários da SCOD às vezes falha sozinha (500 "Server Error" até com página de 25):
       // segue só com os imóveis e monta os proprietários a partir deles (sem o CPF/CNPJ).
       let donos = [];
-      this.state.avisoDonos = "";
+      let avisoDonos = "";
       // Uma tentativa só (página de 50): quando a SCOD está com essa lista fora, não vale esperar ~30s.
       this._maxRetry5xx = 0; this._tamanhos = [50];
       try {
@@ -341,10 +393,15 @@ const ScodApp = {
         this._maxRetry5xx = null; this._tamanhos = null;
         if (!(e.status >= 500)) throw e;
         console.warn("[Scod] proprietários", e);
-        this.state.avisoDonos = "A SCOD está com erro na lista de proprietários (" + (e.status || 500) + "). Os imóveis foram carregados; os proprietários foram montados a partir deles, sem CPF/CNPJ.";
+        avisoDonos = "A SCOD está com erro na lista de proprietários (" + (e.status || 500) + "). Os imóveis foram carregados; os proprietários foram montados a partir deles, sem CPF/CNPJ.";
       }
       this._maxRetry5xx = null; this._tamanhos = null;
       const lista = await this.fetchAll("/imovel/listar/imoveis", "imoveis", ["qnt_total_paginas", "qtdTotalPaginas"], "imóveis", [40, 98]);
+      return { donos, lista, avisoDonos };
+  },
+
+  /** Monta imóveis e proprietários (cruzamentos com o Sienge e o CRM) a partir do que veio da SCOD. */
+  async montar(donos, lista) {
       const docDono = new Map(donos.map((p) => [String(p.id), p.documento || ""]));
       if (!donos.length) {
         const vistos = new Map();
@@ -408,7 +465,34 @@ const ScodApp = {
           crm: this.crmStatus(parts.codigo, p.documento)
         };
       }).sort((a, b) => b.debito - a.debito || this.fold(a.nome).localeCompare(this.fold(b.nome), "pt"));
+  },
+
+  async consultar(opcoes) {
+    const op = opcoes || {};
+    if (this.state.loading || this._fundo) return;
+    // Já consultado (botão Atualizar) ou com base guardada: relê em segundo plano.
+    if (this.state.consulted) return this.atualizarFundo();
+    if (!op.semBase) {
+      const base = await this.baseLer();
+      if (base && Array.isArray(base.lista) && base.lista.length) {
+        try {
+          await this.montar(base.donos || [], base.lista);
+          Object.assign(this.state, { avisoDonos: base.avisoDonos || "", baseEm: base.em, consulted: true, error: "" });
+          this.render();
+          return this.atualizarFundo();
+        } catch (e) { console.warn("[Scod] base guardada com defeito", e); }
+      }
+    }
+    Object.assign(this.state, { loading: true, error: "", status: "Conectando à SCOD…", open: {}, dados: {}, page: 0, prog: 2, inicio: Date.now() });
+    this.render();
+    clearInterval(this._relogio);
+    try {
+      const r = await this.baixar();
+      this.state.avisoDonos = r.avisoDonos;
+      await this.montar(r.donos, r.lista);
       this.state.consulted = true;
+      this.state.baseEm = new Date().toISOString(); this.state.erroFundo = "";
+      this.baseGravar(r.donos, r.lista, r.avisoDonos);
     } catch (e) {
       console.error("[Scod]", e);
       const msg = String(e.message || e);
@@ -420,6 +504,33 @@ const ScodApp = {
       this.state.loading = false;
       this.state.status = "";
       this.render();
+    }
+  },
+
+
+  async atualizarFundo() {
+    if (this._fundo || this.state.loading) return;
+    this._fundo = true;
+    Object.assign(this.state, { atualizando: true, erroFundo: "", prog: 2 });
+    const el0 = document.getElementById("scod-fundo"); if (el0) el0.innerHTML = this.fundoHtml(); else this.render();
+    try {
+      const r = await this.baixar();
+      await this.montar(r.donos, r.lista);
+      this.state.avisoDonos = r.avisoDonos;
+      this.state.baseEm = new Date().toISOString();
+      await this.baseGravar(r.donos, r.lista, r.avisoDonos);
+    } catch (e) {
+      console.warn("[Scod] atualização em segundo plano", e);
+      this.state.erroFundo = String((e && e.message) || e).slice(0, 140);
+    } finally {
+      this._fundo = false;
+      this.state.atualizando = false;
+      this.state.prog = 0;
+      // Redesenha só se o usuário não estiver digitando na busca (o texto e o cursor ficam).
+      const ativo = document.activeElement;
+      const digitando = ativo && ativo.classList && ativo.classList.contains("scod-search");
+      if (digitando) { const el = document.getElementById("scod-fundo"); if (el) el.innerHTML = this.fundoHtml(); this._redesenharDepois = true; }
+      else this.render();
     }
   },
 
@@ -962,6 +1073,10 @@ const ScodApp = {
         #scod-root .scod-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; font-size: 0.82rem; color: #475569; }
         #scod-root .scod-search { height: 38px; min-width: 280px; flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; font-size: 0.88rem; }
         #scod-root .scod-load { padding: 18px 16px; }
+        #scod-root .scod-fundo { font-size: .8rem; color: #64748b; margin: 2px 2px 8px; display: flex; align-items: center; gap: 6px; }
+        #scod-root .scod-fundo.erro { color: #92400e; }
+        #scod-root .scod-fundo-dot { width: 8px; height: 8px; border-radius: 50%; background: #1b8253; animation: scod-pulsa 1s ease-in-out infinite alternate; }
+        @keyframes scod-pulsa { from { opacity: .3; } to { opacity: 1; } }
         #scod-root .scod-load-anim .loading-progress-bar { width: 8%; animation: kmz-carga 6s ease-out forwards; }
         #scod-root .scod-emp { height: 38px; min-width: 220px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; font-size: 0.85rem; background: #fff; }
       </style>
@@ -985,8 +1100,8 @@ const ScodApp = {
               ${window.InscricaoUnidades && window.InscricaoUnidades.podeUsar() ? `<button type="button" class="btn btn-secondary" onclick="InscricaoUnidades.abrir()" title="Subir o Relatório de Unidades do Sienge (Excel) com a Localização das unidades, usada como inscrição imobiliária onde a API não tem">
                 <i data-lucide="file-spreadsheet" style="width:14px;height:14px;"></i> Inscrição imobiliária (Excel)
               </button>` : ""}
-              <button type="button" class="btn btn-primary ccom-consult" ${s.loading ? "disabled" : ""} onclick="ScodApp.consultar()">
-                <i data-lucide="refresh-cw" style="width:14px;"></i> ${s.loading ? "Consultando…" : (s.consulted ? "Atualizar" : "Consultar SCOD")}
+              <button type="button" class="btn btn-primary ccom-consult" ${s.loading || s.atualizando ? "disabled" : ""} onclick="ScodApp.consultar()">
+                <i data-lucide="refresh-cw" style="width:14px;"></i> ${s.loading ? "Consultando…" : s.atualizando ? "Atualizando…" : (s.consulted ? "Atualizar" : "Consultar SCOD")}
               </button>
             </div>
           </div>
@@ -994,6 +1109,7 @@ const ScodApp = {
         ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}<div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" onclick="ScodApp.consultar()"><i data-lucide="refresh-cw" style="width:14px;"></i> Tentar de novo</button></div></div>` : ""}
         ${s.loading ? `<div class="tvig-empty">${this.carregandoHtml(s.status || "Consultando a SCOD…", s.prog)}</div>` : ""}
         ${!s.loading && !s.error && !s.consulted ? `<div class="tvig-empty">Clique em Consultar SCOD para trazer os imóveis e débitos de IPTU.</div>` : ""}
+        ${!s.loading && s.consulted ? `<div id="scod-fundo" class="scod-fundo${s.erroFundo ? " erro" : ""}">${this.fundoHtml()}</div>` : ""}
         ${!s.loading && s.consulted && s.avisoDonos ? `<div class="scod-aviso">${this.esc(s.avisoDonos)}</div>` : ""}
         ${!s.loading && s.consulted ? this.resumoSiengeHtml() : ""}
         ${!s.loading && s.consulted ? '<div id="scod-body"></div>' : ""}
@@ -1006,6 +1122,17 @@ const ScodApp = {
   init() {
     if (!document.getElementById("scod-root")) return;
     this.render();
+    // 22/12/2026: com base guardada, abre direto com ela e relê a SCOD em segundo plano.
+    if (!this.state.consulted && !this.state.loading && !this._abrindo) {
+      this._abrindo = true;
+      this.baseLer().then((b) => { this._abrindo = false; if (b && b.lista && b.lista.length && !this.state.consulted) this.consultar(); }).catch(() => { this._abrindo = false; });
+    }
+    if (!this._blurLigado) {
+      this._blurLigado = true;
+      document.addEventListener("focusout", (ev) => {
+        if (this._redesenharDepois && ev.target && ev.target.classList && ev.target.classList.contains("scod-search")) { this._redesenharDepois = false; setTimeout(() => this.render(), 0); }
+      });
+    }
   }
 };
 
