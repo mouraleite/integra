@@ -119,19 +119,14 @@
       if (!M || this.reprovada(m)) return "";
       const k = this.esc(this.chave(m)).replace(/'/g, "\\'");
       const pend = !m.authorized;
-      const pode = M.podeGravar();
-      const bloqueio = "Medição já autorizada: o Sienge não deixa alterar nem excluir pela integração. Peça ao gestor para estornar a autorização no Sienge.";
+      // Editar e excluir medição não aparecem: a integração do Sienge não permite (22/12/2026, pedido da Dani).
       const b = [
-        { tipo: "editar", title: pend ? (pode ? "Corrigir esta medição" : "Corrigir exige o nível Editar de Título Via Medição") : bloqueio,
-          desabilitado: !pend || !pode, onclick: "TituloMedicaoApp.corrigir('" + k + "')" },
         { tipo: "enviar", icone: "mail", title: "Enviar para você um teste do e-mail \u201cNF para liberação\u201d do Fiscal", onclick: "TituloMedicaoApp.emailTeste('" + k + "')" }
       ];
       if (pend) {
         b.push({ icone: "check-circle-2", title: M.podeAutorizar() ? "Autorizar esta medição (e enviar o e-mail ao Fiscal)" : "Autorizar exige a permissão Título Via Medição · autorizar medições",
           desabilitado: !M.podeAutorizar(), onclick: "TituloMedicaoApp.autorizar('" + k + "')" });
       }
-      b.push({ tipo: "excluir", title: pend ? (pode ? "Excluir (reprovar) esta medição no Sienge" : "Excluir exige o nível Editar de Título Via Medição") : bloqueio,
-        desabilitado: !pend || !pode, onclick: "TituloMedicaoApp.excluir('" + k + "')" });
       return typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(b) : "";
     },
 
@@ -437,7 +432,7 @@
       }).join("");
       return `<div class="cc-scroll tvm-scroll"><table class="cc-table ctit-table tvm-table">
         <colgroup><col style="width:90px"><col><col style="width:70px"><col style="width:90px"><col style="width:90px">
-          <col><col style="width:140px"><col style="width:120px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:156px"></colgroup>
+          <col><col style="width:140px"><col style="width:120px"><col style="width:120px"><col style="width:150px"><col style="width:170px"><col style="width:84px"></colgroup>
         <thead><tr>
           <th class="is-center">Contrato</th><th>Obra</th><th class="is-center">Medição</th><th class="is-center">Data</th>
           <th class="is-center">Vencimento</th><th>Fornecedor</th><th>Responsável</th><th class="is-right">Valor medido</th>
