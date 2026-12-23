@@ -45,7 +45,9 @@ const PADRAO = {
   cadastro: {
     validadeMeses: 12, intervaloEnderecoDias: 90, comprovanteMaxDias: 90,
     prazoAssinaturaHoras: 48,
-    remetente: "relacionamento@mouraleite.com.br"
+    remetente: "relacionamento@mouraleite.com.br",
+    // 23/12/2026: e-mail que recebe tudo do fluxo quando o CPF é de teste (CLIENTE_TESTE_CPFS). Vazio: CPF de teste não troca cadastro.
+    emailTeste: ""
   },
   boletos: {
     min1: 1, prazo1: 10, min2: 1, prazo2: 7, min3: 2, prazo3: 4, prazo4: 2,
@@ -115,6 +117,9 @@ function normalizar(bruto) {
         v[g][k] = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= MAX_AVATAR ? a : "";
       } else if (id === "voz.padrao" || id === "interno.voz") {
         v[g][k] = VOZES.some((x) => x.id === src[k]) ? src[k] : pad;
+      } else if (id === "cadastro.emailTeste") {
+        const t = limpo(src[k], 120).toLowerCase();
+        v[g][k] = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t) ? t : "";
       } else if (id === "cadastro.remetente") {
         const t = limpo(src[k], 120).toLowerCase();
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) v[g][k] = t;

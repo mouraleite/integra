@@ -2367,7 +2367,7 @@ module.exports._docpadrao = () => dp(); // Z126: Pedidos do app libera um docume
 module.exports._validarCadastro = validarCadastro;
 module.exports._ultimaConfirmacao = ultimaConfirmacao;
 module.exports._cadastro = { siengeGet, siengeEscrever, CADASTRO_SIENGE, corpoSienge, textoCadastro, lerCadastro, emailAtual, clientesDoCpf, mascararEmail, registrar,
-  sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, anexarNoCliente };
+  sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, anexarNoCliente, cpfDeTeste };
 module.exports._agenda = { sessaoDoCpf, boletoParaEnvio, extrato, baixarPdfSienge, preferencias, registrar, emailAtual, tituloDoCliente, lerParcelas };
 module.exports._teste = { construcaoDoLote, cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir, abaterTransferencia, calcCartao, puladasDe, diasUteisDoMes, janelaAntecipacao };
 module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();

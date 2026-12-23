@@ -48,6 +48,18 @@ async function push(cpf, titulo, corpo) {
   try { await require("../../lib/push").enviar("cliente:" + cpf, { titulo, corpo, url: "/cliente", tag: "cadastro" }); } catch (e) { /* aviso é extra */ }
 }
 
+/* ---------- CPF de teste (23/12/2026) ----------
+   CPFs em CLIENTE_TESTE_CPFS: tudo que iria para o e-mail do cliente vai para o "E-mail de teste" das Configurações do app,
+   e nada é gravado nem anexado no Sienge. Sem e-mail de teste configurado, o CPF de teste não troca cadastro. */
+const ehTeste = (cpf) => { const f = D().cpfDeTeste; return typeof f === "function" && f(String(cpf || "")); };
+async function emailTesteDe(cpf) { if (!ehTeste(cpf)) return null; const C = await cfg(); return String((C.cadastro && C.cadastro.emailTeste) || ""); }
+/** E-mail do cliente para o fluxo: o de teste para CPF de teste; senão o cadastrado no Sienge. */
+async function emailDoCliente(cpf) {
+  const t = await emailTesteDe(cpf);
+  if (t !== null) return t;
+  return D().emailAtual(await D().clientesDoCpf(cpf));
+}
+
 /* ---------- pedido ---------- */
 async function lerPedido(s, id) {
   const r = await supabaseAdmin().from(TAB).select("*").eq("id", String(id || "")).eq("cpf", s.cpf).maybeSingle();
@@ -103,6 +115,7 @@ async function partesDoCliente(s) {
 async function iniciar(s, corpo, ip) {
   const fluxo = String(corpo.fluxo || "");
   if (!F.FLUXOS.includes(fluxo)) throw erro("Escolha o que quer trocar.");
+  if ((await emailTesteDe(s.cpf)) === "") return { ok: false, motivo: "teste_sem_email", texto: "CPF de teste: configure o E-mail de teste em Configurações do app › Dados cadastrais antes de testar a troca." };
   const C = await cfg(), d = D();
   const aberto = await abertoDoFluxo(s.cpf, fluxo);
   if (aberto) return { ok: true, pedido: aberto.id, etapa: aberto.detalhe.etapa, continuar: true };
@@ -111,7 +124,7 @@ async function iniciar(s, corpo, ip) {
   const id = String(s.customer_ids[0] || "");
   let antes = null;
   try { const c = d.lerCadastro(await d.siengeGet("/customers/" + encodeURIComponent(id))); antes = fluxo === "email" ? { email: c.email } : fluxo === "telefone" ? { telefones: c.telefones } : { endereco: c.endereco }; } catch (e) { /* sem o antes */ }
-  const det = F.avancar({ fluxo, bloco: F.BLOCO[fluxo], antes, conversa: conversa(corpo.conversa) }, "pedido", "Pedido feito no assistente do app.");
+  const det = F.avancar(Object.assign({ fluxo, bloco: F.BLOCO[fluxo], antes, conversa: conversa(corpo.conversa) }, ehTeste(s.cpf) ? { cpfDeTeste: true } : {}), "pedido", "Pedido feito no assistente do app.");
   const ins = await supabaseAdmin().from(TAB).insert({ tipo: "atendimento", status: "em_atendimento", cpf: s.cpf, customer_id: id, cliente: s.nome || "", titulo: "", empreendimento: "", unidade: "",
     detalhe: det, mensagem: F.NOME_FLUXO[fluxo] + " pedida pelo cliente no assistente do app. Acompanhe as etapas no histórico." }).select("id").single();
   if (ins.error) throw ins.error;
@@ -187,7 +200,7 @@ async function enderecoCanais(s, corpo) {
   const c = D().lerCadastro(await D().siengeGet("/customers/" + encodeURIComponent(p.customer_id)));
   det = Object.assign({}, det, { canais: { email: c.email, telefones: c.telefones, em: new Date().toISOString() } });
   det = F.avancar(det, "canais", "Cliente confirmou e-mail " + F.mascararEmail(c.email) + " e telefone(s) " + (c.telefones || []).map(F.mascararTelefone).join(", ") + " para notificações.");
-  return enviarTermo(s, await gravarPedido(p, det), c.email);
+  return enviarTermo(s, await gravarPedido(p, det), (await emailTesteDe(s.cpf)) || c.email);
 }
 
 /* ---------- códigos (telefone e e-mail) ---------- */
@@ -198,7 +211,7 @@ async function telefoneCodigo(s, corpo) {
   if (det.fluxo !== "telefone" || det.etapa !== "pedido") throw erro("Este pedido não está nesta etapa.");
   const novo = require("./cliente")._validarCadastro("telefones", { telefones: corpo.telefones });
   const d = D(), C = await cfg();
-  const email = await d.emailAtual(await d.clientesDoCpf(s.cpf));
+  const email = await emailDoCliente(s.cpf);
   if (!email) return { ok: false, motivo: "sem_email", texto: "Você ainda não tem e-mail no cadastro para receber o código. Vamos cadastrar o e-mail primeiro." };
   const cod = novoCodigo();
   det = Object.assign({}, det, { depois: novo, codigo: { hash: sha(p.id + ":" + cod), expira: Date.now() + C.seguranca.codigoMin * 60000, tentativas: 0, para: email, canal: "email" }, conversa: conversa(corpo.conversa).length ? conversa(corpo.conversa) : det.conversa });
@@ -254,7 +267,7 @@ async function emailConfirmar(s, corpo) {
   const C = await cfg(), d = D();
   det = Object.assign({}, det, { codigo: undefined, teste: Object.assign({}, det.teste, { confirmadoEm: new Date().toISOString() }) });
   det = F.avancar(det, "teste", "E-mail de teste recebido e código confirmado em " + det.depois.email + ".");
-  const atual = await d.emailAtual(await d.clientesDoCpf(s.cpf));
+  const atual = await emailDoCliente(s.cpf);
   det.prazoAssinar = F.prazoAssinar("email", Date.now(), C);
   if (!atual || atual.toLowerCase() === det.depois.email) {
     det = F.avancar(det, "ciencia", atual ? "O e-mail novo é o mesmo do cadastro." : "Sem e-mail anterior no cadastro: autorização dispensada.");
@@ -385,9 +398,10 @@ async function assinado(row, cs, o) {
       det.termoAssinado = caminho;
     }
   } catch (e) { det.erroDownload = String((e && e.message) || e).slice(0, 160); }
-  const atual = await gravarPedido(p, det, gravaDireto() ? undefined : "novo",
-    gravaDireto() ? undefined : { mensagem: F.NOME_FLUXO[det.fluxo] + ": termo assinado. Conferir e gravar no Sienge (botão Gravar no Sienge em Pedidos do app)." });
-  if (gravaDireto()) return Object.assign({ aplicadoEm: det.assinadoEm }, await gravar(atual));
+  const direto = gravaDireto() || ehTeste(p.cpf); // CPF de teste: conclui sozinho, sem Sienge
+  const atual = await gravarPedido(p, det, direto ? undefined : "novo",
+    direto ? undefined : { mensagem: F.NOME_FLUXO[det.fluxo] + ": termo assinado. Conferir e gravar no Sienge (botão Gravar no Sienge em Pedidos do app)." });
+  if (direto) return Object.assign({ aplicadoEm: det.assinadoEm }, await gravar(atual));
   await push(p.cpf, "Termo assinado", "Recebemos o termo assinado da " + F.NOME_FLUXO[det.fluxo].toLowerCase() + ". Estamos atualizando o seu cadastro.");
   return { aplicadoEm: det.assinadoEm, aguardandoEquipe: true };
 }
@@ -408,6 +422,14 @@ function pdfHistorico(p) {
 async function gravar(p) {
   const db = supabaseAdmin(), d = D();
   let det = p.detalhe;
+  if (ehTeste(p.cpf)) {
+    det = F.avancar(Object.assign({}, det, { cpfDeTeste: true }), "concluido", "Teste: nada foi gravado nem anexado no Sienge.");
+    await gravarPedido(p, det, "concluido", { respondido_em: new Date().toISOString(), resposta: F.NOME_FLUXO[det.fluxo] + " concluída (teste, sem Sienge)." });
+    const para = (await emailTesteDe(p.cpf)) || det.assinanteEmail;
+    try { if (para) await enviar(para, "Teste: " + F.NOME_FLUXO[det.fluxo].toLowerCase() + " concluída", emailHtml("Teste concluído", [`<p>O fluxo de ${esc(F.NOME_FLUXO[det.fluxo].toLowerCase())} chegou ao fim com o termo assinado. Por ser um CPF de teste, nada foi gravado nem anexado no Sienge.</p>`])); } catch (e) {}
+    await push(p.cpf, "Cadastro (teste)", F.NOME_FLUXO[det.fluxo] + " concluída, sem gravar no Sienge.");
+    return { gravado: true, teste: true, anexos: [] };
+  }
   // Na segunda tentativa (o Sienge recusou a gravação antes), os anexos já foram feitos: não repete.
   const jaAnexou = (det.anexosSienge || []).some((x) => !/^erro/.test(String(x)));
   const anexos = jaAnexou ? det.anexosSienge.slice() : [];

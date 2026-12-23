@@ -24,7 +24,7 @@
   }
   // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (detalhe.fluxo, api/_lib/cliente-cadastro-bot.js).
   const FLUXO_NOME = { endereco: "🏠 Troca de endereço", telefone: "📱 Troca de telefone", email: "✉️ Troca de e-mail" };
-  const tipoNome = (p) => (p.detalhe && FLUXO_NOME[p.detalhe.fluxo]) || TIPOS[p.tipo] || p.tipo;
+  const tipoNome = (p) => ((p.detalhe && FLUXO_NOME[p.detalhe.fluxo]) || TIPOS[p.tipo] || p.tipo) + (p.detalhe && p.detalhe.cpfDeTeste ? " · TESTE (sem Sienge)" : "");
   const ETAPA_NOME = { pedido: "Pedido", comprovante: "Comprovante", canais: "Canais confirmados", codigo: "Código confirmado", teste: "E-mail de teste confirmado", ciencia: "Autorização no e-mail atual",
     assinatura: "Termo enviado", assinado: "Assinado", sienge: "Gravado no Sienge", concluido: "Concluído", cancelado: "Cancelado", expirado: "Prazo vencido", recusado: "Não aprovado" };
   const dadoTxt = (bloco, v) => {

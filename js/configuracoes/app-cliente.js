@@ -173,7 +173,8 @@
         { g: "cadastro", k: "prazoAssinaturaHoras", rot: "Endereço, telefone e e-mail", tipo: "num", un: "horas", ajuda: "Tempo para assinar o termo na Clicksign. No e-mail, conta também a autorização pelo e-mail atual." }
       ] },
       { t: "Aviso ao cliente", ic: "✉️", resumo: (r) => r.cadastro.remetente, d: "Caixa que manda os códigos, a autorização e o aviso de troca concluída.", itens: [
-        { g: "cadastro", k: "remetente", rot: "Enviar de", tipo: "texto", max: 120, ajuda: "A caixa precisa estar liberada no envio de e-mails (GRAPH_MAILBOXES_EXTRAS na Vercel). Se não estiver, sai da caixa padrão." }
+        { g: "cadastro", k: "remetente", rot: "Enviar de", tipo: "texto", max: 120, ajuda: "A caixa precisa estar liberada no envio de e-mails (GRAPH_MAILBOXES_EXTRAS na Vercel). Se não estiver, sai da caixa padrão." },
+        { g: "cadastro", k: "emailTeste", rot: "E-mail de teste", tipo: "texto", max: 120, ajuda: "Só para os CPFs de teste: códigos, autorização, termo da Clicksign e avisos vão para este e-mail, e nada é gravado nem anexado no Sienge. Vazio: o CPF de teste não troca cadastro." }
       ] }
     ],
     "app-cli-tempos": [

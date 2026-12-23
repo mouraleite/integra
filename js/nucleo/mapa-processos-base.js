@@ -7538,6 +7538,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Sienge"
      ],
      "travas": [
+      "CPF de teste (23/12/2026): códigos, autorização, termo da Clicksign e avisos vão para o E-mail de teste das Configurações do app; nada é gravado nem anexado no Sienge e o pedido conclui sozinho após a assinatura. Sem e-mail de teste, o CPF de teste não troca cadastro.",
       "Termo precisa ser assinado em 48h"
      ],
      "origem": [
