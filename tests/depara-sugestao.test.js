@@ -14,47 +14,38 @@ test("título e origem do lançamento", () => {
   assert.strictEqual(C.tipoDaOrigem("Movimento bancário"), "");
 });
 
-function cenario() {
-  const titulos = {};
-  const lancs = [];
-  // 5 planos de despesa no centro 101; todos pagos ao fornecedor (conta genérica F) pelo banco (B).
-  ["p1", "p2", "p3", "p4", "p5"].forEach((plano, i) => {
-    for (let k = 0; k < 3; k++) {
-      const tit = String(i * 10 + k);
-      titulos["pagar|" + tit] = { tipo: "pagar", cats: [{ cc: "101", plano, nome: "Plano " + plano }] };
-      lancs.push({ d: "2026-0" + (k + 7) + "-10", deb: "D" + plano, cre: "F", tipo: "pagar", tit, ccs: ["101"] });
-      lancs.push({ d: "2026-0" + (k + 7) + "-20", deb: "F", cre: "B", tipo: "pagar", tit, ccs: [] });
-    }
-  });
-  // p1 também teve uma vez outra conta.
-  titulos["pagar|900"] = { tipo: "pagar", cats: [{ cc: "101", plano: "p1", nome: "Plano p1" }] };
-  lancs.push({ d: "2026-09-01", deb: "Dx", cre: "F", tipo: "pagar", tit: "900", ccs: ["101"] });
-  // receita: conta de resultado no crédito.
-  titulos["receber|500"] = { tipo: "receber", cats: [{ cc: "101", plano: "r1", nome: "Receita" }] };
-  lancs.push({ d: "2026-08-05", deb: "CLI", cre: "R1", tipo: "receber", tit: "500", ccs: ["101"] });
-  // fora do centro do parceiro e sem título
-  titulos["pagar|777"] = { tipo: "pagar", cats: [{ cc: "999", plano: "p1", nome: "Plano p1" }] };
-  lancs.push({ d: "2026-08-05", deb: "Dz", cre: "F", tipo: "pagar", tit: "777", ccs: ["999"] });
-  lancs.push({ d: "2026-08-05", deb: "Q", cre: "W", tipo: "", tit: "", ccs: ["101"] });
-  return { titulos, lancs };
-}
-
-test("lado de resultado, contas genéricas fora, moda e confiança", () => {
-  const { titulos, lancs } = cenario();
-  const r = C.sugerir(lancs, titulos, ["101"]);
-  const p1 = r.sugestoes.find((x) => x.plano === "p1");
-  assert.strictEqual(p1.conta, "Dp1");
-  assert.strictEqual(p1.vezes, 3);
-  assert.strictEqual(p1.total, 4);
-  assert.strictEqual(p1.pct, 75);
-  assert.strictEqual(p1.meses, 3);
-  assert.deepStrictEqual(p1.alternativa, { conta: "Dx", vezes: 1 });
-  assert.ok(C.confiavel(p1));
-  const r1 = r.sugestoes.find((x) => x.plano === "r1");
-  assert.strictEqual(r1.conta, "R1");
-  assert.ok(!C.confiavel(r1));
-  assert.ok(r.genericas.indexOf("F") >= 0);
-  assert.ok(!r.sugestoes.some((x) => x.conta === "F" || x.cc === "999"));
+test("par débito/crédito por centro: o mais recente vale, o mais usado vira alternativa", () => {
+  const titulos = {
+    "pagar|1": { tipo: "pagar", cats: [{ cc: "101", plano: "p1", nome: "Plano p1" }, { cc: "202", plano: "p1", nome: "Plano p1" }] },
+    "pagar|2": { tipo: "pagar", cats: [{ cc: "101", plano: "p1", nome: "Plano p1" }] },
+    "pagar|3": { tipo: "pagar", cats: [{ cc: "202", plano: "p1", nome: "Plano p1" }] },
+    "receber|9": { tipo: "receber", cats: [{ cc: "101", plano: "r1", nome: "Receita" }] },
+    "pagar|7": { tipo: "pagar", cats: [{ cc: "999", plano: "p1", nome: "Plano p1" }] }
+  };
+  const lancs = [
+    // centro 101: A>F duas vezes antes, B>F uma vez depois (a mais recente)
+    { d: "2026-07-10", deb: "A", cre: "F", tipo: "pagar", tit: "1", ccs: ["101"], q: "101" },
+    { d: "2026-08-10", deb: "A", cre: "F", tipo: "pagar", tit: "2", ccs: ["101"], q: "101" },
+    { d: "2026-10-10", deb: "B", cre: "F", tipo: "pagar", tit: "2", ccs: ["101"], q: "101" },
+    // centro 202, mesmo plano: outro par
+    { d: "2026-09-01", deb: "C", cre: "G", tipo: "pagar", tit: "1", ccs: ["202"], q: "202" },
+    { d: "2026-10-01", deb: "C", cre: "G", tipo: "pagar", tit: "3", ccs: ["202"], q: "202" },
+    // receita, fora do parceiro e sem título
+    { d: "2026-08-05", deb: "CLI", cre: "R1", tipo: "receber", tit: "9", ccs: ["101"], q: "101" },
+    { d: "2026-08-05", deb: "Z", cre: "F", tipo: "pagar", tit: "7", ccs: ["999"], q: "999" },
+    { d: "2026-08-05", deb: "Q", cre: "W", tipo: "", tit: "", ccs: ["101"], q: "101" }
+  ];
+  const r = C.sugerir(lancs, titulos, ["101", "202"]);
+  const a = r.sugestoes.find((x) => x.cc === "101" && x.plano === "p1");
+  assert.deepStrictEqual([a.debito, a.credito, a.data, a.vezes, a.total, a.maisUsado], ["B", "F", "2026-10-10", 1, 3, false]);
+  assert.deepStrictEqual(a.alternativa, { debito: "A", credito: "F", vezes: 2, data: "2026-08-10" });
+  assert.ok(!C.confiavel(a));
+  const b = r.sugestoes.find((x) => x.cc === "202" && x.plano === "p1");
+  assert.deepStrictEqual([b.debito, b.credito, b.vezes, b.maisUsado, b.alternativa], ["C", "G", 2, true, null]);
+  assert.ok(C.confiavel(b));
+  const rec = r.sugestoes.find((x) => x.plano === "r1");
+  assert.deepStrictEqual([rec.debito, rec.credito], ["CLI", "R1"]);
+  assert.ok(!r.sugestoes.some((x) => x.cc === "999"));
   assert.strictEqual(r.semTitulo, 1);
 });
 
@@ -90,7 +81,7 @@ test("passo do servidor com stubs: títulos, lançamentos paginados e sugestões
   assert.strictEqual(r.acesso, "ok");
   assert.strictEqual(urls.length, 6);
   assert.ok(urls.every((u) => /accountancy\/entries\?companyId=36&costCenter=101/.test(u)));
-  assert.deepStrictEqual(r.resultado.sugestoes.map((x) => [x.plano, x.conta, x.vezes]), [["p1", "3101", 2]]);
+  assert.deepStrictEqual(r.resultado.sugestoes.map((x) => [x.cc, x.plano, x.debito, x.credito, x.vezes]), [["101", "p1", "3101", "2101", 2]]);
   assert.strictEqual(r.resultado.de, "2026-06-01");
 });
 

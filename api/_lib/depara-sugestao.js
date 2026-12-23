@@ -118,6 +118,7 @@ async function sugerirPasso(o) {
     while (st.fase === "lancamentos" && st.i < st.tarefas.length && Date.now() - inicio < ORCAMENTO_MS) {
       const t = st.tarefas[st.i];
       const l = await lancamentosDoMes(o, empresa, t.cc, t.ini, t.fim);
+      l.forEach((x) => { x.q = String(t.cc); });
       st.lancs = st.lancs.concat(l);
       st.acesso = "ok";
       st.i++;
@@ -125,7 +126,7 @@ async function sugerirPasso(o) {
     if (st.fase === "lancamentos" && st.i >= st.tarefas.length) {
       const r = core.sugerir(st.lancs, st.titulos, st.centros);
       st = { fase: "concluido", dia: st.dia, empresa, centros: st.centros, de: st.de, ate: st.ate, acesso: st.acesso || "ok",
-        lancamentos: st.lancs.length, titulos: Object.keys(st.titulos).length, semTitulo: r.semTitulo, genericas: r.genericas,
+        lancamentos: st.lancs.length, titulos: Object.keys(st.titulos).length, semTitulo: r.semTitulo,
         sugestoes: r.sugestoes, em: new Date().toISOString() };
     }
     st.erro = "";
@@ -138,7 +139,7 @@ async function sugerirPasso(o) {
   return {
     fase: st.fase, i: st.i || tot, de: tot, erro: st.erro, acesso: st.acesso,
     resultado: st.fase === "concluido"
-      ? { sugestoes: st.sugestoes, lancamentos: st.lancamentos, titulos: st.titulos, semTitulo: st.semTitulo, genericas: st.genericas, de: st.de, ate: st.ate }
+      ? { sugestoes: st.sugestoes, lancamentos: st.lancamentos, titulos: st.titulos, semTitulo: st.semTitulo, de: st.de, ate: st.ate }
       : null
   };
 }
