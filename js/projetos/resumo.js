@@ -38,8 +38,8 @@
   const moeda = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const mesAno = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const SEM_FONTE_AREAS = 'Projeto sem linha na Lista de Projetos do SharePoint (Time Novos Negócios).';
-  const FONTE_AREAS = 'Lista de Projetos do SharePoint (Time Novos Negócios), copiada no Integra.';
+  const SEM_FONTE_AREAS = 'Projeto sem linha na Lista de Projetos do Integra.';
+  const FONTE_AREAS = 'Lista de Projetos do Integra.';
 
   const data = texto => {
     const p = /^(\d{4})-(\d{2})-(\d{2})/.exec(texto || '');
@@ -301,32 +301,18 @@
 
   async function carregarAnotacoes(id, mes, pedidoAtual) {
     if (!listaObs || !listaPlano) return;
-    preencherLista(listaObs, [], 'Consultando a lista de informações dos parceiros…');
+    preencherLista(listaObs, [], 'Consultando as informações dos parceiros…');
     preencherLista(listaPlano, [], '');
     try {
-      const auth = window.MouraAuth;
-      const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
-      const r = await fetch('/api/parceiros-anotacoes?obra=' + encodeURIComponent(id) + '&mes=' + encodeURIComponent(mes),
-        { headers: token ? { 'X-Integra-Token': token } : {} });
-      let j = await r.json().catch(() => ({}));
+      // Informações Parceiros guardada no banco do Integra (projetos_parceiros): as do mês de referência;
+      // sem anotação no mês, as do último mês anterior que tiver.
+      const todos = (await window.ProjetosBase.anotacoes(id))
+        .filter(x => x.mostrar !== false && /^\d{4}-\d{2}/.test(x.data || ''));
       if (pedidoAtual !== pedido) return;
-      // Sem a permissão própria do Integra no SharePoint: usa a cópia da lista guardada no Integra
-      // (parceiros_anotacoes/<obra>, copiada pelo navegador de quem tem acesso à lista).
-      if (!r.ok) {
-        const copia = await window.DadosNucleo.lerConfig(String(id), 'parceiros_anotacoes').catch(() => null);
-        if (!copia?.exists()) {
-          // Projeto sem anotações na cópia da lista (ex.: 13900): é falta de informação, não de permissão.
-          // Só avisa a permissão quando não há cópia nenhuma no Integra.
-          const algum = await window.DadosNucleo.listarDocs('parceiros_anotacoes').then(q => q.docs.length > 0).catch(() => false);
-          if (!algum) throw Object.assign(new Error(j.error || 'Falha ' + r.status), { codigo: j.codigo });
-        }
-        const todos = (copia?.exists() ? copia.data().itens || [] : []).filter(x => x.mostrar !== false && /^\d{4}-\d{2}/.test(x.data || ''));
-        const meses = [...new Set(todos.map(x => x.data.slice(0, 7)))].filter(m => m <= mes).sort();
-        const usado = meses.includes(mes) ? mes : meses.at(-1) || null;
-        j = { mes: usado, itens: usado ? todos.filter(x => x.data.slice(0, 7) === usado)
-          .sort((a, b) => (a.prioridade ?? 999) - (b.prioridade ?? 999) || (a.id || 0) - (b.id || 0)) : [] };
-      }
-      if (pedidoAtual !== pedido) return;
+      const meses = [...new Set(todos.map(x => x.data.slice(0, 7)))].filter(m => m <= mes).sort();
+      const usado = meses.includes(mes) ? mes : meses.at(-1) || null;
+      const j = { mes: usado, itens: usado ? todos.filter(x => x.data.slice(0, 7) === usado)
+        .sort((a, b) => (a.prioridade ?? 999) - (b.prioridade ?? 999) || (a.id || 0) - (b.id || 0)) : [] };
       const obs = j.itens.filter(x => normal(x.categoria).startsWith('OBSERV')).map(x => x.informacao);
       const plano = j.itens.filter(x => normal(x.categoria).startsWith('PLANO')).map(x => x.informacao);
       const nota = j.mes && j.mes !== mes ? ' (anotações de ' + j.mes.split('-').reverse().join('/') + ')' : '';
@@ -337,9 +323,7 @@
     } catch (erro) {
       if (pedidoAtual !== pedido) return;
       console.error('Falha ao ler as anotações dos parceiros', erro);
-      preencherLista(listaObs, [], erro.codigo === 'sem-permissao'
-        ? 'O Integra ainda não tem permissão para ler a lista InformacoesParceiros do SharePoint (pedido ao Israel).'
-        : 'Não foi possível ler a lista InformacoesParceiros do SharePoint.');
+      preencherLista(listaObs, [], 'Não foi possível ler as informações dos parceiros. Abra a aba de novo.');
       preencherLista(listaPlano, [], '');
     }
   }
@@ -436,7 +420,7 @@
     try {
       const [tarefas, landbank, lista] = await Promise.all([
         D.tarefas(id),
-        window.DadosNucleo.listarDocs('landbank').catch(() => null),
+        window.ProjetosBase.tabela().catch(() => null),
         window.ProjetosPaineis.areas().catch(() => null)
       ]);
       if (atual !== pedido) return;
@@ -541,7 +525,7 @@
         if (cfg.etapaComMarco(nomeEtapa)) {
           const marcos = entradas.filter(t => !children.has(t) && marco(t.description) && descende(t, e));
           const ultimoMarco = marcos.at(-1);
-          // Data real da Tabela de Projetos do SharePoint (Landbank); sem ela, a data de término da última tarefa com "*" do planejamento do Sienge (pedido da Isabella, 21/12/2026).
+          // Data real da Tabela de Projetos (banco do Integra); sem ela, a data de término da última tarefa com "*" do planejamento do Sienge (pedido da Isabella, 21/12/2026).
           const iMarco = (cfg.consolidado?.marcos || []).findIndex(m => m.etapa(nomeEtapa));
           const campo = iMarco >= 0 ? cfg.consolidado?.realizados?.[iMarco] : null;
           const dataReal = campo ? String(terreno?.[campo] ?? '').slice(0, 10) : '';
@@ -552,7 +536,7 @@
             const bola = document.createElement('span');
             bola.className = 'resumo-marco' + (feito ? ' is-feito' : '');
             bola.title = feito
-              ? 'Marco concluído em ' + data(dataReal) + ' (Tabela de Projetos do SharePoint).'
+              ? 'Marco concluído em ' + data(dataReal) + ' (Tabela de Projetos do Integra).'
               : 'Marco: ' + nomeLimpo(ultimoMarco?.description || nomeEtapa);
             celulaMarco.append(bola);
           }

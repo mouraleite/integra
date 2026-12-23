@@ -29,7 +29,7 @@
   const NOMES = { STANDBY: 'STANDBY', APROVACAO: 'APROVAÇÃO', OBRA: 'OBRA', DOACAO: 'DOAÇÃO', CONCLUIDO: 'CONCLUÍDO' };
   const UM_ANO_MS = 365 * 86400000;
   const COLUNAS_MARCO = C.marcos;
-  // Datas realizadas dos marcos na Tabela de Projetos do SharePoint (copiada no Landbank do Integra).
+  // Datas realizadas dos marcos na Tabela de Projetos (banco do Integra, projetos_tabela).
   const CAMPOS_REALIZADO = C.realizados;
   const diaMs = 86400000;
   const hojeTexto = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
@@ -337,7 +337,7 @@
     preencherLinha(p);
   }
 
-  // Quadro de áreas e lotes (Doação), como no Power BI: Lista de Projetos do SharePoint copiada no Integra.
+  // Quadro de áreas e lotes (Doação), como no Power BI: Lista de Projetos do banco do Integra.
   const corpoAreas = C.areas ? el('projetos-consolidado-areas')?.querySelector('tbody') : null;
   const notaAreas = el('projetos-consolidado-areas-nota');
   const n0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
@@ -388,16 +388,15 @@
     };
     pct(t.gleba > 0 ? util / t.gleba * 100 : NaN);
     pct(util > 0 ? t.al / util * 100 : NaN);
-    if (!t.tem && p) linha.cells[0].title = rotulo + ' — sem linha na Lista de Projetos do SharePoint.';
+    if (!t.tem && p) linha.cells[0].title = rotulo + ' — sem linha na Lista de Projetos do Integra.';
   }
 
   async function desenharAreas() {
     if (!corpoAreas) return;
     if (!listaAreas) {
       listaAreas = await window.ProjetosPaineis.areas().catch(() => null);
-      if (notaAreas && listaAreas?.copiadoEm) {
-        notaAreas.textContent = 'Áreas em m², da Lista de Projetos do SharePoint (Time Novos Negócios), copiada no Integra em '
-          + data(listaAreas.copiadoEm) + '. Lotes e área vendáveis = total menos os não vendáveis da lista.';
+      if (notaAreas && listaAreas) {
+        notaAreas.textContent = 'Áreas em m², da Lista de Projetos do Integra. Lotes e área vendáveis = total menos os não vendáveis da lista.';
       }
     }
     corpoAreas.replaceChildren();
@@ -428,7 +427,7 @@
     atualizar.disabled = true;
     status.textContent = 'Carregando os projetos do Landbank…';
     try {
-      const docs = (await window.DadosNucleo.listarDocs('landbank')).docs.map(d => d.data());
+      const docs = (await window.ProjetosBase.tabela()).docs.map(d => d.data());
       if (atual !== execucao) return;
       projetos = docs.map(t => {
         const etapa = normal(String(t.status ?? '').split('|').at(-1).replace(/^\s*\d+(?:\.\d+)*\.?\s+/, ''));

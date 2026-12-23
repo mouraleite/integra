@@ -307,7 +307,7 @@
   // null quando a tipologia não é aberta/fechada ou alguma tarefa folha não está no modelo (outro formato de
   // planejamento, ex.: 15300): aí continua a regra das etapas.
   async function pesosPadraoDoacao(obra, tarefas) {
-    const lb = await window.DadosNucleo.listarDocs('landbank').catch(() => null);
+    const lb = await window.ProjetosBase.tabela().catch(() => null);
     const doc = lb?.docs?.map(d => d.data()).find(d => String(d.idSienge) === String(obra));
     const tipo = /fechad/i.test(doc?.tipologia || '') ? 'fechado' : /abert/i.test(doc?.tipologia || '') ? 'aberto' : null;
     if (!tipo) return null;

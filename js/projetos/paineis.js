@@ -20,7 +20,7 @@
         // Etapa (nível 2) do planejamento de cada coluna de data marco.
         marcos: ['APROVACAO PREVIA', 'GRAPROHAB', 'APROVACAO FINAL', 'REGISTRO', 'FORMALIZACOES']
           .map(nome => ({ nome, etapa: etapa => etapa === nome })),
-        // Datas realizadas na Tabela de Projetos do SharePoint (copiada no Landbank do Integra).
+        // Datas realizadas na Tabela de Projetos (banco do Integra, projetos_tabela).
         realizados: ['aprovacaoPrevia', 'graprohab', 'aprovacaoFinal', 'registro', 'formalizacao'],
         grafico: 'registro'
       },
@@ -68,15 +68,7 @@
 
   window.ProjetosPaineis.normal = normal;
 
-  // Áreas e lotes de cada projeto: cópia da Lista de Projetos do SharePoint (Time Novos Negócios) em
-  // configuracoes "projetos_lista/areas" ({ copiadoEm, itens: { <ID da Tabela de Projetos>: {...} } }).
-  // A chave é o ID da Tabela de Projetos, o mesmo campo "id" dos documentos do Landbank.
-  let areasGuardadas = null;
-  window.ProjetosPaineis.areas = () => {
-    if (!areasGuardadas) {
-      areasGuardadas = window.DadosNucleo.lerConfig('areas', 'projetos_lista').then(d => d.data() || null);
-      areasGuardadas.catch(() => { areasGuardadas = null; });
-    }
-    return areasGuardadas;
-  };
+  // Áreas e lotes de cada projeto: Lista de Projetos guardada no banco do Integra (projetos_lista_itens),
+  // por ID da Tabela de Projetos: { itens: { <id>: {...} } }.
+  window.ProjetosPaineis.areas = () => window.ProjetosBase.areas();
 })();
