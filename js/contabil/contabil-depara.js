@@ -349,34 +349,48 @@ const ContabilDepara = {
   },
 
   ehLinha(obj) {
-    return !!(obj && typeof obj === "object" && ("codigo" in obj || "reduzida" in obj || "nome" in obj));
+    return !!(obj && typeof obj === "object" && ("codigo" in obj || "reduzida" in obj || "nome" in obj || "debito" in obj || "credito" in obj));
+  },
+
+  /* 23/12/2026: a linha tem dois lados, débito e crédito, como no lançamento contábil.
+     Formato: { debito: {codigo, reduzida, nome}, credito: {...} }. A linha antiga {codigo, reduzida, nome} é o débito. */
+  ladoDe(bruto, lado) {
+    if (!bruto || typeof bruto !== "object") return null;
+    if (lado === "cre") return bruto.credito && typeof bruto.credito === "object" ? bruto.credito : null;
+    if (bruto.debito && typeof bruto.debito === "object") return bruto.debito;
+    return ("codigo" in bruto || "reduzida" in bruto || "nome" in bruto) ? bruto : null;
+  },
+
+  contaCheia(x) {
+    const codigo = String((x && x.codigo) || "").trim();
+    const reduzida = String((x && x.reduzida) || "").trim();
+    const nome = String((x && x.nome) || "").trim();
+    return codigo && reduzida && nome ? { codigo, reduzida, nome } : { codigo: "", reduzida: "", nome: "" };
+  },
+
+  linhaBruta(parceiroId, cc, planoId) {
+    const mapa = this.mapaDo(parceiroId);
+    const doCc = cc && mapa._porCc[String(cc)] && mapa._porCc[String(cc)][String(planoId)];
+    const legado = mapa[String(planoId)];
+    return this.ehLinha(doCc) ? doCc : (this.ehLinha(legado) ? legado : null);
   },
 
   linha(planoId) {
-    const mapa = this.mapaDo(this.state.parceiroId);
-    const cc = String(this.state.ccId || "");
-    const doCc = cc && mapa._porCc[cc] && mapa._porCc[cc][String(planoId)];
-    const legado = mapa[String(planoId)];
-    const bruto = this.ehLinha(doCc) ? doCc : (this.ehLinha(legado) ? legado : null);
-    if (!bruto) return { codigo: "", reduzida: "", nome: "" };
-    const codigo = String(bruto.codigo || "").trim();
-    const reduzida = String(bruto.reduzida || "").trim();
-    const nome = String(bruto.nome || "").trim();
-    if (codigo && reduzida && nome) return { codigo: codigo, reduzida: reduzida, nome: nome };
-    if (codigo || reduzida || nome) this.gravarLinha(planoId, { codigo: "", reduzida: "", nome: "" });
-    return { codigo: "", reduzida: "", nome: "" };
+    const bruto = this.linhaBruta(this.state.parceiroId, String(this.state.ccId || ""), planoId);
+    return { deb: this.contaCheia(this.ladoDe(bruto, "deb")), cre: this.contaCheia(this.ladoDe(bruto, "cre")) };
   },
 
-  gravarLinha(planoId, dados) {
+  gravarLinha(planoId, lado, dados) {
     const mapa = this.mapaDo(this.state.parceiroId);
     const cc = String(this.state.ccId || "");
     if (!cc) return;
     if (!mapa._porCc[cc] || typeof mapa._porCc[cc] !== "object") mapa._porCc[cc] = {};
-    mapa._porCc[cc][String(planoId)] = {
-      codigo: String(dados.codigo || ""),
-      reduzida: String(dados.reduzida || ""),
-      nome: String(dados.nome || "")
+    const atual = this.linha(planoId);
+    const novo = {
+      debito: lado === "deb" ? this.contaCheia(dados) : atual.deb,
+      credito: lado === "cre" ? this.contaCheia(dados) : atual.cre
     };
+    mapa._porCc[cc][String(planoId)] = novo;
     this.agendarSalvar();
   },
 
@@ -444,61 +458,63 @@ const ContabilDepara = {
     return hits.slice(0, 12);
   },
 
-  limparLinha(planoId) {
-    this.fecharLista();
-    this.gravarLinha(planoId, { codigo: "", reduzida: "", nome: "" });
+  campo(planoId, lado, tipo) {
     const tr = document.querySelector('#ctb-depara-tab tr[data-plano="' + CSS.escape(String(planoId)) + '"]');
-    if (!tr) return;
-    [".ctb-dp-conta", ".ctb-dp-red", ".ctb-dp-nome"].forEach((sel) => {
-      const el = tr.querySelector(sel);
+    return tr ? tr.querySelector(".ctb-dp-" + tipo + '[data-lado="' + lado + '"]') : null;
+  },
+
+  limparLinha(planoId, lado) {
+    this.fecharLista();
+    this.gravarLinha(planoId, lado, { codigo: "", reduzida: "", nome: "" });
+    ["conta", "red", "nome"].forEach((t) => {
+      const el = this.campo(planoId, lado, t);
       if (el) el.value = "";
     });
   },
 
-  exatoDoCampo(valor, seletor) {
+  exatoDoCampo(valor, tipo) {
     const texto = String(valor || "").trim();
     if (!texto) return null;
-    if (seletor === ".ctb-dp-red") {
+    if (tipo === "red") {
       const hits = this.state.contas.filter((c) => String(c.id || "").indexOf(texto) === 0);
       if (hits.length === 1 && String(hits[0].id) === texto) return hits[0];
       return null;
     }
-    if (seletor === ".ctb-dp-conta") return this.acharPorCodigo(texto);
+    if (tipo === "conta") return this.acharPorCodigo(texto);
     return null;
   },
 
-  aoDigitar(planoId, valor, seletor) {
+  aoDigitar(planoId, lado, valor, tipo) {
     if (!String(valor || "").trim()) {
-      this.limparLinha(planoId);
+      this.limparLinha(planoId, lado);
       return;
     }
-    const exato = this.exatoDoCampo(valor, seletor);
+    const exato = this.exatoDoCampo(valor, tipo);
     if (exato) {
-      this.preencher(planoId, exato);
+      this.preencher(planoId, lado, exato);
       this.fecharLista();
       return;
     }
     this._listaPlano = String(planoId);
-    this.mostrarLista(planoId, this.buscarRapido(valor), seletor);
+    this.mostrarLista(planoId, lado, this.buscarRapido(valor), tipo);
   },
 
-  aoSair(planoId) {
+  aoSair(planoId, lado) {
     clearTimeout(this._sairTimer);
     this._sairTimer = setTimeout(() => {
       if (document.getElementById("ctb-depara-lista")) return;
-      const tr = document.querySelector('#ctb-depara-tab tr[data-plano="' + CSS.escape(String(planoId)) + '"]');
-      if (!tr) return;
-      const conta = tr.querySelector(".ctb-dp-conta");
-      const red = tr.querySelector(".ctb-dp-red");
-      const nome = tr.querySelector(".ctb-dp-nome");
+      const conta = this.campo(planoId, lado, "conta");
+      const red = this.campo(planoId, lado, "red");
+      const nome = this.campo(planoId, lado, "nome");
+      if (!conta && !red && !nome) return;
       const a = String((conta && conta.value) || "").trim();
       const b = String((red && red.value) || "").trim();
       const c = String((nome && nome.value) || "").trim();
       if (!a || !b || !c) {
-        this.limparLinha(planoId);
+        this.limparLinha(planoId, lado);
         return;
       }
-      const salva = this.linha(planoId);
+      const salva = this.linha(planoId)[lado];
       if (a !== salva.codigo || b !== salva.reduzida || c !== salva.nome) {
         if (conta) conta.value = salva.codigo;
         if (red) red.value = salva.reduzida;
@@ -507,38 +523,27 @@ const ContabilDepara = {
     }, 180);
   },
 
-  preencher(planoId, conta) {
+  preencher(planoId, lado, conta) {
     if (!conta) return;
-    this.gravarLinha(planoId, { codigo: conta.codigo, reduzida: conta.id, nome: conta.nome });
-    const tr = document.querySelector('#ctb-depara-tab tr[data-plano="' + CSS.escape(String(planoId)) + '"]');
-    if (!tr) return;
-    const contaEl = tr.querySelector(".ctb-dp-conta");
-    const redEl = tr.querySelector(".ctb-dp-red");
-    const nomeEl = tr.querySelector(".ctb-dp-nome");
+    this.gravarLinha(planoId, lado, { codigo: conta.codigo, reduzida: conta.id, nome: conta.nome });
+    const contaEl = this.campo(planoId, lado, "conta");
+    const redEl = this.campo(planoId, lado, "red");
+    const nomeEl = this.campo(planoId, lado, "nome");
     if (contaEl) contaEl.value = conta.codigo || "";
     if (redEl) redEl.value = conta.id || "";
-    if (nomeEl && document.activeElement !== nomeEl) nomeEl.value = conta.nome || "";
-    if (nomeEl && document.activeElement === nomeEl) nomeEl.value = conta.nome || "";
+    if (nomeEl) nomeEl.value = conta.nome || "";
   },
 
-  onConta(planoId, valor) {
-    this.aoDigitar(planoId, valor, ".ctb-dp-conta");
+  onCampo(planoId, lado, tipo, valor) {
+    this.aoDigitar(planoId, lado, valor, tipo);
   },
 
-  onReduzida(planoId, valor) {
-    this.aoDigitar(planoId, valor, ".ctb-dp-red");
-  },
-
-  onNome(planoId, valor) {
-    this.aoDigitar(planoId, valor, ".ctb-dp-nome");
-  },
-
-  mostrarLista(planoId, itens, seletor) {
+  mostrarLista(planoId, lado, itens, tipo) {
     this._listaAtual = itens || [];
+    this._listaLado = lado;
     this.fecharLista();
     if (!itens.length) return;
-    const tr = document.querySelector('#ctb-depara-tab tr[data-plano="' + CSS.escape(String(planoId)) + '"]');
-    const input = tr && tr.querySelector(seletor || ".ctb-dp-nome");
+    const input = this.campo(planoId, lado, tipo || "nome");
     if (!input) return;
     const box = document.createElement("div");
     box.id = "ctb-depara-lista";
@@ -549,7 +554,7 @@ const ContabilDepara = {
     box.querySelectorAll("button").forEach((btn, i) => {
       btn.addEventListener("mousedown", (ev) => {
         ev.preventDefault();
-        this.escolher(planoId, i);
+        this.escolher(planoId, lado, i);
       });
     });
     document.body.appendChild(box);
@@ -560,10 +565,10 @@ const ContabilDepara = {
     box.style.width = Math.max(320, r.width) + "px";
   },
 
-  escolher(planoId, indice) {
+  escolher(planoId, lado, indice) {
     const conta = (this._listaAtual || [])[indice];
     this.fecharLista();
-    if (conta) this.preencher(planoId, conta);
+    if (conta) this.preencher(planoId, lado, conta);
   },
 
   fecharLista() {
@@ -635,15 +640,161 @@ const ContabilDepara = {
       let vb = "";
       if (campo === "plano") { va = this.formatarPlano(a.id); vb = this.formatarPlano(b.id); }
       else if (campo === "planoNome") { va = a.nome; vb = b.nome; }
-      else if (campo === "codigo") { va = la.codigo; vb = lb.codigo; }
-      else if (campo === "reduzida") { va = la.reduzida; vb = lb.reduzida; }
-      else { va = la.nome; vb = lb.nome; }
+      else if (campo === "deb") { va = la.deb.codigo; vb = lb.deb.codigo; }
+      else { va = la.cre.codigo; vb = lb.cre.codigo; }
       let c = 0;
-      if ((campo === "plano" || campo === "codigo") && app && app.compararCodigo) c = app.compararCodigo(va, vb);
+      if ((campo === "plano" || campo === "deb" || campo === "cre") && app && app.compararCodigo) c = app.compararCodigo(va, vb);
       else c = String(va).localeCompare(String(vb), "pt-BR", { numeric: true, sensitivity: "base" });
       return c * dir;
     });
     return lista;
+  },
+
+  /* 23/12/2026: sugestões pelos lançamentos contábeis do Sienge (api/_lib/depara-sugestao.js). Só administrador.
+     Revisão antes de gravar; só preenche linha vazia; a conta precisa existir no plano contábil da empresa. */
+  ehAdmin() {
+    return typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal();
+  },
+
+  contaDoPlano(texto) {
+    const t = String(texto || "").trim();
+    const dig = this.digitos(t);
+    return (this.state.contas || []).find((c) => c.analitica !== false && (String(c.id) === t || String(c.codigo) === t || (dig && this.digitos(c.codigo) === dig)))
+      || (this.state.contas || []).find((c) => String(c.id) === t || String(c.codigo) === t) || null;
+  },
+
+  /* Linha já gravada (algum lado preenchido) não é sobrescrita pela sugestão. */
+  linhaGravada(parceiroId, cc, plano) {
+    const bruto = this.linhaBruta(parceiroId, String(cc), plano);
+    const deb = this.contaCheia(this.ladoDe(bruto, "deb"));
+    const cre = this.contaCheia(this.ladoDe(bruto, "cre"));
+    return deb.codigo || cre.codigo ? { deb, cre } : null;
+  },
+
+  rotuloConta(c) {
+    return c ? c.codigo + " · " + c.id + " · " + c.nome : "";
+  },
+
+  async sugerir() {
+    const s = this.state;
+    const p = this.parceiroAtual();
+    const centros = this.centrosDo(p).map((c) => c.id);
+    if (!p || !centros.length) return;
+    s.sug = { rodando: true, aberto: true, msg: "Lendo títulos e lançamentos contábeis dos últimos 6 meses no Sienge…", erro: "", linhas: [], parceiroId: p.id };
+    this.pintar();
+    const chamar = async (reiniciar) => {
+      const r = await fetch("/api/depara-sugestao", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "sugerir", empresa: s.empresaId, parceiroId: p.id, centros, reiniciar }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
+      return j;
+    };
+    try {
+      await this.carregarContas(s.empresaId);
+      let j = await chamar(true);
+      for (let i = 0; i < 40 && j.fase !== "concluido"; i++) {
+        if (j.erro) throw new Error(j.erro + (j.acesso && j.acesso !== "ok" ? " · acesso à contabilidade: " + j.acesso : ""));
+        s.sug.msg = "Lendo lançamentos contábeis: " + j.i + " de " + j.de + " meses × centros…";
+        this.pintar();
+        j = await chamar(false);
+      }
+      if (j.fase !== "concluido") throw new Error("A leitura continua no servidor. Clique de novo em alguns minutos.");
+      const res = j.resultado || {};
+      const nomes = {};
+      (s.planos || []).forEach((c) => { nomes[c.id] = c.nome; });
+      s.sug.linhas = (res.sugestoes || []).map((x, i) => {
+        const deb = this.contaDoPlano(x.debito);
+        const cre = this.contaDoPlano(x.credito);
+        const gravada = this.linhaGravada(p.id, x.cc, x.plano);
+        const ok = !!deb && !!cre && !gravada;
+        return Object.assign({}, x, {
+          idx: i,
+          planoNome: nomes[x.plano] || x.planoNome || "",
+          debObj: deb,
+          creObj: cre,
+          gravada,
+          pode: ok,
+          marcada: ok && x.maisUsado === true && x.vezes >= 2
+        });
+      });
+      s.sug.msg = "Acesso à contabilidade: ok · " + (res.lancamentos || 0) + " lançamentos e " + (res.titulos || 0) + " títulos lidos ("
+        + String(res.de || "").split("-").reverse().join("/") + " a " + String(res.ate || "").split("-").reverse().join("/") + ")"
+        + (res.semTitulo ? " · " + res.semTitulo + " lançamentos sem título ligado (não entram)" : "") + ".";
+    } catch (e) {
+      s.sug.erro = e.message;
+      s.sug.msg = "";
+    } finally {
+      s.sug.rodando = false;
+      this.pintar();
+    }
+  },
+
+  marcarSug(idx, v) {
+    const l = this.state.sug && this.state.sug.linhas[idx];
+    if (l && l.pode) l.marcada = !!v;
+  },
+
+  fecharSug() {
+    this.state.sug = null;
+    this.pintar();
+  },
+
+  async aplicarSug() {
+    const sg = this.state.sug;
+    if (!sg) return;
+    const escolhidas = sg.linhas.filter((l) => l.marcada && l.pode && l.debObj && l.creObj);
+    if (!escolhidas.length) return;
+    const texto = "Gravar " + escolhidas.length + " conta(s) no de-para deste parceiro? Só linhas vazias são preenchidas; nada é enviado ao Sienge.";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(texto) : window.confirm(texto);
+    if (!ok) return;
+    const mapa = this.mapaDo(sg.parceiroId);
+    escolhidas.forEach((l) => {
+      if (this.linhaGravada(sg.parceiroId, l.cc, l.plano)) return;
+      if (!mapa._porCc[l.cc] || typeof mapa._porCc[l.cc] !== "object") mapa._porCc[l.cc] = {};
+      const conta = (c) => ({ codigo: String(c.codigo || ""), reduzida: String(c.id || ""), nome: String(c.nome || "") });
+      mapa._porCc[l.cc][String(l.plano)] = { debito: conta(l.debObj), credito: conta(l.creObj) };
+    });
+    await this.salvar();
+    this.state.sug = null;
+    this.pintar();
+  },
+
+  sugHtml() {
+    const sg = this.state.sug;
+    if (!sg || !sg.aberto) return "";
+    const br = (d) => String(d || "").slice(0, 10).split("-").reverse().join("/");
+    const contaTd = (obj, id) => obj ? this.esc(this.rotuloConta(obj)) : `<span style="color:#b91c1c">${this.esc(id)} não está no plano contábil</span>`;
+    const linhas = (sg.linhas || []).map((l) => `<tr${l.pode ? "" : ' style="opacity:.6"'}>
+        <td><input type="checkbox" ${l.marcada ? "checked" : ""} ${l.pode ? "" : "disabled"} onchange="ContabilDepara.marcarSug(${l.idx}, this.checked)"></td>
+        <td>${this.esc(l.cc)}</td>
+        <td>${this.esc(this.formatarPlano(l.plano))} ${this.esc(l.planoNome)}</td>
+        <td>${contaTd(l.debObj, l.debito)}</td>
+        <td>${contaTd(l.creObj, l.credito)}</td>
+        <td>${br(l.data)}</td>
+        <td class="num">${l.vezes} de ${l.total} · ${l.meses} mês(es)</td>
+        <td>${l.gravada ? this.esc("D " + (l.gravada.deb.codigo || "—") + " / C " + (l.gravada.cre.codigo || "—")) : "—"}</td>
+        <td>${l.alternativa ? this.esc("D " + l.alternativa.debito + " / C " + l.alternativa.credito + " (" + l.alternativa.vezes + "×, último " + br(l.alternativa.data) + ")") : ""}</td>
+      </tr>`).join("");
+    const marcadas = (sg.linhas || []).filter((l) => l.marcada).length;
+    return `<div style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)ContabilDepara.fecharSug()">
+      <div style="background:#fff;border-radius:12px;width:min(1100px,96vw);max-height:86vh;overflow:auto;padding:18px 20px;" role="dialog" aria-label="Sugestões do Sienge">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;">
+          <h3 style="margin:0;color:#0f766e;">Sugestões pelos lançamentos contábeis do Sienge</h3>
+          <span style="display:flex;gap:8px;">
+            ${sg.linhas && sg.linhas.length && !sg.rodando ? `<button type="button" class="btn btn-primary btn-sm" id="ctb-dp-aplicar" onclick="ContabilDepara.aplicarSug()">Aplicar marcadas</button>` : ""}
+            <button type="button" class="btn btn-fechar" onclick="ContabilDepara.fecharSug()">Fechar</button>
+          </span>
+        </div>
+        <p style="margin:8px 0;color:#64748b;font-size:.84rem;">Débito e crédito do último lançamento contábil de cada plano, em cada centro de custo (o plano vem do título do lançamento). Se outro par foi mais usado, ele aparece em "Outro par". Vem marcada quando o último par também é o mais usado e apareceu pelo menos duas vezes. Linha já preenchida não muda.</p>
+        ${sg.msg ? `<p style="margin:4px 0;color:#0f766e;font-size:.85rem;">${this.esc(sg.msg)}</p>` : ""}
+        ${sg.erro ? `<p style="margin:4px 0;color:#b91c1c;font-size:.85rem;">${this.esc(sg.erro)}</p>` : ""}
+        ${sg.rodando ? `<div class="loading-spinner" aria-hidden="true"></div>` : ""}
+        ${linhas ? `<table class="cc-table">
+          <thead><tr><th></th><th>Centro</th><th>Plano financeiro</th><th>Débito</th><th>Crédito</th><th>Último lançamento</th><th class="num">Vezes</th><th>Já gravado</th><th>Outro par</th></tr></thead>
+          <tbody>${linhas}</tbody>
+        </table><p style="margin:6px 0 0;font-size:.8rem;color:#64748b;">${marcadas} marcada(s).</p>` : (!sg.rodando && !sg.erro ? "<p>Nenhum lançamento ligado a título nos centros deste parceiro.</p>" : "")}
+      </div>
+    </div>`;
   },
 
   pintar() {
@@ -659,25 +810,29 @@ const ContabilDepara = {
     ).join("");
     const pars = this.parceirosDa(s.empresaId);
     const sub = pars.map((p) =>
-      `<button type="button" role="tab" aria-selected="${p.id === s.parceiroId}" class="ml-tab${p.id === s.parceiroId ? " is-active" : ""}" onclick="ContabilDepara.setParceiro('${this.esc(p.id)}')"><i data-lucide="handshake"></i> ${this.esc(this.rotuloParceiro(p))}</button>`
+      `<button type="button" role="tab" aria-selected="${p.id === s.parceiroId}" class="ctb-dp-pill${p.id === s.parceiroId ? " is-active" : ""}" onclick="ContabilDepara.setParceiro('${this.esc(p.id)}')">${this.esc(this.rotuloParceiro(p))}</button>`
     ).join("");
     const centros = this.centrosDo(this.parceiroAtual());
     const ccs = centros.map((c) => {
       const dica = c.nome ? (c.id + " " + c.nome) : c.id;
-      return `<button type="button" role="tab" aria-selected="${c.id === s.ccId}" class="ml-tab${c.id === s.ccId ? " is-active" : ""}" title="${this.esc(dica)}" onclick="ContabilDepara.setCentro('${this.esc(c.id)}')"><i data-lucide="landmark"></i> ${this.esc(c.id)}</button>`;
+      return `<button type="button" role="tab" aria-selected="${c.id === s.ccId}" class="ctb-dp-pill${c.id === s.ccId ? " is-active" : ""}" title="${this.esc(dica)}" onclick="ContabilDepara.setCentro('${this.esc(c.id)}')"><b>${this.esc(c.id)}</b>${c.nome ? `<span>${this.esc(c.nome)}</span>` : ""}</button>`;
     }).join("");
     const busca = this.norm(s.busca);
+    let ligadas = 0, total = 0;
     const linhas = this.linhasOrdenadas().map((c) => {
       const m = this.linha(c.id);
+      total++; if (m.deb.codigo && m.cre.codigo) ligadas++;
       const cod = this.formatarPlano(c.id);
-      const blob = this.norm(cod + " " + c.nome + " " + m.codigo + " " + m.reduzida + " " + m.nome);
+      const blob = this.norm(cod + " " + c.nome + " " + [m.deb, m.cre].map((x) => x.codigo + " " + x.reduzida + " " + x.nome).join(" "));
       const esconde = busca && blob.indexOf(busca) < 0 ? " style=\"display:none;\"" : "";
-      return `<tr data-plano="${this.esc(c.id)}" data-busca="${this.esc(blob)}"${esconde}>
+      const pid = this.esc(c.id);
+      const inp = (lado, tipo, valor, ph, larg) => `<input class="ctb-depara-inp ctb-dp-${tipo}" data-lado="${lado}" value="${this.esc(valor)}" placeholder="${ph}" style="width:${larg}"${dis} oninput="ContabilDepara.onCampo('${pid}','${lado}','${tipo}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();ContabilDepara.escolher('${pid}','${lado}',0)}" onblur="ContabilDepara.aoSair('${pid}','${lado}')">`;
+      const lado = (l, x) => `<td class="ctb-dp-lado"><div style="display:grid;grid-template-columns:7.5em 5em 1fr;gap:4px;min-width:330px;">${inp(l, "conta", x.codigo, "Conta", "100%")}${inp(l, "red", x.reduzida, "Reduzida", "100%")}${inp(l, "nome", x.nome, "Nome da conta", "100%")}</div></td>`;
+      return `<tr data-plano="${pid}" data-busca="${this.esc(blob)}"${esconde}>
         <td class="ctb-dp-cod">${this.esc(cod)}</td>
         <td>${this.esc(c.nome)}</td>
-        <td><input class="ctb-depara-inp ctb-dp-conta" value="${this.esc(m.codigo)}" placeholder="Parte da conta"${dis} oninput="ContabilDepara.onConta('${this.esc(c.id)}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();ContabilDepara.escolher('${this.esc(c.id)}',0)}" onblur="ContabilDepara.aoSair('${this.esc(c.id)}')"></td>
-        <td><input class="ctb-depara-inp ctb-dp-red" value="${this.esc(m.reduzida)}" placeholder="Código reduzido"${dis} oninput="ContabilDepara.onReduzida('${this.esc(c.id)}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();ContabilDepara.escolher('${this.esc(c.id)}',0)}" onblur="ContabilDepara.aoSair('${this.esc(c.id)}')"></td>
-        <td><input class="ctb-depara-inp ctb-dp-nome" value="${this.esc(m.nome)}" placeholder="Parte do nome"${dis} oninput="ContabilDepara.onNome('${this.esc(c.id)}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();ContabilDepara.escolher('${this.esc(c.id)}',0)}" onblur="ContabilDepara.aoSair('${this.esc(c.id)}')"></td>
+        ${lado("deb", m.deb)}
+        ${lado("cre", m.cre)}
       </tr>`;
     }).join("");
     const vazio = !s.empresas.length
@@ -693,25 +848,28 @@ const ContabilDepara = {
       </div>` : "";
     root.innerHTML = `<div class="cc-page ctb-depara">
       ${s.empresas.length ? `<div class="ml-tabs ctb-depara-tabs" role="tablist">${empresas}</div>` : ""}
-      ${sub ? `<div class="ml-tabs ctb-depara-sub" role="tablist">${sub}</div>` : ""}
-      ${ccs ? `<div class="ml-tabs ctb-depara-cc" role="tablist">${ccs}</div>` : ""}
+      ${sub || ccs ? `<div class="ctb-dp-barra">
+        ${sub ? `<div class="ctb-dp-grupo"><span class="ctb-dp-rot"><i data-lucide="handshake"></i> Parceiro</span><div class="ctb-dp-pills" role="tablist">${sub}</div></div>` : ""}
+        ${ccs ? `<div class="ctb-dp-grupo"><span class="ctb-dp-rot"><i data-lucide="landmark"></i> Centro de custo</span><div class="ctb-dp-pills" role="tablist">${ccs}</div></div>` : ""}
+        ${tabela ? `<div class="ctb-dp-grupo ctb-dp-busca"><span class="ctb-dp-rot"><i data-lucide="search"></i> Buscar</span>
+          <input type="search" class="ctb-depara-inp" value="${this.esc(s.busca)}" placeholder="Plano financeiro, conta ou nome" oninput="ContabilDepara.filtrar(this.value)">
+          <small>${ligadas} de ${total} planos com débito e crédito</small>
+          ${pode && this.ehAdmin() ? `<button type="button" class="btn btn-outline btn-sm" id="ctb-dp-sugerir" ${s.sug && s.sug.rodando ? "disabled" : ""} onclick="ContabilDepara.sugerir()" title="Lê os lançamentos contábeis dos últimos 6 meses e sugere o débito e o crédito de cada plano, por centro de custo">Sugerir pelo Sienge</button>` : ""}</div>` : ""}
+      </div>` : ""}
       ${carga}
       ${s.erro && !s.lendo ? `<p class="ctb-eq-status" style="color:#b91c1c;margin:0 0 8px;">${this.esc(s.erro)}</p>` : ""}
-      ${tabela ? `<div style="margin:0 0 10px;max-width:360px;">
-        <input type="search" class="ctb-depara-inp" value="${this.esc(s.busca)}" placeholder="Buscar no plano financeiro" oninput="ContabilDepara.filtrar(this.value)">
-      </div>
-      <div class="cc-scroll">
+      ${tabela ? `<div class="cc-scroll">
         <table class="cc-table ctb-eq" id="ctb-depara-tab">
           <thead><tr>
             ${th("plano", "Plano financeiro")}
             ${th("planoNome", "Nome")}
-            ${th("codigo", "Conta")}
-            ${th("reduzida", "Reduzida")}
-            ${th("nome", "Nome da conta")}
+            ${th("deb", "Débito (conta · reduzida · nome)")}
+            ${th("cre", "Crédito (conta · reduzida · nome)")}
           </tr></thead>
-          <tbody>${linhas || `<tr><td colspan="5" style="text-align:center;padding:30px;">${this.esc(vazio)}</td></tr>`}</tbody>
+          <tbody>${linhas || `<tr><td colspan="4" style="text-align:center;padding:30px;">${this.esc(vazio)}</td></tr>`}</tbody>
         </table>
       </div>` : (s.lendo ? "" : `<p class="ctb-eq-help">${this.esc(vazio)}</p>`)}
+      ${this.sugHtml()}
     </div>`;
     if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
   }

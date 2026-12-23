@@ -1,11 +1,17 @@
 const { dados, tabela, checar } = require("../../lib/dados-servidor");
-const { todayIsoSP, primeiroDiaUtilDoMesIso } = require("../../lib/br-calendar");
+const { todayIsoSP, primeiroDiaUtilDoMesIso, isHoliday } = require("../../lib/br-calendar");
 const caucaoHandler = require("../../lib/caucao-batimento");
 const { marcarBaixados } = require("../../lib/distrato-followup-core");
 const { aplicarFila, normalizarOutcome, chaveTitulo } = require("../../lib/titulos-incompletos-batimento");
 const { runReembolsoBatimento } = require("../../lib/reembolso-batimento");
 const { runAntecipacoesBatimento } = require("../../lib/antecipacoes-batimento");
 const { runRemessaAvulsaBatimento } = require("../../lib/remessa-avulsa-batimento");
+const riscoCore = require("../../lib/risco-cancelamento-core");
+const MetaInad = require("../../js/cobranca/meta-inad.js");
+const MetaProj = require("../../js/cobranca/meta-projecao.js");
+// Feriado nacional/SP por data ISO (lib/br-calendar.js recebe as partes da data).
+const eFeriadoIso = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return !!isHoliday({ year: y, month: m, day: d }); };
+const mktCore = require("../../lib/marketing-budget-core");
 
 const SIENGE_DOMAIN = "mouraleite";
 // Usuário e senha da API do Sienge ficam nas variáveis da Vercel, nunca no código.
@@ -54,7 +60,7 @@ async function siengePorCaminho(path) {
 async function runDistratoFollowup() {
   const docs = tabela("relacionamento_docs_assinatura");
   const anexos = tabela("anexos_mapa");
-  return marcarBaixados({
+  const out = await marcarBaixados({
     siengeFetch: siengePorCaminho,
     banco: {
       listarDocs: () => docs.listar({ filtros: [["tipo", "in", "(distrato,cessao,aditamento)"]] }),
@@ -62,6 +68,14 @@ async function runDistratoFollowup() {
       marcarLancado: (id, campos) => docs.gravar(id, campos, { merge: true })
     }
   });
+  // 12/12/2026: envelopes da Clicksign ainda abertos (reserva caso a notificação não chegue).
+  try { out.clicksign = await require("../../lib/clicksign-acompanha").atualizarAbertos({ tabela: docs }); }
+  catch (e) { out.clicksign = { erro: String((e && e.message) || e).slice(0, 160) }; }
+  // 20/12/2026: distrato permuta: confere no Sienge (só leitura) se as parcelas do outro título já foram baixadas;
+  // se sim, conclui (e-mail ao cliente com cópia para quem gerou e ocorrência) e quem gerou recebe o pop-up.
+  try { out.permuta = await require("../../lib/distrato-permuta-email").conferirPendentes({ tabela: docs, siengeFetch: siengePorCaminho }); }
+  catch (e) { out.permuta = { erro: String((e && e.message) || e).slice(0, 160) }; }
+  return out;
 }
 
 async function distratoFollowupHandler(req, res) {
@@ -75,6 +89,593 @@ async function distratoFollowupHandler(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     return res.status(200).json(out);
   } catch (e) {
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/**
+ * 10/12/2026: risco de distrato para o Integra no celular (gerente comercial). Mesma regra do relatório de início de
+ * contratos (0% pago + entrada Webro, NEX e cláusula suspensiva), calculada aqui a partir do cache de cobrança do dia.
+ * Grava em configuracoes "comercial/risco_cancelamento"; o app só lê. Roda depois do finalize das 7h e no botão
+ * "Atualizar" do app (login do Integra).
+ */
+async function runRiscoCancelamento() {
+  const sb = sbAdmin();
+  const hoje = todayIsoSP();
+  const inicio = Date.now();
+  const dia = await cob().lerBlocosDia(hoje);
+  if (!dia || !dia.ficha || !(dia.lista || []).length) return { ok: false, motivo: "cache de cobrança do dia ainda não fechou" };
+  const bills = dia.lista || [];
+  let pares = dia.ficha.paidMap;
+  if (typeof pares === "string") { try { pares = JSON.parse(pares); } catch (e) { pares = []; } }
+  const pagos = new Map((Array.isArray(pares) ? pares : []).filter((p) => p && p[0]).map((p) => [String(p[0]).replace(/^B-/i, "").split("-")[0], Number(p[1])]));
+
+  const [cond, ccs, cartas, notas, prorrogs] = await Promise.all([
+    sb.from("condicoes_pagamento").select("id, parcela_webro"),
+    sb.from("centros_custo").select("id, clausula_suspensiva_ativa, clausula_suspensiva_dias, updated_at").eq("clausula_suspensiva_ativa", true),
+    sb.from("nex_letters").select("customer_id, sale_id, titulo, unit_label, date, status, delivered_at, lost_pay_iso, created_at, ar_digital, extra").limit(20000),
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000),
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").eq("canal", riscoCore.CANAL_PRORROGACAO).gte("promise_date", hoje).limit(5000)
+  ]);
+  [cond, ccs, cartas, notas, prorrogs].forEach((r) => { if (r.error) throw new Error(r.error.message); });
+  const flags = {};
+  (cond.data || []).forEach((r) => { flags[String(r.id)] = { parcelaWebro: r.parcela_webro === true }; });
+  const centros = {};
+  (ccs.data || []).forEach((r) => {
+    centros[String(r.id)] = { clausula_suspensiva_ativa: true, clausula_suspensiva_dias: r.clausula_suspensiva_dias, updatedAt: Date.parse(r.updated_at || "") || 0 };
+  });
+
+  // Centro com cláusula suspensiva e sem SI no cache: confere o tipo das parcelas no extrato do Sienge (como o navegador).
+  const conferir = bills.filter((b) => riscoCore.precisaConferirSinal(b, centros));
+  const porCliente = new Map();
+  conferir.forEach((b) => { const k = String(b.customerId || ""); if (!k) return; if (!porCliente.has(k)) porCliente.set(k, []); porCliente.get(k).push(b); });
+  let conferidos = 0;
+  for (const [cid, lista] of porCliente) {
+    if (Date.now() - inicio > 15000) break;
+    try {
+      const fs = await siengePorCaminho(`/customer-financial-statements?customerId=${encodeURIComponent(cid)}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
+      const res = (fs && (fs.results || fs.data)) || (Array.isArray(fs) ? fs : []);
+      const contratos = res.flatMap((it) => (it && it.billsReceivable) ? it.billsReceivable : []);
+      lista.forEach((b) => {
+        const ids = [b.id, b.saleId, b.receivableBillId].map(riscoCore.tituloId).filter(Boolean);
+        const hit = contratos.find((c) => ids.indexOf(riscoCore.tituloId(c.billReceivableId || c.receivableBillId || c.id)) >= 0);
+        if (hit && Array.isArray(hit.installments)) riscoCore.aplicarTiposExtrato(b, hit.installments);
+      });
+      conferidos++;
+    } catch (e) {}
+  }
+
+  let nomesCc = {}, nomesEmp = {};
+  try {
+    (await fetchAllPages("/cost-centers")).forEach((c) => {
+      nomesCc[String(c.id)] = String(c.name || "").replace(/^(?:C\.C\.\s*)?(?:\d+\s*-\s*)+/i, "").trim().toUpperCase();
+    });
+  } catch (e) {}
+  try { (await fetchAllPages("/companies")).forEach((c) => { nomesEmp[String(c.id)] = String(c.name || c.tradeName || "").trim(); }); } catch (e) {}
+
+  // Título → contrato de venda, valor e quanto já recebeu (estoque comercial, uma linha por unidade).
+  const titulosDia = [...new Set(bills.map((b) => riscoCore.tituloId(b.saleId)).filter(Boolean))];
+  const estoque = new Map();
+  for (let i = 0; i < titulosDia.length; i += 300) {
+    const r = await sb.from("estoque_comercial").select("receivable_bill_id, contract_id, contract_value, received_amount, date").in("receivable_bill_id", titulosDia.slice(i, i + 300));
+    if (r.error) throw new Error(r.error.message);
+    (r.data || []).forEach((l) => {
+      estoque.set(String(l.receivable_bill_id), { contratoId: l.contract_id, valor: Number(l.contract_value) || 0, pago: Number(l.received_amount) || 0, data: l.date ? String(l.date).slice(0, 10) : "" });
+    });
+  }
+
+  const out = riscoCore.calcularRisco({
+    hoje, bills, flags, centros, pagos,
+    contratoDoTitulo: (t) => estoque.get(String(t)) || null,
+    cartas: (cartas.data || []).map((r) => ({
+      customerId: r.customer_id, titulo: r.titulo, saleId: r.sale_id, unitLabel: r.unit_label, date: r.date,
+      createdAt: r.created_at, status: r.status, deliveredAt: r.delivered_at, lostPayIso: r.lost_pay_iso,
+      teste: !!(r.extra && (r.extra.testeWesend || r.extra.teste_wesend)),
+      arDigital: !!(r.ar_digital && (typeof r.ar_digital !== "object" || Object.keys(r.ar_digital).length))
+    })),
+    notas: (notas.data || []).map((r) => ({
+      customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
+      saleId: r.sale_id, webroRecebido: !!(r.extra && r.extra.webroRecebido), receivedAt: (r.extra && r.extra.receivedAt) || ""
+    })),
+    prorrogacoes: (prorrogs.data || []).map((r) => ({
+      customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
+      saleId: r.sale_id, extra: r.extra || {}
+    })),
+    nomeCc: (id) => nomesCc[String(id)] || ("C.C. " + id),
+    nomeEmpresa: (id) => nomesEmp[String(id)] || String(id || "")
+  });
+  // Corretor e parcelas do contrato (Sienge /sales-contracts/{id}). As condições do contrato não mudam: ficam guardadas
+  // em "comercial/risco_contratos" e só os contratos novos são lidos (até ~20 s por vez; o resto entra na próxima).
+  let guardados = {};
+  try {
+    const g0 = await sb.from("configuracoes").select("valor").eq("chave", "comercial/risco_contratos").maybeSingle();
+    guardados = (g0.data && g0.data.valor && typeof g0.data.valor === "object") ? g0.data.valor : {};
+  } catch (e) {}
+  // 22/12/2026: a data da venda vem do contrato (contractDate); estoque_comercial.date é a data da sincronização.
+  // Contratos guardados antes disso (sem "dataVenda") são lidos de novo, aos poucos.
+  const faltam = [...new Set(out.itens.map((t) => t.contratoId).filter((id) => id && (!guardados[id] || guardados[id].dataVenda === undefined)))];
+  let lidos = 0;
+  for (let i = 0; i < faltam.length && Date.now() - inicio < 45000; i += 6) {
+    await Promise.all(faltam.slice(i, i + 6).map(async (id) => {
+      try {
+        const c = await siengePorCaminho(`/sales-contracts/${encodeURIComponent(id)}`);
+        const pc = riscoCore.parcelasDoContrato(c && c.paymentConditions);
+        guardados[id] = { corretorId: riscoCore.corretorDoContrato(c), parcelas: pc.total, parcelasTxt: pc.texto,
+          dataVenda: String((c && (c.contractDate || c.issueDate)) || "").slice(0, 10) };
+        lidos++;
+      } catch (e) {}
+    }));
+  }
+  if (lidos) {
+    try { await sb.rpc("gravar_configuracoes", { p_valores: { "comercial/risco_contratos": guardados } }); } catch (e) {}
+  }
+  const idsCorretor = [...new Set(out.itens.map((t) => guardados[t.contratoId] && guardados[t.contratoId].corretorId).filter(Boolean))];
+  const nomesCorretor = {};
+  for (let i = 0; i < idsCorretor.length; i += 300) {
+    const r = await sb.from("sienge_creditors").select("id, name, trade_name").in("id", idsCorretor.slice(i, i + 300));
+    (r.data || []).forEach((l) => { nomesCorretor[String(l.id)] = String(l.name || l.trade_name || "").trim(); });
+  }
+  out.itens.forEach((t) => {
+    const g = guardados[t.contratoId];
+    if (!g) return;
+    t.corretor = (g.corretorId && nomesCorretor[g.corretorId]) || "";
+    t.parcelas = g.parcelas || 0;
+    t.parcelasTxt = g.parcelasTxt || "";
+    t.dataVenda = g.dataVenda || "";
+  });
+  out.itens.forEach((t) => { if (!guardados[t.contratoId] || guardados[t.contratoId].dataVenda === undefined) t.dataVenda = ""; });
+
+  const doc = { calculadoEm: new Date().toISOString(), origem: "servidor", dia: hoje, totais: out.totais, itens: out.itens };
+  const g = await sb.rpc("gravar_configuracoes", { p_valores: { "comercial/risco_cancelamento": doc } });
+  if (g.error) throw new Error(g.error.message);
+  return { ok: true, dia: hoje, totais: out.totais, titulosDoDia: bills.length, conferidosNoSienge: conferidos, deConferir: porCliente.size, contratosLidos: lidos, contratosFaltando: faltam.length - lidos, ms: Date.now() - inicio };
+}
+
+async function riscoCancelamentoHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  // Rotina das 7h (CRON_SECRET) ou o botão "Atualizar" do app (login conferido no gateway).
+  if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  // 13/12/2026: prorrogação da suspensão (gerente comercial/ADM) e "posso prorrogar?" do app.
+  const acaoUrl = (() => { try { return new URL(req.url, "http://x").searchParams.get("acao") || ""; } catch (e) { return ""; } })();
+  if (acaoUrl === "pode" || acaoUrl === "prorrogar") return require("./risco-prorrogar")(req, res, acaoUrl);
+  try {
+    const out = await runRiscoCancelamento();
+    console.log("[risco-cancelamento]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out.totais || out)));
+    return res.status(200).json(out);
+  } catch (e) {
+    console.error("[risco-cancelamento]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+/** Depois do finalize: o risco de distrato usa o cache do dia. Chamada abandonada; a rotina segue sozinha. */
+async function dispararRiscoCancelamento(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}/api/risco-cancelamento`, {
+      method: "POST",
+      headers: { Authorization: req.headers.authorization || "" },
+      signal: ctrl.signal
+    });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 10/12/2026: Marketing › Budget para o Integra no celular (lib/marketing-budget-core.js). Mesma conta da tela do
+ * computador, no período padrão dela (janeiro a dezembro do ano corrente), para os empreendimentos com % em
+ * marketing_budget_config. Grava configuracoes "marketing/budget_celular"; o app só lê. Cada chamada faz os
+ * empreendimentos que couberem em ~40 s e chama a próxima até acabar (rotina das 7h e botão Atualizar do app).
+ */
+const MKT_DOC = "marketing/budget_celular";
+
+async function outcomeMkt(tipo, start, end, ccId, depth) {
+  const url = `${SIENGE_BULK_BASE}/bulk-data/v1/outcome?startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`
+    + `&selectionType=${tipo}&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false&withBankMovements=true`
+    + `&costCentersId=${encodeURIComponent(ccId)}`;
+  try {
+    const payload = await siengeFetchOnce(url);
+    return (payload && payload.data) || (Array.isArray(payload) ? payload : []);
+  } catch (err) {
+    const status = Number(err && err.status);
+    if (status === 404) return [];
+    if (status === 429 && depth < 5) {
+      await new Promise((r) => setTimeout(r, 2500 * (depth + 1)));
+      return outcomeMkt(tipo, start, end, ccId, depth + 1);
+    }
+    if (status !== 507 || depth > 6 || start >= end) throw err;
+    const mid = new Date(Date.parse(start + "T12:00:00Z") + Math.floor((Date.parse(end + "T12:00:00Z") - Date.parse(start + "T12:00:00Z")) / 2)).toISOString().slice(0, 10);
+    const next = addDaysIso(mid, 1);
+    if (!(mid >= start && mid < end && next <= end)) throw err;
+    return (await outcomeMkt(tipo, start, mid, ccId, depth + 1)).concat(await outcomeMkt(tipo, next, end, ccId, depth + 1));
+  }
+}
+
+/**
+ * PPC e PCT que já viraram nota saem da verba inteira (tirarPpcQueVirouNota do computador): o realizado deles é a nota.
+ * PPC: notas da entrega do pedido (deliveries-attended e purchase-invoices). PCT: títulos de nota do mesmo contrato
+ * do credor desde a primeira medição. O que já virou nota fica guardado em configuracoes "marketing/pedidos_nota"
+ * (não volta atrás); o que ainda não virou é conferido de novo a cada dia.
+ */
+const MKT_PEDIDOS = "marketing/pedidos_nota";
+
+async function ppcTemNota(pedido) {
+  const data = await siengePorCaminho(`/purchase-invoices/deliveries-attended?purchaseOrderId=${encodeURIComponent(pedido)}&limit=200`).catch(() => null);
+  if (mktCore.notasFromDeliveries(data, pedido).length) return true;
+  const rows = (data && data.results) || (Array.isArray(data) ? data : []);
+  const seqs = [...new Set(rows.map((r) => r && r.sequentialNumber).filter((v) => v != null && v !== "").map(String))];
+  for (const seq of seqs) {
+    const inv = await siengePorCaminho(`/purchase-invoices/${encodeURIComponent(seq)}`).catch(() => null);
+    if (inv && (String(inv.number || "").trim() || (inv.billId != null && inv.billId !== ""))) return true;
+  }
+  return false;
+}
+
+async function pctTemNota(titulo, hoje) {
+  const bill = await siengePorCaminho(`/bills/${encodeURIComponent(titulo)}`).catch(() => null);
+  const contract = String((bill && bill.contractNumber) || "").trim();
+  const companyId = bill && (bill.companyId || bill.debtorId);
+  const creditorId = bill && bill.creditorId;
+  if (!contract || !companyId || !creditorId) return false;
+  const med = await siengePorCaminho(`/supply-contracts/measurements/all?documentId=CT&contractNumber=${encodeURIComponent(contract)}&companyId=${encodeURIComponent(companyId)}&limit=200`).catch(() => null);
+  const datas = ((med && med.results) || []).map((m) => String((m && m.measurementDate) || "").slice(0, 10)).filter(Boolean).sort();
+  const inicio = datas[0] || String(bill.issueDate || "").slice(0, 10);
+  if (!inicio) return false;
+  let offset = 0;
+  for (let pagina = 0; pagina < 8; pagina++) {
+    const d = await siengePorCaminho(`/bills?startDate=${encodeURIComponent(inicio)}&endDate=${encodeURIComponent(hoje)}&creditorId=${encodeURIComponent(creditorId)}&limit=200&offset=${offset}`);
+    const rows = (d && d.results) || [];
+    if (mktCore.notasDoContrato(rows, contract, titulo).length) return true;
+    const count = d && d.resultSetMetadata ? Number(d.resultSetMetadata.count) : 0;
+    offset += rows.length;
+    if (!rows.length || rows.length < 200 || (count && offset >= count)) break;
+  }
+  return false;
+}
+
+/** Devolve as chaves com nota e quantas ficaram sem conferir por falta de tempo. */
+async function pedidosComNota(chaves, ctx) {
+  const memo = ctx.pedidos;
+  const falta = chaves.filter((k) => !(memo[k] && (memo[k].nota || memo[k].dia === ctx.hoje)));
+  for (let i = 0; i < falta.length && Date.now() < ctx.limite; i += 4) {
+    await Promise.all(falta.slice(i, i + 4).map(async (k) => {
+      try {
+        const nota = k.indexOf("PPC:") === 0 ? await ppcTemNota(k.slice(4)) : await pctTemNota(k.slice(4), ctx.hoje);
+        memo[k] = { nota, dia: ctx.hoje };
+      } catch (e) {
+        memo[k] = { nota: false, dia: ctx.hoje, erro: true }; // não trava a rotina; confere de novo amanhã
+      }
+      ctx.pedidosMudou = true;
+    }));
+  }
+  const semConferir = chaves.filter((k) => !(memo[k] && (memo[k].nota || memo[k].dia === ctx.hoje))).length;
+  return { cobertos: chaves.filter((k) => memo[k] && memo[k].nota), semConferir };
+}
+
+/**
+ * 10/12/2026: a verba conta desde a primeira despesa de MKT. Os anos fechados (só pagamentos, selectionType=P)
+ * ficam guardados em configuracoes "marketing/budget_historico" e são relidos a cada 7 dias; um ano por vez,
+ * dentro do tempo de cada chamada.
+ */
+const MKT_HIST = "marketing/budget_historico";
+const MKT_REGRA = "VGV × % (centro de custo) desde a primeira despesa de MKT";
+/* 13/12/2026: o mesmo cálculo serve ao Budget comercial (grupo 05.01 DESPESAS COMERCIAIS). VGV e % vêm do centro de
+   custo (centros_custo.valor_vgv e extra.perc_mkt / extra.perc_comercial); sem % no centro, o MKT usa o antigo
+   (marketing_budget_config). Os centros que compõem cada empreendimento: marketing_budget_config.ccs (MKT) e
+   configuracoes "comercial/budget_config" (Comercial).
+   17/12/2026: no Comercial, o empreendimento sem composição própria usa os centros do MKT; grupos 05.01 DESPESAS
+   COMERCIAIS e 05.04 PESSOAL; sem % no centro, 1,1%. */
+const BUDGET_DOCS = {
+  mkt: { doc: MKT_DOC, hist: MKT_HIST, regra: MKT_REGRA },
+  comercial: { doc: "comercial/budget_celular", hist: "comercial/budget_historico", regra: "VGV × % comercial (centro de custo; padrão 1,1%) desde a primeira despesa; grupos comerciais e pessoal", cfg: "comercial/budget_config" }
+};
+const MKT_HIST_ANO0 = 2019;
+
+async function historicoMkt(e, ctx) {
+  const ano = Number(ctx.hoje.slice(0, 4));
+  let h = ctx.hist[e.id];
+  const velho = !h || !h.em || (Date.parse(ctx.hoje) - Date.parse(h.em)) > 7 * 864e5 || String(h.ccs || "") !== e.ccs.join(",");
+  if (velho) { h = ctx.hist[e.id] = { em: ctx.hoje, ccs: e.ccs.join(","), anos: {} }; ctx.histMudou = true; }
+  for (let y = MKT_HIST_ANO0; y < ano; y++) {
+    if (h.anos[y]) continue;
+    if (Date.now() > ctx.limiteHist) return null; // continua na próxima chamada
+    const ini = `${y}-01-01`, fim = `${y}-12-31`;
+    const bills = [];
+    for (const cc of e.ccs) bills.push(...(await outcomeMkt("P", ini, fim, cc, 0)));
+    const rows = mktCore.montarGastos(mktCore.mesclarTitulos(bills), e.ccs, ini, fim, ctx.hoje);
+    h.anos[y] = mktCore.historicoDoAno(rows, ctx.grupo);
+    ctx.histMudou = true;
+  }
+  const out = [];
+  Object.keys(h.anos).forEach((y) => { if (Number(y) < ano) out.push(...h.anos[y]); });
+  return out;
+}
+
+async function calcularEmpreendimentoMkt(e, ctx) {
+  const historico = await historicoMkt(e, ctx);
+  if (!historico) return { pendente: true };
+  const bills = [];
+  await Promise.all(e.ccs.map(async (cc) => {
+    const [p, d] = await Promise.all([outcomeMkt("P", ctx.inicio, ctx.fim, cc, 0), outcomeMkt("D", ctx.inicio, ctx.fim, cc, 0)]);
+    bills.push(...p, ...d);
+  }));
+  let rows = mktCore.montarGastos(mktCore.mesclarTitulos(bills), e.ccs, ctx.inicio, ctx.fim, ctx.hoje);
+  const ped = mktCore.pedidosAbertos(rows);
+  const notas = await pedidosComNota(ped.abertos, ctx);
+  if (notas.semConferir) return { pendente: true, semConferir: notas.semConferir }; // continua na próxima chamada
+  rows = mktCore.tirarPedidosCobertos(rows, ped.cobertos.concat(notas.cobertos));
+  const r = mktCore.resumo({ rows, historico, vgv: e.vgv, pct: e.pct, grupo: ctx.grupo, inicio: ctx.inicio, fim: ctx.fim });
+  return Object.assign({ cc: e.id, nome: e.nome, ccs: e.ccs, vgv: e.vgv, pct: e.pct, titulos: bills.length, calculadoEm: new Date().toISOString() }, r);
+}
+
+async function runMarketingBudget(opts) {
+  const tipo = opts && opts.tipo === "comercial" ? "comercial" : "mkt";
+  const B = BUDGET_DOCS[tipo];
+  const sb = sbAdmin();
+  const t0 = Date.now();
+  const hoje = todayIsoSP();
+  const ano = hoje.slice(0, 4);
+  const inicio = `${ano}-01-01`, fim = `${ano}-12-31`;
+  const [cfgR, visR, docR, pedR, histR, ccR, mktR] = await Promise.all([
+    tipo === "mkt" ? sb.from("marketing_budget_config").select("id, ccs, pct")
+      : sb.from("configuracoes").select("valor").eq("chave", B.cfg).maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", "crm_plano_visoes_v2").maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", B.doc).maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", MKT_PEDIDOS).maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", B.hist).maybeSingle(),
+    sb.from("centros_custo").select("id, valor_vgv, extra").limit(5000),
+    tipo === "comercial" ? sb.from("marketing_budget_config").select("id, ccs") : Promise.resolve({ data: [] })
+  ]);
+  if (cfgR.error) throw new Error(cfgR.error.message);
+  if (ccR.error) throw new Error(ccR.error.message);
+  const ccv = new Map((ccR.data || []).map((l) => [String(l.id), l]));
+  // Configuração dos centros que compõem cada empreendimento (e o % antigo, só no MKT).
+  const cfgPor = new Map();
+  if (tipo === "mkt") (cfgR.data || []).forEach((c) => { if (c && c.id !== "_categorias") cfgPor.set(String(c.id), { ccs: c.ccs, pct: c.pct }); });
+  else {
+    const v = (cfgR.data && cfgR.data.valor) || {};
+    Object.keys(v).forEach((id) => { if (id !== "_categorias" && v[id] && typeof v[id] === "object") cfgPor.set(String(id), { ccs: v[id].ccs }); });
+    // 17/12/2026: empreendimentos e centros do MKT onde o comercial não tem os seus.
+    ((mktR && mktR.data) || []).forEach((c) => {
+      const id = String(c && c.id || "");
+      if (!id || id === "_categorias") return;
+      const atual = cfgPor.get(id);
+      if (!atual || !(Array.isArray(atual.ccs) && atual.ccs.length)) cfgPor.set(id, { ccs: c.ccs });
+    });
+  }
+  const campo = mktCore.TIPOS_BUDGET[tipo].campoPct;
+  const candidatos = new Set([...cfgPor.keys()]);
+  (ccR.data || []).forEach((l) => { const ex = l.extra || {}; if (ex[campo] != null && ex[campo] !== "") candidatos.add(String(l.id)); });
+  const vgvR = await sb.from("obra_vgv").select("id, nome, vgv").in("id", [...candidatos]);
+  const obra = new Map((vgvR.data || []).map((l) => [String(l.id), l]));
+  const cfgs = [...candidatos].map((id) => {
+    const c = cfgPor.get(id) || {};
+    const vp = mktCore.vgvEPct(ccv.get(id), (obra.get(id) || {}).vgv, tipo, c.pct);
+    return { id, ccs: c.ccs, vgv: vp.vgv, pct: vp.pct };
+  }).filter((c) => c.pct != null && Number.isFinite(Number(c.pct)) && Number(c.pct) > 0);
+  let visoes = visR.data && visR.data.valor;
+  if (typeof visoes === "string") { try { visoes = JSON.parse(visoes); } catch (e) { visoes = []; } }
+  const ctx = { hoje, inicio, fim, grupo: mktCore.grupoDoTipo(visoes, tipo), limite: t0 + 40000, pedidos: (pedR.data && pedR.data.valor) || {}, pedidosMudou: false,
+    hist: (histR.data && histR.data.valor) || {}, histMudou: false, limiteHist: t0 + 25000 };
+
+  // Retoma o dia: o que já foi calculado hoje fica; recomeça do zero num dia novo ou com opts.refazer.
+  const ant = (docR.data && docR.data.valor) || {};
+  const mesmoDia = ant.dia === hoje && ant.inicio === inicio && ant.regra === B.regra && !(opts && opts.refazer);
+  const feitos = {};
+  // 10/12/2026: empreendimento que ficou com erro do Sienge é calculado de novo na próxima chamada (a rotina de
+  // hora em hora refaz quando o Sienge volta); o último resultado bom continua guardado até lá.
+  if (mesmoDia) (ant.empreendimentos || []).forEach((x) => { if (x && x.cc && !x.erro) feitos[x.cc] = x; });
+  const ents = cfgs.map((c) => {
+    const id = String(c.id), o = obra.get(id) || {};
+    const ccs = [...new Set((Array.isArray(c.ccs) && c.ccs.length ? c.ccs : [id]).map(String))];
+    return { id, nome: o.nome || "", vgv: c.vgv, pct: Number(c.pct), ccs };
+  });
+  const pend = ents.filter((e) => !feitos[e.id]);
+  const erros = (mesmoDia && ant.erros) || {};
+  let feitosAgora = 0;
+  for (const e of pend) {
+    if (Date.now() - t0 > 30000 && feitosAgora) break; // deixa folga para gravar; o resto vai na próxima chamada
+    try {
+      const r = await calcularEmpreendimentoMkt(e, ctx);
+      feitosAgora++;
+      if (r.pendente) break; // faltou tempo para conferir as notas dos pedidos; a próxima chamada continua daqui
+      feitos[e.id] = r;
+      delete erros[e.id];
+      continue;
+    } catch (err) {
+      erros[e.id] = String((err && err.message) || err).slice(0, 200);
+      // 10/12/2026: Sienge fora (502) não apaga o que já estava calculado: mantém o último resultado com dados
+      // (mesmo que já marcado com erro numa tentativa anterior) e só anota o erro. Antes, a 2ª falha seguida
+      // gravava o empreendimento vazio e a tela do celular ficava em branco.
+      const ultimo = (ant.empreendimentos || []).find((x) => x && x.cc === e.id && Array.isArray(x.categorias));
+      feitos[e.id] = Object.assign({}, ultimo || { cc: e.id, nome: e.nome }, { erro: erros[e.id], erroEm: new Date().toISOString() });
+    }
+    feitosAgora++;
+  }
+  const faltam = ents.filter((e) => !feitos[e.id]).map((e) => e.id);
+  const doc = {
+    calculadoEm: new Date().toISOString(), dia: hoje, inicio, fim, regra: B.regra, tipo,
+    completo: !faltam.length, faltam, erros,
+    empreendimentos: ents.map((e) => feitos[e.id]).filter(Boolean)
+  };
+  // 13/12/2026: vendas líquidas desde o início do marketing (custo por venda no app). Uma leitura por dia, com o cálculo completo.
+  if (!faltam.length) {
+    if (mesmoDia && ant.vendasLiq && ant.vendasLiqDia === hoje) { doc.vendasLiq = ant.vendasLiq; doc.vendasLiqDia = hoje; }
+    else {
+      try {
+        const vr = await sb.from("comercial_batimento").select("id, vendas, distratos").like("id", "____-__");
+        if (vr.error) throw new Error(vr.error.message);
+        doc.vendasLiq = mktCore.vendasLiquidas(vr.data || [], ents.map((e) => ({ id: e.id, ccs: e.ccs, inicioMkt: (feitos[e.id] || {}).inicioMkt || "" })));
+        doc.vendasLiqDia = hoje;
+      } catch (err) { if (ant.vendasLiq) doc.vendasLiq = ant.vendasLiq; }
+    }
+  } else if (ant.vendasLiq) doc.vendasLiq = ant.vendasLiq;
+  const valores = { [B.doc]: doc };
+  if (ctx.pedidosMudou) valores[MKT_PEDIDOS] = ctx.pedidos;
+  if (ctx.histMudou) valores[B.hist] = ctx.hist;
+  const g = await sb.rpc("gravar_configuracoes", { p_valores: valores });
+  if (g.error) throw new Error(g.error.message);
+  return { ok: true, tipo, dia: hoje, feitosAgora, faltam: faltam.length, erros: Object.keys(erros).length, ms: Date.now() - t0 };
+}
+
+/**
+ * Chama a parte seguinte do cálculo. 10/12/2026: o token do usuário é retirado do pedido pelo login do gateway,
+ * então a continuação vai com a autorização da rotina (CRON_SECRET da Vercel), só servidor → servidor.
+ * "passo" limita a corrente para não girar sem fim.
+ */
+async function dispararMarketing(req, tipo) {
+  const passo = Number(req.headers["x-mkt-passo"] || 0) + 1;
+  if (passo > 40) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  const segredo = process.env.CRON_SECRET || "";
+  const h = { Authorization: segredo ? `Bearer ${segredo}` : (req.headers.authorization || ""), "X-Mkt-Passo": String(passo) };
+  try {
+    await fetch(`${originFromReq(req)}/api/marketing-budget-celular${tipo === "comercial" ? "?tipo=comercial" : ""}`, { method: "POST", headers: h, signal: ctrl.signal });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* 10/12/2026: batimento de vendas e distratos (tabela comercial_batimento, uma linha por mês) numa rotina própria.
+   Antes ele só rodava no fim da fila das 7h (depois do controle financeiro), que não chegava ao fim, e a tabela
+   ficava vazia: a home e o módulo Vendas do celular (e o Dashboard Comercial) buscavam 2 anos de contratos no Sienge
+   a cada abertura. Começa às 7h junto com as outras rotinas e pode ser chamada pelo app (login). Do mês atual
+   para trás, 2 meses por vez, ~40 s por chamada; continua sozinha até fechar e grava _meta { date, done }. */
+const COM_ESTADO = "_cel_state";
+async function dispararComercial(req, passo) {
+  const n = Number(passo != null ? passo : (req.headers["x-com-passo"] || 0)) + 1;
+  if (n > 40) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  const segredo = process.env.CRON_SECRET || "";
+  const h = { Authorization: segredo ? `Bearer ${segredo}` : (req.headers.authorization || ""), "X-Com-Passo": String(n) };
+  try {
+    await fetch(`${originFromReq(req)}/api/comercial-batimento`, { method: "POST", headers: h, signal: ctrl.signal });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function comercialBatimentoHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  const P = require("./painel-diario");
+  const today = todayIsoSP();
+  const started = Date.now();
+  const doApp = !authorized(req);
+  try {
+    const meta = await P.lerControle("_meta").catch(() => null);
+    if (meta && meta.date === today && meta.done) return res.status(200).json({ done: true, date: today });
+    let st = await P.lerControle(COM_ESTADO).catch(() => null);
+    if (!st || st.date !== today) st = { date: today, index: 0, months: P.monthsUntil(today).map((m) => m.id).reverse() };
+    // Pedido do app com outra chamada rodando agora: não duplica o trabalho.
+    if (doApp && st.em && Date.now() - st.em < 55000) return res.status(202).json({ done: false, rodando: true, index: st.index, total: st.months.length });
+    st.em = Date.now();
+    await P.gravarControle(COM_ESTADO, st);
+    const log = [];
+    // 10/12/2026: um mês por vez, Sienge com poucas tentativas e prazo por consulta (a função tem 60 s; com as
+    // esperas longas do siengeFetch ela era cortada no 1º mês e recomeçava sempre do zero). Mês que falha não é
+    // gravado (nada de mês zerado no banco): fica em st.falhas e é tentado de novo no fim da volta.
+    st.falhas = st.falhas || [];
+    const rapido = async (path) => {
+      const all = [];
+      const sep = path.includes("?") ? "&" : "?";
+      for (let off = 0, total = null; total == null || off < total; off += 200) {
+        let res, ultimo;
+        for (let t = 0; t < 3 && !res; t++) {
+          try {
+            const r = await fetch(`${SIENGE_API_BASE}${path}${sep}limit=200&offset=${off}`, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+            if (r.status === 429) {
+              // Limite de chamadas do Sienge: espera o que ele pedir (Retry-After) ou 5 s.
+              ultimo = new Error("Sienge 429 (limite de chamadas)");
+              const ra = Number(r.headers.get("retry-after"));
+              await new Promise((ok) => setTimeout(ok, Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 5000, 10000)));
+              continue;
+            }
+            if (r.status >= 500) { ultimo = new Error("Sienge " + r.status); await new Promise((ok) => setTimeout(ok, 1500 * (t + 1))); continue; }
+            if (!r.ok) throw new Error("Sienge " + r.status);
+            const tx = await r.text();
+            res = tx ? JSON.parse(tx) : {};
+          } catch (e) { ultimo = e; if (/Sienge 4\d\d/.test(e.message)) throw e; }
+        }
+        if (!res) throw ultimo || new Error("Sienge sem resposta");
+        const l = res.results || [];
+        all.push(...l);
+        if (total == null) total = res.resultSetMetadata && res.resultSetMetadata.count != null ? res.resultSetMetadata.count : l.length;
+        if (l.length < 200) break;
+      }
+      return all;
+    };
+    while (st.index < st.months.length && Date.now() - started < 35000) {
+      const id = st.months[st.index];
+      const [y, m] = id.split("-").map(Number);
+      try {
+        const row = await P.fetchMonth(rapido, y, m, true);
+        await P.saveMonth(row);
+        st.falhas = st.falhas.filter((x) => x !== id);
+        log.push(id + ": " + row.vendas.length + "/" + row.distratos.length);
+      } catch (e) {
+        if (st.falhas.indexOf(id) < 0) st.falhas.push(id);
+        log.push(id + " falhou: " + e.message);
+      }
+      st.index += 1;
+      st.em = Date.now();
+      await P.gravarControle(COM_ESTADO, st);
+    }
+    // Fim da volta com meses que falharam: tenta só eles mais uma vez (uma volta extra por dia).
+    if (st.index >= st.months.length && st.falhas.length && !st.repescagem) {
+      st.repescagem = true;
+      st.months = st.months.concat(st.falhas);
+      st.falhas = [];
+    }
+    const done = st.index >= st.months.length;
+    if (done) {
+      st.em = 0;
+      await P.gravarControle(COM_ESTADO, st);
+      await P.gravarControle("_meta", { date: today, done: true, falhas: st.falhas || [], months: st.months, updatedAt: new Date().toISOString() });
+    } else {
+      st.em = 0;
+      await P.gravarControle(COM_ESTADO, st);
+      await dispararComercial(req);
+    }
+    console.log("[comercial-batimento]", JSON.stringify({ por: req.integraEmail || "rotina", index: st.index, total: st.months.length, falhas: st.falhas, log }));
+    return res.status(200).json({ done, index: st.index, total: st.months.length });
+  } catch (e) {
+    console.error("[comercial-batimento]", e);
+    return res.status(500).json({ error: e.message });
+  }
+}
+
+async function marketingBudgetHandler(req, res) {
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(204).end();
+  }
+  if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  try {
+    const q = new URL(String(req.url || "/"), "http://x").searchParams;
+    const refazer = String((req.query && req.query.refazer) || q.get("refazer") || "") === "1";
+    const tipo = String((req.query && req.query.tipo) || q.get("tipo") || "") === "comercial" ? "comercial" : "mkt";
+    const out = await runMarketingBudget({ refazer, tipo });
+    console.log("[marketing-budget]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out)));
+    // 13/12/2026: terminado o MKT, a corrente segue para o Budget comercial.
+    if (out.faltam) await dispararMarketing(req, tipo);
+    else if (tipo === "mkt") await dispararMarketing(req, "comercial");
+    return res.status(200).json(out);
+  } catch (e) {
+    console.error("[marketing-budget]", e);
     return res.status(500).json({ error: String((e && e.message) || e) });
   }
 }
@@ -142,13 +743,24 @@ async function dispararCaucao(req) {
   }
 }
 
+// 16/12/2026: prazo da rodada da rotina da manhã. Sem ele, uma consulta lenta do Sienge (com 5 tentativas) prendia a
+// função até a Vercel derrubá-la aos 60 s, sem gravar o estado: a fila da cobrança não andava desde 13/12.
+// O prazo fica no contexto do pedido (AsyncLocalStorage): outras rotinas que rodam ao mesmo tempo na mesma
+// instância não são afetadas.
+const PRAZO = new (require("async_hooks").AsyncLocalStorage)();
 async function siengeFetch(url, retries = 5) {
   let last;
+  const prazoRodada = (PRAZO.getStore() || {}).ate || 0;
   for (let i = 0; i < retries; i++) {
+    const resta = prazoRodada ? prazoRodada - Date.now() : 0;
+    if (prazoRodada && resta < 3000) throw last || new Error("Sienge: sem tempo nesta rodada");
+    const ctrl = prazoRodada ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), resta) : null;
     try {
-      const res = await fetch(url, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" } });
+      const res = await fetch(url, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }, signal: ctrl ? ctrl.signal : undefined }).finally(() => timer && clearTimeout(timer));
       if (res.status === 429 || res.status >= 500) {
         last = new Error(`Sienge ${res.status}`);
+        if (prazoRodada && Date.now() + Math.min(4000 * 2 ** i, 20000) > prazoRodada - 3000) throw last;
         await new Promise((r) => setTimeout(r, Math.min(4000 * 2 ** i, 20000)));
         continue;
       }
@@ -156,7 +768,8 @@ async function siengeFetch(url, retries = 5) {
       const text = await res.text();
       return text ? JSON.parse(text) : {};
     } catch (e) {
-      last = e;
+      last = e && e.name === "AbortError" ? new Error("Sienge demorou demais (rodada encerrada)") : e;
+      if (prazoRodada && Date.now() > prazoRodada - 3000) throw last;
       if (i < retries - 1) await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
     }
   }
@@ -570,22 +1183,171 @@ function mesclarNormalizados(bills) {
 }
 
 /** Posição do dia do Dashboard de cobrança, no mesmo formato que a tela grava ao abrir a fila. */
+/**
+ * 10/12/2026: carteira do dia pelo batimento do estoque (estoque_comercial), guardada junto do snapshot de
+ * inadimplência para o histórico "contratos ativos × valor em atraso" por fechamento (2º dia útil).
+ * Um contrato conta uma vez (título, nº ou id). Ativos = adimplentes + inadimplentes. Atraso 31+ = contratos cuja
+ * parcela vencida mais antiga tem 31 dias ou mais (o mesmo corte do resultado operacional). Recebido dos distratos
+ * = só os distratados no mês do snapshot (entram no denominador do índice só nesse mês).
+ */
+async function carteiraDoDia(today, fech) {
+  const sb = sbAdmin();
+  const linhas = [];
+  for (let de = 0; de < 60000; de += 1000) {
+    const r = await sb.from("estoque_comercial")
+      .select("enterprise_id, rel_fin, received_amount, kpi_vencidas, receivable_bill_id, contract_number, contract_id, open_parcelas, distrato_data, quitacao_date")
+      .in("rel_fin", ["adimplente", "inadimplente", "distratado", "quitado"]).order("id").range(de, de + 999);
+    checar(r);
+    linhas.push(...(r.data || []));
+    if (!r.data || r.data.length < 1000) break;
+  }
+  const mes = today.slice(0, 7);
+  const mesAnt = MetaInad.mesAnterior(mes);
+  const t = { ativos: 0, inad: 0, inad31: 0, atraso: 0, atraso31: 0, recebido: 0, recebidoDistratoMes: 0, distratosMes: 0, quitMes: 0, quitMesAnt: 0, distratosMesAnt: 0, emp: {} };
+  // 21/12/2026 (projeção da meta): contratos ativos um a um, com as parcelas que vencem até o fechamento. Fica fora
+  // do que é gravado (propriedade não enumerável).
+  const porBill = [];
+  const vistos = new Set();
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const hoje = new Date(today + "T12:00:00");
+  linhas.forEach((r) => {
+    const k = String(r.receivable_bill_id || r.contract_number || r.contract_id || "");
+    if (!k || vistos.has(k)) return;
+    vistos.add(k);
+    const e = t.emp[r.enterprise_id] || (t.emp[r.enterprise_id] = { a: 0, i: 0, i31: 0, v: 0, v31: 0, r: 0, rd: 0, rq: 0, rda: 0, rqa: 0 });
+    // 20/12/2026 (Meta 2026): recebido dos quitados e dos distratados no mês e no mês anterior (o fechamento do
+    // 2º dia útil apura o mês anterior).
+    if (r.rel_fin === "distratado") {
+      const md = String(r.distrato_data || "").slice(0, 7);
+      if (md === mes) { t.recebidoDistratoMes += n(r.received_amount); t.distratosMes++; e.rd += n(r.received_amount); }
+      else if (md === mesAnt) { e.rda += n(r.received_amount); t.distratosMesAnt++; }
+      return;
+    }
+    if (r.rel_fin === "quitado") {
+      const mq = String(r.quitacao_date || "").slice(0, 7);
+      if (mq === mes) { e.rq += n(r.received_amount); t.quitMes++; }
+      else if (mq === mesAnt) { e.rqa += n(r.received_amount); t.quitMesAnt++; }
+      return;
+    }
+    t.ativos++; e.a++;
+    t.recebido += n(r.received_amount); e.r += n(r.received_amount);
+    if (fech) {
+      let janela = 0;
+      (Array.isArray(r.open_parcelas) ? r.open_parcelas : []).forEach((o) => {
+        const due = String((o && (o.due || o.dueDate)) || "").slice(0, 10);
+        if (due && due >= today && due <= fech) janela += n(o.val);
+      });
+      porBill.push({ bill: String(r.receivable_bill_id || k), cc: String(r.enterprise_id || ""), recebido: n(r.received_amount), janela });
+    }
+    if (r.rel_fin !== "inadimplente") return;
+    const v = n(r.kpi_vencidas);
+    t.inad++; e.i++; t.atraso += v; e.v += v;
+    let mais = "";
+    (Array.isArray(r.open_parcelas) ? r.open_parcelas : []).forEach((o) => {
+      const due = String((o && o.due) || "").slice(0, 10);
+      if (due && due < today && (!mais || due < mais)) mais = due;
+    });
+    const dias = mais ? Math.round((hoje - new Date(mais + "T12:00:00")) / 864e5) : 0;
+    if (dias >= 31) { t.inad31++; e.i31++; t.atraso31 += v; e.v31 += v; }
+  });
+  Object.keys(t.emp).forEach((k) => { const e = t.emp[k]; ["v", "v31", "r", "rd", "rq", "rda", "rqa"].forEach((c) => { e[c] = Math.round(e[c] * 100) / 100; }); });
+  ["atraso", "atraso31", "recebido", "recebidoDistratoMes"].forEach((c) => { t[c] = Math.round(t[c] * 100) / 100; });
+  t.em = new Date().toISOString();
+  Object.defineProperty(t, "porBill", { value: porBill, enumerable: false });
+  return t;
+}
+
+/**
+ * 20/12/2026: Meta de inadimplência 2026 do dia (js/cobranca/meta-inad.js). Numerador = aging 31+ do próprio snapshot
+ * (sem a empresa 3); denominador = carteira do estoque. No fechamento (2º dia útil) a apuração é do mês anterior:
+ * entram os quitados e distratados daquele mês. Configuração opcional em configuracoes cobranca/meta_2026.
+ */
+async function metaInadDoDia(today, payload, carteira) {
+  let cfg = null;
+  try {
+    const r = await sbAdmin().from("configuracoes").select("valor").eq("chave", "cobranca/meta_2026").maybeSingle();
+    cfg = r && r.data ? r.data.valor : null;
+    if (typeof cfg === "string") cfg = JSON.parse(cfg);
+  } catch (e) { cfg = null; }
+  const fech = !!payload.is_month_close;
+  const mes = fech ? MetaInad.mesAnterior(today.slice(0, 7)) : today.slice(0, 7);
+  const emp = Object.keys(carteira.emp || {}).map((id) => {
+    const e = carteira.emp[id];
+    return { id, ativos: e.a, recebido: e.r, recebidoQuitMes: fech ? e.rqa : e.rq, recebidoDistMes: fech ? e.rda : e.rd };
+  });
+  const r = MetaInad.calcular({ companies: payload.data_json.companies, emp, cfg });
+  return Object.assign({ mes, fechamento: fech, em: new Date().toISOString() }, r);
+}
+
+/**
+ * 21/12/2026: Projeção da Meta 2026 para o próximo fechamento (2º dia útil), js/cobranca/meta-projecao.js.
+ * Entradas: títulos em atraso de hoje (Sienge), contratos ativos com as parcelas até o fechamento (estoque),
+ * reservas do CV (comercial/cv_reservas), Risco de cancelamento (comercial/risco_cancelamento) e o histórico de
+ * inadimplentes (função calcular_meta_inad_historico: taxas por faixa e PMP de cada título). Sem a função, usa as
+ * taxas padrão e fica sem o PMP. Grava só os totais dos três cenários e as 40 maiores alavancas (sem nomes).
+ */
+function proximoFechamento(today) {
+  const mes = today.slice(0, 7);
+  const f1 = MetaProj.dataFechamento(MetaInad.mesAnterior(mes), eFeriadoIso);
+  return f1 && today <= f1 ? f1 : MetaProj.dataFechamento(mes, eFeriadoIso);
+}
+
+async function projecaoMetaDoDia(today, fech, bills, carteira, meta2026) {
+  const sb = sbAdmin();
+  const lerCfg = async (chave) => {
+    try {
+      const r = await sb.from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+      let v = r && r.data ? r.data.valor : null;
+      if (typeof v === "string") v = JSON.parse(v);
+      return v;
+    } catch (e) { return null; }
+  };
+  let hist = null;
+  try {
+    const r = await sb.rpc("calcular_meta_inad_historico", { p_ate: today });
+    if (!r.error && r.data && typeof r.data === "object") hist = r.data;
+  } catch (e) { hist = null; }
+  const taxas = hist && hist.taxas && Object.keys(hist.taxas).length
+    ? Object.assign({}, hist.taxas, { sj: hist.taxasSj || {} }) : MetaProj.TAXAS_PADRAO;
+  const res = (await lerCfg("comercial/cv_reservas")) || {};
+  const reservas = (Array.isArray(res.l) ? res.l : []).map((x) => ({ id: String(x[0] || ""), etapa: String(x[4] || ""), cc: String(x[6] || "") }));
+  const risco = (await lerCfg("comercial/risco_cancelamento")) || {};
+  const riscos = (Array.isArray(risco.itens) ? risco.itens : []).map((x) => ({ titulo: String(x.titulo || ""), cc: String(x.cc || ""), cancela: String(x.cancela || "") }));
+  const titulos = (bills || []).map((b) => ({
+    bill: String(b.id != null ? b.id : b.receivableBillId || ""), empresa: String(b.companyId != null ? b.companyId : ""),
+    cc: String(b.costCenterId || ""), dd: Number(b.daysDelay != null ? b.daysDelay : b.maxDaysDelay) || 0,
+    valor: Number(b.value != null ? b.value : b.overdueValue) || 0, sj: b.subjudice === "S" || b.subjudice === true
+  })).filter((t) => t.bill);
+  // Quitações e distratos do mês apurado (o mês anterior ao do fechamento).
+  const mesApur = MetaInad.mesAnterior(fech.slice(0, 7));
+  const noMes = today.slice(0, 7) === mesApur;
+  const somaEmp = (c) => Object.keys(carteira.emp || {}).reduce((a, k) => a + (Number(carteira.emp[k][c]) || 0), 0);
+  const qn = noMes ? carteira.quitMes : carteira.quitMesAnt;
+  const qv = somaEmp(noMes ? "rq" : "rqa");
+  const diaMes = Number(today.slice(8, 10)) || 1;
+  const quit = { n: qn, v: qv, ritmoDia: noMes ? qn / diaMes : 0, vMedio: qn ? qv / qn : 0 };
+  const dist = { n: noMes ? carteira.distratosMes : carteira.distratosMesAnt, v: somaEmp(noMes ? "rd" : "rda") };
+  const cfgMeta = meta2026 && meta2026.linhas ? meta2026.linhas : MetaInad.PADRAO.linhas;
+  const ent = { hoje: today, fech, titulos, ativos: carteira.porBill || [], saidas: (hist && hist.saidas) || {}, taxas, reservas, riscos, quit, dist, meta: cfgMeta };
+  const out = { hoje: today, fech, mes: mesApur, historico: hist ? { dias: hist.dias || 0, taxas: true } : { dias: 0, taxas: false }, em: new Date().toISOString(), cenarios: {} };
+  ["otimista", "base", "pessimista"].forEach((c) => {
+    const r = MetaProj.projetar(Object.assign({}, ent, { cenario: c }));
+    if (c === "base") {
+      out.alavancas = r.lista.filter((x) => !x.sj).slice(0, 40).map((x) => ({ bill: x.bill, cc: x.cc, dd: x.dd, vira31: x.vira31, valor: x.valor, janela: x.janela, P: x.P, pmp: x.pmp }));
+      out.reservas = { contam: reservas.filter((x) => MetaProj.etapaConta(x.etapa)).length };
+    }
+    delete r.lista;
+    out.cenarios[c] = r;
+  });
+  return out;
+}
+
 async function salvarSnapshotCobranca(today, bills) {
   const lista = Array.isArray(bills) ? bills : [];
   if (!lista.length) return "sem títulos";
   const d = new Date(today + "T12:00:00-03:00");
-  const y = d.getUTCFullYear();
-  const m = d.getUTCMonth();
-  let uteis = 0;
-  let segundo = 0;
-  for (let day = 1; day <= 31; day++) {
-    const cur = new Date(Date.UTC(y, m, day, 15, 0, 0));
-    if (cur.getUTCMonth() !== m) break;
-    const wd = cur.getUTCDay();
-    if (wd === 0 || wd === 6) continue;
-    uteis += 1;
-    if (uteis === 2) { segundo = day; break; }
-  }
+  // 21/12/2026: 2º dia útil do mês contando feriados (antes só pulava sábado e domingo: em jan/2027 marcaria 04/01).
+  const segundoIso = MetaProj.dataFechamento(MetaInad.mesAnterior(today.slice(0, 7)), eFeriadoIso);
   const wd = d.getUTCDay();
   let totalValue = 0;
   let subjudiceCount = 0;
@@ -675,7 +1437,7 @@ async function salvarSnapshotCobranca(today, bills) {
   }
   const payload = {
     date: today,
-    is_month_close: segundo > 0 && d.getUTCDate() === segundo,
+    is_month_close: !!segundoIso && today === segundoIso,
     is_week_start: wd === 1,
     is_week_end: wd === 5,
     total_count: lista.length,
@@ -712,6 +1474,14 @@ async function salvarSnapshotCobranca(today, bills) {
     payload.sprint_avg_delay = prev.sprint_avg_delay;
     payload.sprint_saved_at = prev.sprint_saved_at;
   }
+  try {
+    const fech = proximoFechamento(today);
+    const carteira = await carteiraDoDia(today, fech);
+    const novo = { carteira };
+    try { novo.meta2026 = await metaInadDoDia(today, payload, carteira); } catch (e) { /* sem a meta o snapshot continua valendo */ }
+    try { novo.projecao = await projecaoMetaDoDia(today, fech, lista, carteira, novo.meta2026); } catch (e) { /* sem a projeção o snapshot continua valendo */ }
+    payload.extra = Object.assign({}, (prev && prev.extra && typeof prev.extra === "object") ? prev.extra : {}, novo);
+  } catch (e) { /* sem a carteira o snapshot continua valendo */ }
   await snaps.gravar(today, payload, { merge: true });
   return lista.length + " títulos";
 }
@@ -839,7 +1609,9 @@ async function continuarWarmup(req) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 2500);
   try {
-    await fetch(`${originFromReq(req)}/api/morning-warmup`, {
+    // 12/12/2026: cont=1 pula os disparos do começo (já feitos na 1ª chamada) e etapa=cfin mantém a corrente só nas contas pagas.
+    const etapa = req.query && req.query.etapa === "cfin" ? "&etapa=cfin" : "";
+    await fetch(`${originFromReq(req)}/api/morning-warmup?cont=1${etapa}`, {
       headers: { Authorization: req.headers.authorization || "" },
       signal: ctrl.signal
     });
@@ -1483,6 +2255,15 @@ async function remessaAvulsaAutoHandler(req, res) {
     const envios = await email.listarEnvios();
     const enviado = new Set(envios.filter((e) => e.status === "enviado").map((e) => String(e.titulo) + "_" + String(e.parcela)));
     const tentados = new Set(est.tentados || []);
+    // 10/12/2026: erro passageiro (ex.: 429 "API rate limit exceeded" do Sienge) não encerra a parcela no dia:
+    // as rodadas de hora em hora (cron) tentam de novo, até 5 vezes por dia, enquanto ela estiver apta.
+    const MAX_RETENTAR = 5;
+    est.retentar = est.retentar || {};
+    envios.forEach((e) => {
+      const k = String(e.titulo) + "_" + String(e.parcela);
+      if (e.status === "erro" && e.tipo !== "vencida" && email.erroPassageiro(e.erro) && (est.retentar[k] || 0) < MAX_RETENTAR) tentados.delete(k);
+    });
+    const marcarPassageiro = (k) => { tentados.delete(k); est.retentar[k] = (est.retentar[k] || 0) + 1; if (est.retentar[k] >= MAX_RETENTAR) tentados.add(k); };
     const aptos = (bat.linhas || []).filter((r) => {
       const k = String(r.titulo) + "_" + String(r.parcela);
       return r && r.titulo && r.parcela && r.clienteId && String(r.vencimento || "") >= hoje && !enviado.has(k) && !tentados.has(k);
@@ -1493,9 +2274,29 @@ async function remessaAvulsaAutoHandler(req, res) {
     while (i < aptos.length && Date.now() - inicio < AUTO_BUDGET_MS) {
       const lote = aptos.slice(i, i + 3).map((r) => Object.assign({}, r, { conta: r.conta || contas[String(r.cc)] || "" }));
       i += lote.length;
-      const out = await email.enviarItens(lote, { por: "batimento-automatico", base: originFromReq(req) });
+      // 10/12/2026: título com parcela vencida em aberto não recebe o boleto do mês: vira pendência do boleto da
+      // vencida, que só sai com o OK do administrador (pop-up no Integra). Adimplente segue direto.
+      const direto = [];
+      for (const r of lote) {
+        let venc = [];
+        try { venc = await email.vencidasDoTitulo(r.titulo, hoje); } catch (e) {
+          // Sem conferir as vencidas, não envia (evita o boleto do mês com parcela vencida em aberto).
+          console.warn("[remessa-avulsa-auto] vencidas " + r.titulo + ": " + e.message);
+          if (email.erroPassageiro(e.message)) marcarPassageiro(String(r.titulo) + "_" + String(r.parcela));
+          else tentados.add(String(r.titulo) + "_" + String(r.parcela));
+          est.erros = (est.erros || 0) + 1;
+          est.ultimosErros = [{ titulo: r.titulo, parcela: r.parcela, erro: "Não conferiu as parcelas vencidas no Sienge: " + String(e.message).slice(0, 150) }].concat(est.ultimosErros || []).slice(0, 20);
+          continue;
+        }
+        if (!venc.length) { direto.push(r); continue; }
+        const st = await email.criarPendenciaVencida(r, venc, hoje);
+        tentados.add(String(r.titulo) + "_" + String(r.parcela));
+        est.pendentesOk = (est.pendentesOk || 0) + (st === "aguardando_ok" ? 1 : 0);
+      }
+      const out = direto.length ? await email.enviarItens(direto, { por: "batimento-automatico", base: originFromReq(req) }) : { resultados: [] };
       (out.resultados || []).forEach((x) => {
-        tentados.add(String(x.titulo) + "_" + String(x.parcela));
+        if (x.status === "erro" && email.erroPassageiro(x.erro)) marcarPassageiro(String(x.titulo) + "_" + String(x.parcela));
+        else tentados.add(String(x.titulo) + "_" + String(x.parcela));
         if (x.status === "enviado") est.enviados = (est.enviados || 0) + 1;
         else if (x.status !== "ja-enviado") {
           est.erros = (est.erros || 0) + 1;
@@ -1724,6 +2525,9 @@ async function handler(req, res) {
   if (String(req.url || "").indexOf("caucao-batimento") >= 0) return caucaoHandler(req, res);
   if (String(req.url || "").indexOf("valor-receber") >= 0) return valorReceberHandler(req, res);
   if (String(req.url || "").indexOf("distrato-followup") >= 0) return distratoFollowupHandler(req, res);
+  if (String(req.url || "").indexOf("risco-cancelamento") >= 0) return riscoCancelamentoHandler(req, res);
+  if (String(req.url || "").indexOf("marketing-budget-celular") >= 0) return marketingBudgetHandler(req, res);
+  if (String(req.url || "").indexOf("comercial-batimento") >= 0) return comercialBatimentoHandler(req, res);
   if (String(req.url || "").indexOf("titulos-incompletos") >= 0) return titulosIncompletosHandler(req, res);
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -1733,20 +2537,42 @@ async function handler(req, res) {
     return res.status(401).json({ error: "unauthorized" });
   }
 
-  await dispararCaucao(req);
-  await dispararDistratoFollowup(req);
-  await dispararCredores(req);
-  await dispararValorReceber(req);
-  await dispararTitulosIncompletos(req);
-  await dispararReembolso(req);
-  await dispararAntecipacoes(req);
-  await dispararRemessaAvulsa(req);
-  await dispararRelatorioInicioSemanal(req);
-  await dispararCartaoLembrete(req);
+  // 12/12/2026: contas pagas (Controle financeiro) por conta própria, sem esperar a fila da cobrança terminar.
+  if (req.query && req.query.etapa === "cfin") {
+    const hojeCfin = todayIsoSP();
+    try {
+      return await advanceControleFinanceiro(req, res, hojeCfin, Date.now(), []);
+    } catch (e) {
+      return res.status(500).json({ error: e.message, step: "cfin" });
+    }
+  }
+  const continuacao = !!(req.query && req.query.cont === "1");
+  // 16/12/2026: o relógio conta desde o início. Antes, as 11 chamadas abaixo iam uma depois da outra (até 2,5 s cada)
+  // e, somadas ao trabalho da fila, estouravam os 60 s da Vercel antes de gravar o estado: desde 11/12 a fila do
+  // servidor não fechava e o risco de cancelamento (disparado no finalize) parou. Agora saem todas juntas.
+  const started = Date.now();
+  if (!continuacao) {
+    const seguro = (p) => Promise.resolve().then(p).catch((e) => console.warn("[morning-warmup] disparo: " + ((e && e.message) || e)));
+    await Promise.all([
+      seguro(() => dispararCaucao(req)),
+      seguro(() => dispararComercial(req, 0)),
+      seguro(() => dispararDistratoFollowup(req)),
+      seguro(() => dispararCredores(req)),
+      seguro(() => dispararValorReceber(req)),
+      seguro(() => dispararTitulosIncompletos(req)),
+      seguro(() => dispararReembolso(req)),
+      seguro(() => dispararAntecipacoes(req)),
+      seguro(() => dispararRemessaAvulsa(req)),
+      seguro(() => dispararRelatorioInicioSemanal(req)),
+      // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
+      seguro(async () => { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); }),
+      seguro(() => dispararCartaoLembrete(req))
+    ]);
+    console.log("[morning-warmup] disparos em " + (Date.now() - started) + " ms");
+  }
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();
-  const started = Date.now();
   const log = [];
 
   try {
@@ -1771,12 +2597,16 @@ async function handler(req, res) {
       }
       state.step = "defaulters";
       await saveState(state);
-      if (Date.now() - started > BUDGET_MS) {
+      // 12/12/2026: o sync-customers passa de 42 s; sem continuar aqui a corrente morria todo dia nesta etapa.
+      if (Date.now() - started > BUDGET_MS - 15000) {
+        await continuarWarmup(req);
         return res.status(200).json({ done: false, date: today, step: state.step, log });
       }
     }
 
     if (state.step === "defaulters") {
+      // Cada consulta ao Sienge desta etapa termina até 50 s do início, para sobrar tempo de gravar o estado e continuar.
+      PRAZO.enterWith({ ate: started + 50000 });
       const customRaw = await loadConfigCustom();
       const companies = internalCompanyIds(customRaw);
       state.companies = companies;
@@ -2010,6 +2840,8 @@ async function handler(req, res) {
       await saveState({ date: today, step: "done" });
       log.push(`finalize: ${bills.length} títulos, ${numChunks} chunks`);
       await dispararEstoque(req);
+      await dispararRiscoCancelamento(req);
+      await dispararMarketing(req);
       try {
         const snapMsg = await salvarSnapshotCobranca(today, bills);
         log.push("dashboard cobrança: " + snapMsg);
@@ -2028,3 +2860,5 @@ async function handler(req, res) {
 
 handler.runDistratoFollowup = runDistratoFollowup;
 module.exports = handler;
+module.exports._risco = { runRiscoCancelamento };
+module.exports._meta = { projecaoMetaDoDia, proximoFechamento };

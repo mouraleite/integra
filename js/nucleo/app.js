@@ -1217,12 +1217,18 @@ window.handleDynamicCustomerSearch = function(query, type, source) {
 window.FICHA_ABAS_OCULTAS_TERC = ["tab-quitacao", "tab-vizinhos", "tab-comportamento", "tab-repactuacoes", "tab-construcao", "tab-notificacoes"];
 window.FICHA_CADASTRO_OCULTAS_TERC = ["ficha-anexos"];
 window.fichaAbaOcultaPerfil = function(tabId) {
+  // 23/12/2026: aba de teste da ficha nova (Modelo 43) só para o ADMINISTRADOR PRINCIPAL.
+  if (tabId === "tab-ficha-nova") return !(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal());
   if (typeof window.crmUsuarioEhTerceirizada !== "function" || !window.crmUsuarioEhTerceirizada()) return false;
   return window.FICHA_ABAS_OCULTAS_TERC.indexOf(tabId) >= 0 || window.FICHA_CADASTRO_OCULTAS_TERC.indexOf(tabId) >= 0;
 };
 
 function switchCustomerTab(tabId) {
   if (window.fichaAbaOcultaPerfil(tabId)) tabId = "tab-contrato";
+  try {
+    const fa = JSON.parse(sessionStorage.getItem("crm_ficha_aberta") || "null");
+    if (fa) { fa.aba = tabId; sessionStorage.setItem("crm_ficha_aberta", JSON.stringify(fa)); }
+  } catch (e) {}
   if (tabId === 'tab-quitacao' && AppState.isCurrentContractPaid) {
     alert(AppState.currentPayoffMsg);
     return;
@@ -2445,11 +2451,35 @@ window.clientAppliesClausulaSuspensiva = function(client) {
   const minDays = (typeof window.clausulaSuspensivaDias === "function")
     ? window.clausulaSuspensivaDias(cc)
     : (Number(cc.clausula_suspensiva_dias) > 0 ? Number(cc.clausula_suspensiva_dias) : 30);
+  const days = window.clientSuspensivaDias(client);
+  if (days < minDays) return false;
+  // 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
+  // sobre a cláusula suspensiva (com a Baixa Webro registrada ou só no relatório da Webro).
+  if (typeof window.getActiveWebroBaixaOccurrence === "function" && window.getActiveWebroBaixaOccurrence(client)) return false;
+  if (typeof window.clientPagoNaWebro === "function" && window.clientPagoNaWebro(client)) return false;
+  return true;
+};
+
+/* 21/12/2026: dias da cláusula suspensiva no critério do Sienge. Vencimento em sábado, domingo ou feriado conta do
+   dia útil seguinte (ex.: 20/11/2026, Consciência Negra, conta de 23/11). Com parcela SI (sinal) em aberto vale o
+   atraso do sinal; sem ela, o maior atraso das parcelas do título. O atraso bruto (maxDaysDelay) é só o último recurso. */
+window.clientSuspensivaDias = function(client) {
+  if (!client) return 0;
   const sinal = typeof window.clientSinalOverdueDays === "function"
-    ? window.clientSinalOverdueDays(client)
+    ? (Number(window.clientSinalOverdueDays(client)) || 0)
     : (Number(client.sinalDaysDelay) || 0);
-  const days = Math.max(Number(sinal) || 0, Number(client.sinalDaysDelay) || 0, Number(client.maxDaysDelay) || 0);
-  return days >= minDays;
+  if (sinal > 0) return sinal;
+  const insts = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(client) : [];
+  let max = -1;
+  insts.forEach((inst) => {
+    if (!inst || !(inst.dueDate || inst.due)) return;
+    const d = typeof window.daysOverdueUntilTarget === "function"
+      ? Number(window.daysOverdueUntilTarget(inst, new Date())) || 0
+      : Number(installmentOverdueDays(inst)) || 0;
+    if (d > max) max = d;
+  });
+  if (max >= 0) return max;
+  return Number(client.maxDaysDelay) || 0;
 };
 
 window.clientShowsSuspenderAction = function(client) {
@@ -2459,6 +2489,8 @@ window.clientShowsSuspenderAction = function(client) {
   if (typeof window.clientIsAcordoInternoQuebrado === "function" && window.clientIsAcordoInternoQuebrado(client)) return false;
   if (client.hasOverdueAgreement) return false;
   if (typeof window.clientIsRecenteJuridico === "function" && window.clientIsRecenteJuridico(client)) return false;
+  // 13/12/2026: suspensão prorrogada pelo gerente comercial (app de gestão › Risco distrato) sai da fila até o fim do prazo.
+  if (typeof window.getActiveProrrogacaoSuspensao === "function" && window.getActiveProrrogacaoSuspensao(client)) return false;
   return !!(typeof window.clientAppliesClausulaSuspensiva === "function" && window.clientAppliesClausulaSuspensiva(client));
 };
 
@@ -2545,10 +2577,13 @@ window.applyCachedParcelaTiposToBill = function(bill) {
     if (saldo != null && Number.isFinite(saldo) && saldo <= 0.009) return;
     const due = String(inst.dueDate || inst.due || "").slice(0, 10);
     if (due && due >= today) return;
+    // Vencimento em sábado, domingo ou feriado: a mora conta do dia útil seguinte (critério do Sienge).
+    const inicio = due && typeof window.installmentChargeDueIso === "function" ? (window.installmentChargeDueIso(due) || due) : due;
+    if (inicio && inicio >= today) return;
     const d = (typeof window.quitacaoDaysBetween === "function")
-      ? window.quitacaoDaysBetween(due, today)
+      ? window.quitacaoDaysBetween(inicio, today)
       : (due
-        ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(due + "T12:00:00")) / 86400000))
+        ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(inicio + "T12:00:00")) / 86400000))
         : (typeof window.sinalInstallmentOverdueDays === "function" ? window.sinalInstallmentOverdueDays(inst, bill) : 0));
     if (Number(d) > cachedSiDelay) cachedSiDelay = Number(d) || 0;
   });
@@ -3834,10 +3869,11 @@ window.bootEngenhariaCaucao = function () {
     "orcamento-acompanhamento": "orcamento", "resultado-caixa": "orcamento", "tabelas-vigentes": "orcamento",
     "marketing-eventos": "marketing", "construcao-marketing": "marketing", "marketing-budget": "marketing",
     "marketing-config": "marketing", "prestacao-contas": "marketing",
+    "comercial-budget": "marketing", "comercial-budget-config": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
-    "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
+    "auditoria-login": "auditoria-login", "mapa-processos": "mapa-processos", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
-    "relacionamento_obras": "previsao-obras", "consultar-titulo": "consultar-titulo", "titulo-medicao": "titulo-medicao", "fiscal-liberar-medicao": "fiscal-liberar-medicao",
+    "relacionamento_obras": "previsao-obras", "relacionamento_pedidos_app": "pedidos-app", "roadmap": "roadmap", "consultar-titulo": "consultar-titulo", "titulo-medicao": "titulo-medicao", "fiscal-liberar-medicao": "fiscal-liberar-medicao",
     "antecipacoes": "antecipacoes",
     // Órion (transição): usa a Visão DFC e a base 2027 do Orçamento (realizado, DFC, análise, orçamento do Integra)
     "orion-carga": "orcamento", "orion-carga-sharepoint": "orcamento", "orion-orcamentos": "orcamento", "orion-resumo": "orcamento",
@@ -3916,6 +3952,10 @@ window.bootEngenhariaCaucao = function () {
   window.crmCarregarGrupoSobDemanda = carregarGrupo;
 })();
 
+// 11/12/2026: última tela antes do F5 (lida antes do boot, que pode passar pela Home e sobrescrever).
+try { window._crmTelaAoCarregar = sessionStorage.getItem("crm_ultima_tela"); } catch (e) {}
+// 14/12/2026: ficha do cliente aberta antes do F5 (reaberta depois da última tela).
+try { window._crmFichaAoCarregar = sessionStorage.getItem("crm_ficha_aberta"); } catch (e) {}
 function switchTab(tabId, titleOverride, showLoader = false) {
   // 07/12/2026: o RAO da obra entrou no Custo da obra (link ou favorito antigo cai lá).
   if (tabId === "engenharia-rao") { tabId = "engenharia-custo-obra"; titleOverride = "Custo da obra"; }
@@ -3954,6 +3994,10 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   }
   if (tabId === 'engenharia-caucao' && typeof window.bootEngenhariaCaucao === 'function') {
     window.bootEngenhariaCaucao();
+  }
+  if ((tabId === 'projetos-landbank' || tabId === 'projetos-aprovacao') && !window.hasCrmPerm('mod_projetos')) {
+    alert('Sem permissão para Projetos.');
+    return;
   }
   if (tabId === 'acessos') tabId = 'auditoria';
   if (tabId === 'regras-cobranca' || tabId === 'regras-negociacao') tabId = 'configuracoes';
@@ -4044,6 +4088,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   try { sessionStorage.removeItem("currentSubView"); } catch (e) {}
   if (typeof window.leaveDistratoSimulation === "function") window.leaveDistratoSimulation();
   document.querySelectorAll("#view-customer-details, #view-renegotiation, #view-distrato").forEach(view => view.style.display = "none");
+  try { sessionStorage.removeItem("crm_ficha_aberta"); } catch (e) {}
   document.querySelectorAll(".nav-item.active").forEach(item => item.classList.remove("active"));
 
   // Fechar só os dropdowns que estão abertos
@@ -4078,7 +4123,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     }
   }
   
-  const sidebarItem = document.querySelector(`.nav-item[data-tab="${tabId}"]`);
+  // 12/12/2026: os passos das Configurações gerais do app ficam todos sob o mesmo item do menu (que abre no passo 1).
+  const sidebarItem = document.querySelector(`.nav-item[data-tab="${/^app-cli-/.test(tabId) ? "app-cli-seguranca" : tabId}"]`);
   if (sidebarItem) {
     sidebarItem.classList.add("active");
   }
@@ -4095,13 +4141,14 @@ function switchTab(tabId, titleOverride, showLoader = false) {
 
   // Ajustar Topbar Title
   const titleMap = {
+    scod: "Registro · Scod - Controle de IPTU",
     dashboard: "Fila de Cobrança",
     "dashboard-comercial": "Dashboard Comercial",
     "estoque-comercial": "Posição de estoque",
     agenda: "Agenda do Operador",
     zeropaid: "Clientes 0% Pago (Sem Receita)",
     wesend: "Notificações",
-    "central-email": "Central de e-mail",
+    "central-email": "Central de Comunicados",
     preambles: "Preâmbulos",
     anexos: "Assistente de Anexos",
     "contas-pagar": "Assistente de Contas a Pagar",
@@ -4111,7 +4158,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     contabil: "Contábil",
     rydoo: "Rydoo",
     "pagar-reembolso": "Pagar reembolso",
-    "processo-contra": "Novo processo",
+    "processo-contra": "Processos",
+    "circularizacao-juridica": "Circularização auditoria",
     "reintegracao-posse": "Reintegração de posse",
     "titulos-incompletos": "Títulos incompletos",
     adiantamentos: "Adiantamentos",
@@ -4145,6 +4193,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "investimento": "Aplicações e Investimentos",
     "financiamento": "Financiamento",
     "financiamento-config": "Configurações",
+    "financiamento-potencial": "Financiamentos em potencial",
     "repactuacao-lote": "Repactuação",
     "parametrizacao-parceiro": "Configurações",
     "portal-parceiro": "Portal do parceiro",
@@ -4188,6 +4237,16 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
     "compromissario_associacoes": "Compromissário (Associações)",
     "relacionamento_gestao": "Buscar Cliente",
+    "app-cli-assistente": "Assistente e voz",
+    "app-cli-voz": "Voz do assistente",
+    "app-cli-interno": "Assistente interno",
+    "app-cli-tempos": "Tempos e notificações do app",
+    "app-cli-cadastro": "Dados cadastrais do app",
+    "app-cli-seguranca": "Segurança e acesso do app",
+    "app-cli-limites": "Limites do app",
+    "app-cli-boletos": "Boletos e antecipação",
+    "app-cli-simulador": "Simulador do App",
+    "app-cli-base-conhecimento": "Base de conhecimento",
     "relacionamento_autorizacao": "Autorização de escritura",
     "relacionamento_terceiros": "Autorização de terceiros",
     "relacionamento_vencimento": "Alteração de vencimento",
@@ -4195,16 +4254,31 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_assinaturas": "Documentos para assinar",
     "relacionamento_registro": "Registro",
     "relacionamento_obras": "Previsão de obras",
+    "relacionamento_pedidos_app": "Pedidos do app",
+    "roadmap": "Suporte agente",
+    "app-cli-uso": "Uso e custos dos assistentes",
+    "relacionamento_base_conhecimento": "Análise Conecta",
     "relacionamento_quitacao": "Termo de quitação",
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
+    "comercial-black-list": "Black list",
+    "sdr-reativacao": "Reativação de carteira",
+    "sdr-revenda": "Oportunidades de revenda",
+    "sdr-fila": "Fila de espera",
+    "sdr-vendas": "Vendas SDR",
+    "sdr-painel": "Painel do SDR",
+    "comercial-budget": "Budget comercial",
+    "comercial-budget-config": "Configurações do budget",
     "vistoria": "Vistoria (link)",
     "vistoria-app": "Vistoria (app)",
     "controle-comissao": "Controle de comissão",
     "compras-dashboard": "Dashboard",
     "compras-controle": "Controle financeiro",
     "compras-previsoes": "Follow-up de previsões",
-    "compras-config": "Calendário de vencimento de títulos a pagar",
+    "compras-aprovacoes": "Aprovações",
+    "carteira-societaria": "Mapa societário (carteira)",
+    "carteira-recebiveis": "Carteira de recebíveis",
+    "compras-config": "Calendário de vencimento e política de documentos",
     "engenharia-caucao": "Gestão de caução",
     "engenharia-custo-obra": "Custo da obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
@@ -4218,24 +4292,29 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "marketing-adiantamentos": "Adiantamentos",
     "marketing-cartao": "Cartão de crédito (Marketing)",
     "marketing-config": "Configurações",
-    suporte: "Suporte",
+    suporte: "Suporte interno",
     auditoria: "Auditoria do Sistema",
     "auditoria-login": "Auditoria do Login Sienge",
+    "mapa-processos": "Mapa de processos",
     "consumo-api": "Consumo de API",
     "usuarios-online": "Usuários online",
     "alertas-popup": "Alertas automáticos",
+    "saude-rotinas": "Saúde das rotinas",
     acessos: "Acessos"
   }
   document.dispatchEvent(new CustomEvent('tabChanged', { detail: tabId }));
+  // 11/12/2026: guarda a tela aberta nesta aba do navegador; ao atualizar (F5 / Ctrl+F5) o Integra volta para ela.
+  try { if (!window._crmAcessoSoHome) sessionStorage.setItem("crm_ultima_tela", JSON.stringify({ tab: tabId, titulo: titleOverride || "" })); } catch (e) {}
   
   const iconMap = {
+    scod: "stamp",
     dashboard: "list-todo",
     "dashboard-comercial": "bar-chart-2",
     "estoque-comercial": "package",
     agenda: "calendar",
     zeropaid: "percent",
     wesend: "mail",
-    "central-email": "mail",
+    "central-email": "megaphone",
     preambles: "settings",
     anexos: "paperclip",
     "contas-pagar": "landmark",
@@ -4246,6 +4325,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     rydoo: "receipt",
     "pagar-reembolso": "wallet",
     "processo-contra": "scale",
+    "circularizacao-juridica": "file-spreadsheet",
     "reintegracao-posse": "key",
     "titulos-incompletos": "file-warning",
     adiantamentos: "banknote",
@@ -4276,6 +4356,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "investimento": "trending-up",
     "financiamento": "landmark",
     "financiamento-config": "sliders",
+    "financiamento-potencial": "map-pinned",
     "repactuacao-lote": "refresh-cw",
     "parametrizacao-parceiro": "handshake",
     "portal-parceiro": "library",
@@ -4306,6 +4387,16 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compromissario_prefeitura": "building",
     "compromissario_associacoes": "users-round",
     "relacionamento_gestao": "users",
+    "app-cli-assistente": "bot",
+    "app-cli-voz": "mic",
+    "app-cli-interno": "sparkles",
+    "app-cli-tempos": "timer",
+    "app-cli-cadastro": "id-card",
+    "app-cli-seguranca": "shield-check",
+    "app-cli-limites": "gauge",
+    "app-cli-boletos": "receipt",
+    "app-cli-simulador": "smartphone",
+    "app-cli-base-conhecimento": "book-open",
     "relacionamento_autorizacao": "scroll-text",
     "relacionamento_terceiros": "user-plus",
     "relacionamento_vencimento": "calendar-clock",
@@ -4313,15 +4404,30 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_assinaturas": "pen-line",
     "relacionamento_registro": "scroll-text",
     "relacionamento_obras": "hard-hat",
+    "relacionamento_pedidos_app": "smartphone",
+    "roadmap": "bot",
+    "app-cli-uso": "bar-chart-3",
+    "relacionamento_base_conhecimento": "message-circle",
     "relacionamento_quitacao": "badge-check",
     "condicoes-pagamento": "file-text",
     "tabelas-vigentes": "table",
+    "comercial-black-list": "user-x",
+    "sdr-reativacao": "radar",
+    "sdr-revenda": "repeat",
+    "sdr-fila": "list-ordered",
+    "sdr-vendas": "trophy",
+    "sdr-painel": "layout-dashboard",
+    "comercial-budget": "wallet",
+    "comercial-budget-config": "settings",
     "vistoria": "camera",
     "vistoria-app": "smartphone",
     "controle-comissao": "percent",
     "compras-dashboard": "bar-chart-3",
     "compras-controle": "wallet",
     "compras-previsoes": "clipboard-list",
+    "compras-aprovacoes": "check-circle",
+    "carteira-societaria": "landmark",
+    "carteira-recebiveis": "wallet",
     "compras-config": "calendar-clock",
     "engenharia-caucao": "shield-check",
     "engenharia-custo-obra": "hard-hat",
@@ -4340,6 +4446,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     suporte: "headphones",
     auditoria: "shield",
     "auditoria-login": "log-in",
+    "mapa-processos": "workflow",
     "fiscal-inserir-nota": "clipboard-check",
     "fiscal-enviar-nota": "send",
     "fiscal-liberar-medicao": "clipboard-check",
@@ -4347,6 +4454,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "consumo-api": "activity",
     "usuarios-online": "users",
     "alertas-popup": "bell",
+    "saude-rotinas": "activity",
     acessos: "key-round"
   };
 
@@ -4377,6 +4485,9 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   document.querySelectorAll(".nav-group.active").forEach(group => {
     group.classList.remove("active");
   });
+
+  if (tabId === 'projetos-landbank') window.carregarLandbank();
+  if (tabId === 'projetos-aprovacao') window.iniciarPlanejamentoProjetos();
 
   // Carregar dados específicos da aba
   if (tabId === "construcao-home") {
@@ -4567,6 +4678,10 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof MarketingApp !== "undefined") MarketingApp.init();
   } else if (tabId === "marketing-budget") {
     if (typeof MarketingBudgetApp !== "undefined") MarketingBudgetApp.init();
+  } else if (tabId === "comercial-budget") {
+    if (window.ComercialBudgetApp) ComercialBudgetApp.init();
+  } else if (tabId === "comercial-budget-config") {
+    if (window.ComercialConfigApp) ComercialConfigApp.init();
   } else if (tabId === "marketing-config") {
     if (typeof MarketingConfigApp !== "undefined") MarketingConfigApp.init();
     else {
@@ -4699,8 +4814,12 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (window.ConsumoApiApp && typeof ConsumoApiApp.init === "function") ConsumoApiApp.init();
   } else if (tabId === "usuarios-online") {
     if (window.UsuariosOnline && typeof UsuariosOnline.init === "function") UsuariosOnline.init();
+  } else if (tabId === "saude-rotinas") {
+    if (window.SaudeRotinasApp) SaudeRotinasApp.init();
   } else if (tabId === "alertas-popup") {
     if (window.AlertasPopupApp && typeof AlertasPopupApp.abrir === "function") AlertasPopupApp.abrir();
+  } else if (tabId === "mapa-processos") {
+    if (window.MapaProcessosApp && typeof MapaProcessosApp.init === "function") MapaProcessosApp.init();
   } else if (tabId === "auditoria-login") {
     if (window.AuditoriaLoginApp && typeof AuditoriaLoginApp.init === "function") AuditoriaLoginApp.init();
   } else if (tabId === "fiscal-inserir-nota") {
@@ -5651,6 +5770,10 @@ async function processSuccessfulLogin(loggedUser) {
     await window.crmPedirAdvogadoAtuando();
 
     const overlay = document.getElementById("login-modal-overlay");
+    // 11/12/2026: a árvore do Integra fica por cima até o sistema terminar de carregar (no máximo 8 s) e aí cai na Home.
+    document.documentElement.classList.add("crm-retomando");
+    // 14/12/2026: reabrindo uma ficha do cliente, a capa espera a ficha carregar (até 25 s), para não piscar a tela.
+    const capaLimite = setTimeout(() => { if (typeof window.crmFimRetomada === "function") window.crmFimRetomada(); }, (window._crmFichaAoCarregar || (window.TrilhaTelas && window.TrilhaTelas.temPassos())) ? 30000 : 8000);
     if (overlay) overlay.classList.remove("active");
     const loginVideo = document.getElementById("login-bg-video");
     if (loginVideo) loginVideo.pause();
@@ -5665,6 +5788,49 @@ async function processSuccessfulLogin(loggedUser) {
     } catch (initErr) {
       console.error("Erro ao inicializar o sistema após o login:", initErr);
     }
+    clearTimeout(capaLimite);
+    try {
+      const abertas = [...document.querySelectorAll(".tab-pane")].filter((t) => getComputedStyle(t).display !== "none");
+      const naHome = !abertas.length || abertas.every((t) => t.id === "tab-construcao-home");
+      if (naHome && typeof switchTab === "function") {
+        // 11/12/2026: depois de atualizar a página, reabre a última tela desta aba do navegador (se ainda está no menu da pessoa).
+        let ult = null;
+        try { ult = JSON.parse(window._crmTelaAoCarregar || "null"); } catch (e) {}
+        window._crmTelaAoCarregar = null;
+        const item = ult && ult.tab && ult.tab !== "construcao-home" && !window._crmAcessoSoHome && document.getElementById("tab-" + ult.tab)
+          ? document.querySelector('[data-tab="' + ult.tab + '"]') : null;
+        // Sem permissão o menu esconde o li[data-module] (style.display = "none"): nesse caso fica na Home.
+        let visivel = true;
+        for (let el = item; el && el !== document.body; el = el.parentElement) {
+          if (el.matches && el.matches("li[data-module]") && el.style.display === "none") { visivel = false; break; }
+        }
+        if (ult && document.getElementById("tab-" + (ult.tab || "")) && ult.tab !== "construcao-home" && !window._crmAcessoSoHome && visivel) {
+          try { switchTab(ult.tab, ult.titulo || undefined); } catch (e) { switchTab("construcao-home", "Home"); }
+        } else switchTab("construcao-home", "Home");
+        // 14/12/2026: a pessoa estava numa ficha do cliente: reabre a mesma ficha (e a aba de baixo em que estava).
+        let ficha = null;
+        try { ficha = JSON.parse(window._crmFichaAoCarregar || "null"); } catch (e) {}
+        window._crmFichaAoCarregar = null;
+        if (ficha && ficha.c && !window._crmAcessoSoHome && typeof viewCustomerCard === "function") {
+          try {
+            await viewCustomerCard(ficha.c, ficha.s || undefined, ficha.t || null);
+            if (ficha.aba && document.getElementById(ficha.aba) && typeof switchCustomerTab === "function") switchCustomerTab(ficha.aba);
+            // 14/12/2026: a capa do Integra só sai quando a ficha terminou de preencher (sem "Carregando…"), até 15 s.
+            const ate = Date.now() + 15000;
+            const carregando = () => {
+              const tit = document.getElementById("current-page-title");
+              if (tit && /Carregando/i.test(tit.textContent || "")) return true;
+              return [...document.querySelectorAll("#tab-customer-details .val, #tab-customer-details .detail-item span")]
+                .some((el) => el.offsetParent !== null && /^\s*Carregando/i.test(el.textContent || ""));
+            };
+            while (Date.now() < ate && carregando()) await new Promise((r) => setTimeout(r, 200));
+          } catch (e) { console.warn("[Integra] Reabrir a ficha depois do F5:", e); }
+        }
+        // 14/12/2026: repete os cliques de navegação (abas, sub-abas, renegociação) que a pessoa tinha feito.
+        if (!window._crmAcessoSoHome && window.TrilhaTelas) { try { await window.TrilhaTelas.reproduzir(); } catch (e) {} }
+      }
+    } catch (e) {}
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     setTimeout(() => {
       if (typeof window.checkMonthlyBilletAlerts === "function") {
         window.checkMonthlyBilletAlerts();
@@ -5681,8 +5847,11 @@ async function processSuccessfulLogin(loggedUser) {
       if (typeof window.checkNexDueAlerts === "function") {
         window.checkNexDueAlerts();
       }
-      if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisar === "function") {
-        RemessaAvulsaApp.avisar();
+      if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisarVencidas === "function") {
+        RemessaAvulsaApp.avisarVencidas();
+      }
+      if (window.AditamentoAprovacao && typeof AditamentoAprovacao.avisar === "function") {
+        AditamentoAprovacao.avisar();
       }
       if (window.LembretesRelatorios && typeof LembretesRelatorios.avisar === "function") {
         LembretesRelatorios.avisar();
@@ -5701,9 +5870,6 @@ async function processSuccessfulLogin(loggedUser) {
       }
       if (window.GerarPagamentoApp && typeof window.GerarPagamentoApp.agendarConferenciaLotes === "function") {
         window.GerarPagamentoApp.agendarConferenciaLotes();
-      }
-      if (window.EscalaHomeOffice && typeof window.EscalaHomeOffice.avisar === "function") {
-        window.EscalaHomeOffice.avisar();
       }
       if (window.FinanciamentoApp && typeof window.FinanciamentoApp.agendarAlertaEsteira === "function") {
         window.FinanciamentoApp.agendarAlertaEsteira();
@@ -5733,6 +5899,7 @@ async function processSuccessfulLogin(loggedUser) {
     if (!loginBlock && AppState.currentUser && AppState.currentUser.email) {
       const overlay = document.getElementById("login-modal-overlay");
       if (overlay) overlay.classList.remove("active");
+      if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
       try { renderUserSession(); } catch (e) {}
       try { if (window.UsuariosOnline) UsuariosOnline.start(AppState.currentUser); } catch (e) {}
       window._crmAcessoSoHome = true;
@@ -5743,6 +5910,7 @@ async function processSuccessfulLogin(loggedUser) {
     AppState.currentUser = null;
     const overlay = document.getElementById("login-modal-overlay");
     if (overlay) overlay.classList.add("active");
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     const errorMsg = document.getElementById("login-error-msg");
     if (errorMsg) {
       errorMsg.textContent = err.message;
@@ -5764,6 +5932,7 @@ async function checkAuthentication() {
   if (!user) {
     const overlay = document.getElementById("login-modal-overlay");
     overlay.classList.add("active");
+    if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
     if (window._crmErroLoginMicrosoft) {
       const erroMicrosoft = document.getElementById("login-error-msg");
       if (erroMicrosoft) {
@@ -6391,7 +6560,7 @@ window.mergeCrmUsers = function(localStr, cloudStr) {
     }
     const prevProf = String(prev.profile_name || "").trim();
     const nextProf = String(next.profile_name || "").trim();
-    const nomeAdmin = (nome) => String(nome || "").trim().toUpperCase() === "ADMINISTRADOR";
+    const nomeAdmin = (nome) => window.isCrmAdminProfileName(nome);
     if (nextProf && nextAt > prevAt) {
       const escolheuAdmin = Number(next.profileChosenAt) > prevAt;
       if (nomeAdmin(nextProf) && prevProf && !nomeAdmin(prevProf) && !escolheuAdmin) merged.profile_name = prevProf;
@@ -7502,7 +7671,7 @@ window.ensureLuceliaBackOfficeProfile = function() {
     users.forEach((u) => {
       if (!isLuceliaUser(u)) return;
       const n = window.normalizeCrmProfileName(u.profile_name);
-      if (n === "ADMINISTRADOR") return;
+      if (window.isCrmAdminProfileName(n)) return;
       if (n !== window.normalizeCrmProfileName(targetName)) {
         u.profile_name = targetName;
         changed = true;
@@ -7753,8 +7922,14 @@ window.getCrmUsersList = function() {
 };
 
 window.isCrmAdminProfileName = function(name) {
-  const n = String(name || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return n === "ADMINISTRADOR";
+  const n = String(name || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+  // 13/12/2026: ADMINISTRADOR PRINCIPAL tem os mesmos acessos do ADMINISTRADOR.
+  return n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL";
+};
+
+window.CRM_ADMIN_PRINCIPAL = "ADMINISTRADOR PRINCIPAL";
+window.isCrmAdminPrincipalProfileName = function(name) {
+  return String(name || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ") === "ADMINISTRADOR PRINCIPAL";
 };
 
 window.findCrmRegisteredUser = function(userOrEmail) {
@@ -7777,6 +7952,15 @@ window.crmAdminCadastrado = function() {
 
 // Administrador de fato: perfil ADMINISTRADOR ou quem pode e ligou "Assumir como administrador" (09/12/2026).
 // Enquanto ligado, a pessoa tem tudo do administrador, também no servidor (cabeçalho X-Integra-Admin).
+// 13/12/2026: só o ADMINISTRADOR PRINCIPAL (perfil do cadastro) recebe os pop-ups de alerta do administrador.
+// Não vale para "Assumir como administrador".
+window.crmAdminPrincipal = function() {
+  const u = window.AppState && AppState.currentUser;
+  if (!u) return false;
+  const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
+  return !!(rec && window.isCrmAdminPrincipalProfileName(rec.profile_name));
+};
+
 window.crmAdministradorReal = function() {
   if (window.crmAdminCadastrado()) return true;
   return typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin();
@@ -8147,6 +8331,21 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Central de Comunicados (16/12/2026): menu de topo para quem já abria a Central de e-mail.
+  if (modKey === "mod_comunicados" && perms.sub_fin_cr_central_email_acessar === true) return true;
+  // Configurações gerais do app (16/12/2026): permissão própria nos perfis.
+  if (modKey === "mod_cfg_app_cliente" && perms.sub_cfg_app_geral_acessar === true) return true;
+  // SDR › Oportunidades de revenda (15/12/2026): o menu SDR aparece para quem tem só essa tela.
+  if (modKey === "mod_sdr" && perms.sub_sdr_geral_revenda_acessar === true) return true;
+  // SDR › Fila de espera (15/12/2026): idem.
+  if (modKey === "mod_sdr" && perms.sub_sdr_geral_fila_acessar === true) return true;
+  // SDR › Vendas SDR (15/12/2026): idem.
+  if (modKey === "mod_sdr" && perms.sub_sdr_geral_vendas_acessar === true) return true;
+  // SDR (14/12/2026): vale quem já tinha a Black list; a Reativação de carteira também.
+  if ((modKey === "mod_sdr" || modKey === "sub_sdr_geral_reativacao_acessar" || modKey === "sub_sdr_geral_painel_acessar") && (perms.sub_com_geral_black_list_acessar === true || perms.mod_sdr === true || (modKey !== "sub_sdr_geral_painel_acessar" && perms.sub_sdr_geral_reativacao_acessar === true) || (modKey !== "sub_sdr_geral_reativacao_acessar" && perms.sub_sdr_geral_painel_acessar === true))) return true;
+  // Suporte (13/12/2026): vira grupo com Suporte interno (chamados; vale quem já tinha o módulo) e Suporte agente (antigo Roadmap).
+  if (modKey === "sub_suporte_geral_chamados_acessar" && perms.mod_suporte === true) return true;
+  if (modKey === "mod_suporte" && (perms.sub_seg_geral_roadmap_acessar === true || perms.sub_suporte_geral_chamados_acessar === true)) return true;
   // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
   // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
   // Orçamento › Acompanhamento por área (09/12/2026): vale também quem já abria a aba pelo Dashboard (Análise de orçamento).
@@ -8155,6 +8354,10 @@ window.permCoversMenuKey = function(perms, modKey) {
       && (k.indexOf("sub_orc_geral_acompanhamento_area_") === 0 || k.indexOf("sub_orion_geral_analise_orcamento_") === 0));
     if (area) return true;
     if (modKey === "sub_orc_geral_acompanhamento_area_acessar") return false;
+  }
+  // Módulo Registro (17/12/2026): vale quem tem o Scod (chave antiga de Contas a Receber).
+  if (modKey === "mod_registro" || modKey === "sub_reg_geral") {
+    return Object.keys(perms).some((k) => k.indexOf("sub_fin_cr_scod_") === 0 && perms[k] === true);
   }
   if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
     || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
@@ -8456,6 +8659,12 @@ window.switchRegrasTab = function(tabId) {
   }
   if (tabId === "regra-negociacao" && typeof window.paintRenegotiationBlockSummary === "function") {
     window.paintRenegotiationBlockSummary();
+  }
+  if (tabId === "regra-taxa-cessao" && window.TaxaCessao && typeof window.TaxaCessao.render === "function") {
+    window.TaxaCessao.render();
+  }
+  if (tabId === "regra-score-cliente" && window.ScoreConfig && typeof window.ScoreConfig.render === "function") {
+    window.ScoreConfig.render();
   }
   if (tabId === "regra-honorarios-internos" && typeof window.paintHonorariosInternosPct === "function") {
     window.paintHonorariosInternosPct();
@@ -10204,24 +10413,38 @@ window.cancelamentoLerConstrucao = async function(client) {
   return { temConstrucao: false, incerta: true, texto: "A consulta de construção ainda não retornou." };
 };
 
+/** 14/12/2026: regra única de "obra em andamento dispensa a CND" (suspensão e cancelamento).
+ * Vale a chave de Engenharia > Verificar construção OU a "Previsão término obras Cliente" do
+ * Acompanhamento de obra ainda não ter passado (mesmo centro de custo; senão o prefixo de 3 dígitos). */
+window.obraDispensaCnd = function(ccEntrada) {
+  const cc = String(Array.isArray(ccEntrada) ? (ccEntrada[0] || "") : (ccEntrada || "")).split(",")[0].trim();
+  const obras = (typeof window.distratoObrasMap === "function") ? window.distratoObrasMap() : {};
+  const obra = obras[cc];
+  const chave = obra === true || !!(obra && obra.isOn);
+  const prev = (window._cancelPrevObras && window._cancelPrevObras.mapa) || {};
+  let linha = prev[cc];
+  if (!linha && cc.length >= 3) {
+    const pre = cc.slice(0, 3);
+    Object.keys(prev).some(function(k) { if (k.slice(0, 3) === pre && prev[k] && prev[k].cliente) { linha = prev[k]; return true; } return false; });
+  }
+  const fim = linha ? String(linha.cliente || "").slice(0, 10) : "";
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const naoTerminou = /^\d{4}-\d{2}-\d{2}$/.test(fim) && hoje <= fim;
+  const br = fim ? fim.split("-").reverse().join("/") : "";
+  const motivo = chave ? "Obra em andamento (Engenharia)" : (naoTerminou ? "Obra em andamento: término previsto para o cliente em " + br + " (Acompanhamento de obra)" : "");
+  return { dispensa: chave || naoTerminou, chave: chave, naoTerminou: naoTerminou, fim: fim, motivo: motivo };
+};
+
 window.cancelamentoExigencias = function(client) {
   const ccRaw = client && client.costCenterId;
   const cc = String(Array.isArray(ccRaw) ? (ccRaw[0] || "") : (ccRaw || "")).split(",")[0].trim();
   const unit = (client && (client.unitName || client.unitLabel)) || "";
   const cfg = (typeof window.nexCcConfig === "function") ? window.nexCcConfig(cc, unit) : {};
   const loteamentoFechado = cc !== "14304" && String((cfg && cfg.tipo_cc) || "") === "Loteamento Fechado";
-  const obras = (typeof window.distratoObrasMap === "function") ? window.distratoObrasMap() : {};
-  const obra = obras[cc];
-  const obraAndamento = obra === true || !!(obra && obra.isOn);
   const webro = typeof window.suspenderClientePagaWebro === "function" && window.suspenderClientePagaWebro(client);
-  // Obra do cliente ainda não terminou (Engenharia > Acompanhamento de obra, "Previsão término obras Cliente"):
-  // a prefeitura ainda não emite CND para o lote, então a CND fica dispensada.
-  const prev = (window._cancelPrevObras && window._cancelPrevObras.mapa) || {};
-  const linhaObra = prev[cc];
-  const fimObra = linhaObra ? String(linhaObra.cliente || "").slice(0, 10) : "";
-  const hoje = new Date();
-  const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
-  const obraNaoTerminou = /^\d{4}-\d{2}-\d{2}$/.test(fimObra) && hojeIso <= fimObra;
+  // Obra do cliente ainda não terminou: a prefeitura ainda não emite CND para o lote (regra única obraDispensaCnd).
+  const ob = window.obraDispensaCnd(cc);
+  const obraAndamento = ob.chave, obraNaoTerminou = ob.naoTerminou, fimObra = ob.fim;
   return {
     obraAndamento: obraAndamento,
     obraNaoTerminou: obraNaoTerminou,
@@ -10314,7 +10537,160 @@ window.cancelamentoDocsOk = function() {
   if (!exig.cndDispensada && !window.cancelamentoCertidaoPronta()) return false;
   if (exig.loteamentoFechado && !exig.obraAndamento && !(assoc && assoc.files && assoc.files[0])) return false;
   if (exig.webro && !(webro && webro.files && webro.files[0])) return false;
+  if (!window.cancelamentoIptuOk()) return false;
   return true;
+};
+
+/* 21/12/2026: cancelamento pela NEX, sem restituição, com CPD (certidão positiva): a empresa paga o IPTU. A tela
+   pede o boleto e o extrato da dívida, lê valor e vencimento do boleto e acha a prefeitura e o plano de IPTU; no
+   cancelamento o Integra cria o título a pagar no Sienge (js/cobranca/iptu-cancelamento.js). */
+window.cancelamentoCertidaoClasse = function() {
+  const leitura = window._cancelLeitura || {};
+  const c = leitura.cnd && leitura.cnd.classe;
+  if (c && c.certidao) return c;
+  const x = leitura.certidao && leitura.certidao.classe;
+  return x && x.certidao ? x : null;
+};
+window.cancelamentoIptuPede = function() {
+  const aval = window._cancelAvaliacao || {};
+  const classe = window.cancelamentoCertidaoClasse();
+  return !!(aval.nexCumprida && classe && (classe.tipo === "cpd" || classe.tipo === "cpen") && window.IptuCancelamento);
+};
+window.cancelamentoIptuLer = function() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el : null; };
+  const arq = (id) => { const el = v(id); return el && el.files && el.files[0] ? el.files[0] : null; };
+  const valorTxt = String((v("cancel-iptu-valor") || {}).value || "").trim();
+  const valor = /,/.test(valorTxt) ? Number(valorTxt.replace(/\./g, "").replace(",", ".")) : Number(valorTxt);
+  const cred = v("cancel-iptu-credor");
+  const plano = v("cancel-iptu-plano");
+  return {
+    boleto: arq("cancel-iptu-boleto"),
+    extrato: arq("cancel-iptu-extrato"),
+    valor: Number.isFinite(valor) ? Math.round(valor * 100) / 100 : 0,
+    vencimento: String((v("cancel-iptu-venc") || {}).value || "").slice(0, 10),
+    credorId: cred ? String(cred.value || "") : "",
+    credorNome: cred && cred.selectedOptions && cred.selectedOptions[0] ? cred.selectedOptions[0].textContent : "",
+    planoId: plano ? String(plano.value || "") : ""
+  };
+};
+window.cancelamentoIptuOk = function() {
+  if (!window.cancelamentoIptuPede()) return true;
+  if (!document.getElementById("cancel-iptu-boleto")) return false;
+  const d = window.cancelamentoIptuLer();
+  return !!(d.boleto && d.extrato && d.valor > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) && d.credorId && d.planoId);
+};
+window.cancelamentoIptuAtualizar = async function() {
+  const box = document.getElementById("cancel-iptu-box");
+  if (!box) return;
+  if (!window.cancelamentoIptuPede()) { box.innerHTML = ""; return; }
+  if (document.getElementById("cancel-iptu-boleto")) return;
+  const client = window._cancelClienteDoc || {};
+  const resumo = (window._cancelAvaliacao || {}).resumo || {};
+  const esc = window.cancelContratoEsc;
+  const inp = "width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-size:0.85rem;";
+  const lab = "display:block;font-size:0.8rem;font-weight:700;color:#0f172a;margin:10px 0 4px;";
+  box.innerHTML = `<div style="margin-top:12px;padding:12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;">
+    <p style="margin:0 0 4px;font-size:0.86rem;font-weight:800;color:#9a3412;">IPTU a pagar pela empresa</p>
+    <p style="margin:0;font-size:0.78rem;color:#7c2d12;line-height:1.45;">A certidão é positiva (CPD) e o cliente não tem restituição. No cancelamento o Integra cria o título a pagar de IPTU no Sienge (documento IPTU, rateio da parametrização de parceiros, unidade, Tesouraria) e anexa a CPD, o boleto, o extrato, o cálculo da restituição com o IPTU, a NEX enviada e o AR digital.</p>
+    <label style="${lab}">Boleto do IPTU (PDF)</label>
+    <input type="file" id="cancel-iptu-boleto" accept=".pdf,application/pdf" onchange="window.cancelamentoIptuAoAnexarBoleto()" style="${inp}border-style:dashed;">
+    <p id="cancel-iptu-boleto-aviso" style="margin:4px 0 0;font-size:0.76rem;color:#64748b;"></p>
+    <label style="${lab}">Extrato da dívida do IPTU (PDF)</label>
+    <input type="file" id="cancel-iptu-extrato" accept=".pdf,application/pdf,image/*" onchange="window.cancelamentoLiberarSeguir()" style="${inp}border-style:dashed;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div><label style="${lab}">Valor do IPTU (R$)</label><input type="text" inputmode="decimal" id="cancel-iptu-valor" placeholder="0,00" oninput="window.cancelamentoLiberarSeguir()" style="${inp}"></div>
+      <div><label style="${lab}">Vencimento</label><input type="date" id="cancel-iptu-venc" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"></div>
+    </div>
+    <label style="${lab}">Credor (prefeitura)</label>
+    <select id="cancel-iptu-credor" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando a prefeitura…</option></select>
+    <label style="${lab}">Plano financeiro</label>
+    <select id="cancel-iptu-plano" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando o plano de IPTU…</option></select>
+    <p style="margin:8px 0 0;font-size:0.76rem;color:#64748b;">Título: ${esc(window.IptuCancelamento.descricao(client.costCenterId, client.unitName))}. Restituição do cliente: valor pago ${esc(window.cancelamentoDinheiro(resumo.pago))} − multa ${esc(window.cancelamentoDinheiro(resumo.multa))} − IPTU = zero.</p>
+    <div style="margin-top:10px;"><button type="button" class="btn btn-outline" onclick="window.cancelamentoIptuPrevia()" style="font-size:0.8rem;padding:6px 12px;">Conferir o título antes de cancelar</button></div>
+    <div id="cancel-iptu-previa"></div>
+  </div>`;
+  window.cancelamentoLiberarSeguir();
+  const IC = window.IptuCancelamento;
+  try {
+    const planos = await IC.planosIptu();
+    const sel = document.getElementById("cancel-iptu-plano");
+    if (sel) sel.innerHTML = planos.length
+      ? planos.map((p, i) => `<option value="${esc(p.id)}"${i === 0 ? " selected" : ""}>${esc(p.id + " · " + p.nome)}</option>`).join("")
+      : `<option value="">Nenhum plano ativo com IPTU no nome</option>`;
+  } catch (e) {
+    const sel = document.getElementById("cancel-iptu-plano");
+    if (sel) sel.innerHTML = `<option value="">Não li os planos do Sienge</option>`;
+  }
+  try {
+    const cc = String(client.costCenterId || "").split(",")[0].replace(/\D/g, "");
+    const ccObj = window.FollowupCndApp && FollowupCndApp.ccDe ? FollowupCndApp.ccDe(cc) : null;
+    const cidade = typeof window.extractCityFromCostCenter === "function" ? (window.extractCityFromCostCenter(cc, (ccObj && ccObj.name) || "") || "") : "";
+    const r = await IC.credoresPrefeitura(cidade);
+    const sel = document.getElementById("cancel-iptu-credor");
+    if (sel) sel.innerHTML = `<option value="">${r.sugerido ? "Escolha o credor" : "Prefeitura de " + esc(cidade || "?") + " não encontrada: escolha o credor"}</option>` +
+      r.itens.map((c) => `<option value="${esc(c.id)}"${r.sugerido && r.sugerido.id === c.id ? " selected" : ""}>${esc(c.id + " · " + c.nome)}</option>`).join("");
+  } catch (e) {
+    const sel = document.getElementById("cancel-iptu-credor");
+    if (sel) sel.innerHTML = `<option value="">Não li os credores</option>`;
+  }
+  window.cancelamentoLiberarSeguir();
+};
+/* 23/12/2026: prévia do título de IPTU (só leitura): o que vai para o Sienge e o que será anexado. */
+window.cancelamentoIptuPrevia = async function() {
+  const box = document.getElementById("cancel-iptu-previa");
+  if (!box || !window.IptuCancelamento) return;
+  const esc = window.cancelContratoEsc;
+  const client = window._cancelClienteDoc || {};
+  const d = window.cancelamentoIptuLer();
+  box.innerHTML = `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">Montando a prévia…</p>`;
+  let pv;
+  try { pv = await window.IptuCancelamento.previa(client, d.planoId); }
+  catch (e) { box.innerHTML = `<p style="margin:8px 0 0;font-size:0.78rem;color:#b91c1c;">Não montei a prévia: ${esc((e && e.message) || e)}</p>`; return; }
+  const leitura = window._cancelLeitura || {};
+  const temCpd = !!((leitura.cnd && leitura.cnd.classe && leitura.cnd.classe.certidao) || (leitura.certidao && leitura.certidao.classe && leitura.certidao.classe.certidao));
+  const ok = (b) => b ? `<b style="color:#166534;">✓</b>` : `<b style="color:#b91c1c;">✗</b>`;
+  const plano = document.getElementById("cancel-iptu-plano");
+  const planoTxt = plano && plano.selectedOptions && plano.selectedOptions[0] ? plano.selectedOptions[0].textContent : "";
+  const dinheiro = (v) => window.cancelamentoDinheiro ? window.cancelamentoDinheiro(v) : String(v);
+  const venc = /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) ? d.vencimento.split("-").reverse().join("/") : "—";
+  const somaPct = pv.rateio.reduce((t, r) => t + r.pct, 0);
+  const linha = (r, v) => `<tr><td style="padding:3px 8px 3px 0;color:#64748b;white-space:nowrap;vertical-align:top;">${r}</td><td style="padding:3px 0;color:#0f172a;">${v}</td></tr>`;
+  box.innerHTML = `<div style="margin-top:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;font-size:0.8rem;">
+    <p style="margin:0 0 6px;font-weight:800;color:#0f172a;">Prévia do título a pagar (nada foi criado ainda)</p>
+    <table style="border-collapse:collapse;width:100%;">
+      ${linha("Empresa", esc(pv.empresa || "—"))}
+      ${linha("Credor", esc(d.credorNome || "— escolha a prefeitura"))}
+      ${linha("Documento", "IPTU · " + esc(("IPTU " + (client.saleId || "")).slice(0, 20)))}
+      ${linha("Descrição", esc(pv.descricao))}
+      ${linha("Valor / vencimento", esc(d.valor > 0 ? dinheiro(d.valor) : "—") + " · " + esc(venc))}
+      ${linha("Plano financeiro", esc(planoTxt || "—"))}
+      ${linha("Unidade", esc(pv.unidade || "—") + " (centro " + esc(pv.cc) + ")")}
+      ${linha("Rateio", pv.rateio.length ? pv.rateio.map((r) => esc(r.cc + (r.nome ? " · " + r.nome : "") + " — " + String(r.pct).replace(".", ",") + "%")).join("<br>") + (Math.abs(somaPct - 100) > 0.01 ? `<br><b style="color:#b91c1c;">Soma ${String(somaPct).replace(".", ",")}% (deveria ser 100%)</b>` : "") : "— escolha o plano")}
+      ${linha("Anexos", [[temCpd, "CPD"], [!!(document.getElementById("cancel-iptu-boleto") || {}).files && !!document.getElementById("cancel-iptu-boleto").files[0], "Boleto"], [!!(document.getElementById("cancel-iptu-extrato") || {}).files && !!document.getElementById("cancel-iptu-extrato").files[0], "Extrato"], [true, "Cálculo (gerado)"], [pv.nex, "NEX enviada"], [pv.ar, "AR digital"]].map((x) => ok(x[0]) + " " + x[1]).join(" &nbsp; "))}
+    </table>
+    ${pv.erros.length ? `<p style="margin:6px 0 0;color:#9a3412;">${pv.erros.map(esc).join(" ")}</p>` : ""}
+    <p style="margin:6px 0 0;color:#64748b;">O título só é criado quando você cancelar o contrato. Anexo marcado com ✗ não sobe: o título é criado mesmo assim e a tela avisa o que faltou.</p>
+  </div>`;
+};
+window.cancelamentoIptuAoAnexarBoleto = async function() {
+  const input = document.getElementById("cancel-iptu-boleto");
+  const aviso = document.getElementById("cancel-iptu-boleto-aviso");
+  const file = input && input.files && input.files[0];
+  window.cancelamentoLiberarSeguir();
+  if (!file || !window.FollowupCndApp || typeof FollowupCndApp.lerPdf !== "function") return;
+  if (aviso) { aviso.style.color = "#64748b"; aviso.textContent = "Lendo o boleto…"; }
+  let r = { valor: 0, vencimento: "" };
+  try { r = window.IptuCancelamento.lerBoletoTexto(await FollowupCndApp.lerPdf(file)); } catch (e) {}
+  const val = document.getElementById("cancel-iptu-valor");
+  const venc = document.getElementById("cancel-iptu-venc");
+  if (r.valor > 0 && val) val.value = r.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (r.vencimento && venc) venc.value = r.vencimento;
+  if (aviso) {
+    const ok = r.valor > 0 && r.vencimento;
+    aviso.style.color = ok ? "#105436" : "#9a3412";
+    aviso.textContent = ok ? "Valor e vencimento lidos do boleto (" + r.fonte + "). Confira." : "Não consegui ler " + (r.valor > 0 ? "o vencimento" : r.vencimento ? "o valor" : "valor e vencimento") + " do boleto. Preencha à mão.";
+  }
+  window.cancelamentoLiberarSeguir();
 };
 
 window.cancelamentoCertidaoPronta = function() {
@@ -10371,6 +10747,7 @@ window.cancelamentoAoAnexarCnd = async function() {
     window._cancelLeitura.cnd = null;
     window._cancelLeitura.certidao = null;
     if (box) box.innerHTML = "";
+    window.cancelamentoIptuAtualizar();
     window.cancelamentoLiberarSeguir();
     return;
   }
@@ -10390,6 +10767,7 @@ window.cancelamentoAoAnexarCnd = async function() {
   window._cancelLeitura.cnd = { status: "ok", classe: classe, nome: file.name };
   if (!classe.certidao) window.cancelamentoMostrarPedidoCertidao(classe);
   else if (box) box.innerHTML = `<p style="margin:8px 0 0;font-size:0.8rem;color:#105436;">Documento lido: ${window.cancelContratoEsc ? window.cancelContratoEsc(classe.rotulo || "certidão") : (classe.rotulo || "certidão")}.</p>`;
+  window.cancelamentoIptuAtualizar();
   window.cancelamentoLiberarSeguir();
 };
 
@@ -10426,6 +10804,7 @@ window.cancelamentoAoAnexarCertidao = async function() {
     aviso.style.color = "#105436";
     aviso.textContent = "Certidão reconhecida: " + (classe.rotulo || "certidão da prefeitura") + ".";
   }
+  window.cancelamentoIptuAtualizar();
   window.cancelamentoLiberarSeguir();
 };
 
@@ -10484,8 +10863,93 @@ window.cancelamentoGuardarDocsESeguir = function(customerId, saleId) {
     webro: webro && webro.files && webro.files[0] ? webro.files[0] : null,
     distrato: distratoArq && distratoArq.files && distratoArq.files[0] ? distratoArq.files[0] : null
   };
+  if (window.cancelamentoIptuPede()) {
+    const ip = window.cancelamentoIptuLer();
+    const leitura = window._cancelLeitura || {};
+    ip.cpd = leitura.cnd && leitura.cnd.classe && leitura.cnd.classe.certidao ? window._cancelDocs.cnd : window._cancelDocs.certidao;
+    window._cancelIptu = ip;
+  } else {
+    window._cancelIptu = null;
+  }
   window.fecharAvaliacaoCancelamento();
   window.abrirCancelamentoContrato(customerId, saleId);
+};
+
+/* 23/12/2026: títulos de IPTU do cancelamento que não terminaram (título não criado ou anexo faltando). Ficam em
+   configuracoes iptu_pendentes/<título> e aparecem numa faixa na Avaliação do cancelamento, com "Retomar". */
+window.iptuPendentesFaixa = async function() {
+  const el = document.getElementById("iptu-pend-faixa");
+  if (!el || !window.IptuCancelamento || !window.IptuCancelamento.listarPendentes) return;
+  let L = [];
+  try { L = await window.IptuCancelamento.listarPendentes(); } catch (e) { return; }
+  if (!L.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div style="margin:12px 18px 0;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <span style="flex:1;min-width:200px;font-size:0.82rem;color:#7c2d12;"><b>${L.length === 1 ? "1 título de IPTU pendente" : L.length + " títulos de IPTU pendentes"}</b> de cancelamentos anteriores (título não criado ou anexo faltando).</span>
+    <button type="button" class="btn btn-outline btn-sm" onclick="window.iptuPendentesAbrir()">Ver e retomar</button></div>`;
+};
+
+window.iptuPendentesAbrir = async function() {
+  const IC = window.IptuCancelamento;
+  const esc = window.cancelContratoEsc;
+  let L = [];
+  try { L = await IC.listarPendentes(); } catch (e) { if (window.showToast) window.showToast("Não consegui ler os pendentes: " + e.message, "error"); return; }
+  const velho = document.getElementById("iptu-pend-pop"); if (velho) velho.remove();
+  const pop = document.createElement("div");
+  pop.id = "iptu-pend-pop";
+  pop.style.cssText = "position:fixed;inset:0;background:rgba(12,41,29,0.55);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;";
+  const linha = function(g) {
+    const f = IC.faltandoDe(g), st = g.estado || {}, c = g.client || {}, sid = esc(c.saleId);
+    return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#f8fafc;" data-iptu-sale="${sid}">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b style="font-size:0.88rem;color:#0f172a;">Título ${sid} · ${esc(IC.descricao(c.costCenterId, c.unitName))}</b>
+        <small style="color:#64748b;">${esc(String(g.atualizadoEm || "").slice(0, 10).split("-").reverse().join("/"))}${g.por ? " · " + esc(String(g.por).split("@")[0]) : ""}</small></div>
+      <div style="font-size:0.8rem;color:#475569;margin-top:4px;">IPTU ${esc(window.cancelamentoDinheiro(g.iptu && g.iptu.valor))} · vence ${esc(String((g.iptu || {}).vencimento || "").split("-").reverse().join("/"))} ·
+        ${st.billId ? "título a pagar <b>" + esc(st.billId) + "</b> criado" : "<b style='color:#b91c1c'>título a pagar ainda não criado</b>"}${st.followup === "faltou" ? " · <b style='color:#9a3412'>Follow-up CND: faltou</b>" : ""}</div>
+      ${f.arquivos.length ? `<div style="margin-top:8px;display:grid;gap:6px;">${f.arquivos.map(function(a) { return `<label style="font-size:0.76rem;font-weight:700;color:#334155;">${esc(a.nome)} (faltou)<input type="file" data-iptu-arq="${esc(a.k)}" accept=".pdf,application/pdf,image/*" style="display:block;width:100%;margin-top:3px;font-size:0.8rem;"></label>`; }).join("")}</div>` : ""}
+      ${f.outros.length ? `<ul style="margin:8px 0 0;padding-left:18px;font-size:0.76rem;color:#9a3412;">${f.outros.map(function(x) { return "<li>" + esc(x) + "</li>"; }).join("")}</ul>` : ""}
+      <p data-iptu-st style="margin:6px 0 0;min-height:1em;font-size:0.78rem;color:#475569;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button type="button" class="btn btn-outline btn-sm" data-iptu-tirar="${sid}">Tirar da lista</button>
+        <button type="button" class="btn btn-primary btn-sm" data-iptu-retomar="${sid}">Retomar</button></div></div>`;
+  };
+  pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(640px,100%);max-height:88vh;overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+    <div style="background:#105436;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <div style="color:#fff;font-size:0.95rem;font-weight:800;">Títulos de IPTU pendentes</div>
+      <button type="button" class="btn btn-fechar" data-iptu-fechar>Fechar</button></div>
+    <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;">
+      <p style="margin:0;font-size:0.78rem;color:#475569;">O contrato já foi cancelado. Retomar procura o título no Sienge antes de criar (não duplica) e anexa só o que faltou. Escolha de novo os arquivos marcados como "faltou".</p>
+      ${L.length ? L.map(linha).join("") : `<p style="margin:0;color:#64748b;">Nenhum título pendente.</p>`}</div></div>`;
+  document.body.appendChild(pop);
+  pop.onclick = async function(ev) {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-iptu-fechar")) { pop.remove(); window.iptuPendentesFaixa(); return; }
+    const sid = b.getAttribute("data-iptu-retomar") || b.getAttribute("data-iptu-tirar"); if (!sid) return;
+    const card = b.closest("[data-iptu-sale]"), stEl = card.querySelector("[data-iptu-st]");
+    const g = L.find(function(x) { return String(x.client.saleId) === sid; }); if (!g) return;
+    if (b.hasAttribute("data-iptu-tirar")) {
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Tirar o título " + sid + " da lista de pendentes? Use só se o IPTU foi resolvido à mão no Sienge.") : confirm("Tirar da lista?");
+      if (!ok) return;
+      await IC.removerPendente(sid).catch(function() {});
+      card.remove(); return;
+    }
+    const arquivos = {};
+    card.querySelectorAll("[data-iptu-arq]").forEach(function(inp) { if (inp.files && inp.files[0]) arquivos[inp.getAttribute("data-iptu-arq")] = inp.files[0]; });
+    const job = IC.jobDe(g, arquivos);
+    job.aoMudar = function(j) { return IC.guardarPendente(j).catch(function() { return false; }); };
+    b.disabled = true;
+    try {
+      job.estado = await IC.executar(job, function(t) { stEl.style.color = "#475569"; stEl.textContent = t; });
+      const st = job.estado, faltas = st.faltas || [];
+      const txt = "Título a pagar de IPTU " + st.billId + " ok." + (st.avisos && st.avisos.length ? " " + st.avisos.join(" ") : "") + (faltas.length ? " Ainda faltou: " + faltas.join("; ") + "." : "");
+      window.cancelContratoRegistrar(job.client, faltas.length ? "aviso" : "ok", "Retomada do título a pagar de IPTU " + st.billId + " do título " + sid + ". " + txt, { billId: st.billId });
+      if (faltas.length) { await IC.guardarPendente(job).catch(function() {}); stEl.style.color = "#9a3412"; stEl.textContent = txt; b.disabled = false; }
+      else { await IC.removerPendente(sid).catch(function() {}); stEl.style.color = "#105436"; stEl.textContent = txt; b.textContent = "Concluído"; }
+    } catch (e) {
+      await IC.guardarPendente(job).catch(function() {});
+      stEl.style.color = "#b91c1c"; stEl.textContent = (e && e.message) || String(e);
+      window.cancelContratoRegistrar(job.client, "erro", "Retomada do título a pagar de IPTU do título " + sid + ": " + ((e && e.message) || e), { billId: (job.estado || {}).billId || "" });
+      b.disabled = false;
+    }
+  };
 };
 
 window.fecharAvaliacaoCancelamento = function() {
@@ -10532,6 +10996,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
         </div>
         <button type="button" class="btn btn-fechar" onclick="window.fecharAvaliacaoCancelamento()">Fechar</button>
       </div>
+      <div id="iptu-pend-faixa"></div>
       <div id="cancel-avaliacao-corpo" style="padding:18px;">
         <div class="ml-load" style="padding:28px 0;">
           <div class="loading-spinner" aria-hidden="true"></div>
@@ -10540,6 +11005,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
       </div>
     </div>`;
   document.body.appendChild(pop);
+  window.iptuPendentesFaixa();
   const corpo = document.getElementById("cancel-avaliacao-corpo");
   try {
     const obra = await window.cancelamentoLerConstrucao(client);
@@ -10569,8 +11035,10 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
       pode: pode.ok,
       via: pode.via,
       nexCumprida: !!nex,
+      resumo: { contrato: resumo.contrato, pago: resumo.pago, multa: resumo.multa, restituicao: resumo.restituicao },
       em: Date.now()
     };
+    window._cancelIptu = null;
     const pctNum = Math.round((Number(resumo.pctPago) || 0) * 100) / 100;
     const pct = pctNum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
     const abaixo = resumo.contrato > 0.009 && pctNum < 10;
@@ -10607,7 +11075,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
           docsHtml += `<p style="margin:12px 0 0;font-size:0.82rem;color:#166534;background:#f0fdf4;border-radius:8px;padding:8px 10px;">CND dispensada: a obra do empreendimento ainda não terminou (previsão de término das obras para o cliente em ${window.cancelContratoEsc(fimBr)}, no Acompanhamento de obra).</p>`;
         } else {
           docsHtml += campoArquivo("cancel-cnd-file", "CND", "A certidão sobe no cadastro da unidade. Se o arquivo for extrato ou boleto, o sistema pede a certidão da prefeitura em PDF e confere o texto.");
-          docsHtml += `<div id="cancel-cnd-extra"></div>`;
+          docsHtml += `<div id="cancel-cnd-extra"></div><div id="cancel-iptu-box"></div>`;
         }
         if (exig.loteamentoFechado) {
           docsHtml += campoArquivo("cancel-assoc-file", "CND da associação", "Loteamento fechado. Anexe a CND da associação.");
@@ -10705,7 +11173,7 @@ window.abrirCancelamentoContrato = function(customerId, saleId) {
         <p id="cancel-contrato-aviso" style="margin:0;min-height:1.1em;font-size:0.8rem;color:#b91c1c;"></p>
       </div>
       <div style="padding:0 18px 16px;display:flex;justify-content:flex-end;gap:8px;">
-        <button type="button" class="btn btn-cancel" onclick="window.fecharCancelamentoContrato()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="window.fecharCancelamentoContrato()">Cancelar</button>
         <button type="button" id="cancel-contrato-enviar" class="btn btn-primary" onclick="window.enviarCancelamentoContrato()">Enviar cancelamento</button>
       </div>
     </div>`;
@@ -10793,9 +11261,9 @@ window.enviarCancelamentoContrato = async function() {
     const cndEhCertidao = !!(classeCnd && classeCnd.certidao);
     if (docs.cnd && !cndEhCertidao) {
       await subir(docs.cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "cancelamento-iptu", "o extrato ou boleto de IPTU");
-      await subir(docs.certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "cancelamento-cnd", "a certidão da prefeitura");
+      await subir(docs.certidao, await window.tagCndPrefeitura(docs.certidao, classeCert), "cancelamento-cnd", "a certidão da prefeitura");
     } else {
-      await subir(docs.cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "cancelamento-cnd", "a CND");
+      await subir(docs.cnd, await window.tagCndPrefeitura(docs.cnd, classeCnd), "cancelamento-cnd", "a CND");
     }
     await subir(docs.associacao, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "cancelamento-associacao", "a CND da associação");
     await subir(docs.webro, ["BAIXA WEBRO", "PRINT WEBRO", "WEBRO", "COMPROVANTE BAIXA WEBRO"], "cancelamento-webro", "o print da baixa Webro");
@@ -10844,6 +11312,14 @@ window.enviarCancelamentoContrato = async function() {
         avisoFollow = " O follow-up da CND não gravou.";
       }
     }
+    // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
+    if (window._cancelIptu && window.IptuCancelamento) {
+      window._cancelIptuJob = { client: client, contract: contract, data: data, iptu: window._cancelIptu, resumo: (aval && aval.resumo) || {}, estado: null };
+      const ok = await window.cancelamentoIptuExecutar("Contrato cancelado no Sienge." + avisoFollow);
+      if (!ok) return;
+      window.fecharCancelamentoContrato();
+      return;
+    }
     if (window.showToast) window.showToast("Contrato cancelado no Sienge." + avisoFollow, avisoFollow ? "warning" : "success");
     window.fecharCancelamentoContrato();
   } catch (e) {
@@ -10856,6 +11332,47 @@ window.enviarCancelamentoContrato = async function() {
       date: data
     });
     if (btn) btn.disabled = false;
+  }
+};
+
+/* Cria (ou retoma) o título a pagar de IPTU do cancelamento. Falhou: a tela fica aberta com "Tentar de novo";
+   o contrato já está cancelado e não é cancelado de novo. */
+window.cancelamentoIptuExecutar = async function(prefixo) {
+  const job = window._cancelIptuJob;
+  const aviso = document.getElementById("cancel-contrato-aviso");
+  const btn = document.getElementById("cancel-contrato-enviar");
+  if (!job) return true;
+  const diz = function(t) { if (aviso) { aviso.style.color = "#475569"; aviso.textContent = t; } };
+  if (btn) btn.disabled = true;
+  // 23/12/2026: o trabalho fica guardado (configuracoes iptu_pendentes/<título>) até terminar; dá para retomar depois.
+  const IC = window.IptuCancelamento;
+  const guardar = function() { return IC.guardarPendente ? IC.guardarPendente(job).catch(function() { return false; }) : Promise.resolve(false); };
+  job.aoMudar = guardar;
+  try {
+    job.estado = await IC.executar(job, diz);
+    const st = job.estado;
+    const faltas = st.faltas || [];
+    const txt = (prefixo ? prefixo + " " : "") + "Título a pagar de IPTU " + st.billId + " criado no Sienge." +
+      (st.avisos && st.avisos.length ? " " + st.avisos.join(" ") : "") +
+      (faltas.length ? " Faltou anexar: " + faltas.join("; ") + "." : "");
+    window.cancelContratoRegistrar(job.client, faltas.length ? "aviso" : "ok", "Título a pagar de IPTU " + st.billId + " criado para o título " + job.client.saleId + " (" + window.IptuCancelamento.descricao(job.client.costCenterId, job.client.unitName) + ", R$ " + Number(job.iptu.valor).toFixed(2) + ", vencimento " + job.iptu.vencimento + ", credor " + (job.iptu.credorNome || job.iptu.credorId) + ")." + (faltas.length ? " Faltou: " + faltas.join("; ") : ""), { billId: st.billId, rateio: st.rateio || [], faltas: faltas });
+    if (window.showToast) window.showToast(txt, faltas.length || (st.avisos && st.avisos.length) ? "warning" : "success");
+    if (faltas.length) await guardar(); else if (IC.removerPendente) await IC.removerPendente(job.client.saleId).catch(function() {});
+    if (faltas.length) {
+      if (aviso) { aviso.style.color = "#9a3412"; aviso.textContent = txt + " Ficou em Títulos de IPTU pendentes (Avaliar cancelamento) para retomar depois."; }
+      if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo os anexos do IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
+      return false;
+    }
+    window._cancelIptuJob = null;
+    return true;
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    const st = job.estado || {};
+    await guardar();
+    if (aviso) { aviso.style.color = "#b91c1c"; aviso.textContent = (prefixo ? prefixo + " " : "") + (st.billId ? "Título de IPTU " + st.billId + " criado, mas " : "O título a pagar de IPTU não foi criado: ") + msg; }
+    window.cancelContratoRegistrar(job.client, "erro", "Título a pagar de IPTU do título " + job.client.saleId + ": " + msg, { billId: st.billId || "" });
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo o título de IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
+    return false;
   }
 };
 
@@ -11503,11 +12020,7 @@ window.nexAgingSpecialHtml = function(client) {
     && window.clientAppliesClausulaSuspensiva(client);
 
   if (aplicaSuspensiva) {
-    const tagDays = Math.max(
-      Number(days) || 0,
-      Number(client.sinalDaysDelay) || 0,
-      (typeof window.clientSinalOverdueDays === "function" ? window.clientSinalOverdueDays(client) : 0) || 0
-    );
+    const tagDays = window.clientSuspensivaDias(client);
     return `
       <button class="btn btn-sm" onclick="event.stopPropagation(); openSuspenderContratoModal(${client.customerId}, ${client.saleId})" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #ea580c; color: #fff; border: 1px solid #c2410c; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="Cláusula suspensiva do empreendimento. Suspender contrato 0% pago — IPTU, CND e cancelamento no Sienge">
         <i data-lucide="file-warning" style="width: 14px; height: 14px;"></i> ${tagDays} dias - Suspender
@@ -11520,6 +12033,19 @@ window.nexAgingSpecialHtml = function(client) {
     return `
       <button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexFollowup()" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #ecfdf5; color: #166534; border: 1px solid #86efac; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="NEX já enviada${quandoTxt}. O follow-up de NEX tem esta carta, então a fila de 0% pago não pede novo envio.">
         <i data-lucide="mail-check" style="width: 14px; height: 14px;"></i> ${days} dias - NEX enviada
+      </button>
+    `;
+  }
+  // 21/12/2026: NEX entregue que perdeu validade por pagamento (sem NEX válida mais nova): o cliente volta à régua
+  // e a tag pede uma nova NEX.
+  const perdida = !hasNex && typeof window.nexPerdidaPorPagamento === "function" ? window.nexPerdidaPorPagamento(client) : null;
+  if (perdida) {
+    const cidP = Number(client.customerId) || 0;
+    const sidP = String(client.saleId || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const pagou = window.nexFmtBr(perdida.pay);
+    return `
+      <button class="btn btn-sm" onclick="event.stopPropagation(); window.openCustomerNexTab(${cidP}, '${sidP}', '${sidP}', 'followup')" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="A NEX de ${window.nexFmtBr(perdida.item.date || perdida.item.createdAt)} perdeu a validade jurídica: o cliente pagou parcela em ${pagou}, depois do envio. É preciso gerar nova NEX. ${days} dias de atraso.">
+        <i data-lucide="mail-x" style="width: 14px; height: 14px;"></i> NEX sem validade · pagou ${pagou}
       </button>
     `;
   }
@@ -11678,6 +12204,34 @@ window.getActiveWebroBaixaOccurrence = function(client) {
   if (!matches.length) return null;
   matches.sort((a, b) => String(b.promiseDate || "").localeCompare(String(a.promiseDate || "")) || String(b.date || "").localeCompare(String(a.date || "")));
   return matches[0];
+};
+
+/* 13/12/2026: prorrogação da suspensão (ocorrência canal "Prorrogação da suspensão", gravada pelo app de gestão).
+   Ativa enquanto a data da promessa (até quando) for hoje ou depois, não cancelada nem baixada. */
+window.isProrrogacaoSuspensaoCanal = function(canal) {
+  return String(canal || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "prorrogacao da suspensao";
+};
+window.getActiveProrrogacaoSuspensao = function(client) {
+  if (!client || !window.AppState) return null;
+  const cid = client.customerId;
+  if (cid == null) return null;
+  const notes = [].concat(AppState.notes && AppState.notes[cid] ? AppState.notes[cid] : [], AppState.judNotes && AppState.judNotes[cid] ? AppState.judNotes[cid] : []);
+  if (!notes.length) return null;
+  const d = new Date();
+  const hoje = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const ids = new Set();
+  const tok = (v) => (typeof window.normalizeContractIdToken === "function" ? window.normalizeContractIdToken(String(v)) : "") || String(v).replace(/^B-/i, "").split("-")[0];
+  [client.saleId].concat(client.billIds || []).forEach((v) => { if (v != null && v !== "") { ids.add(String(v)); ids.add(tok(v)); } });
+  const ativas = notes.filter((o) => {
+    if (!o || !window.isProrrogacaoSuspensaoCanal(o.canal)) return false;
+    if (o.status === "Cancelada" || o.promiseStatus === "Cumprido" || o.promiseStatus === "Quebrado") return false;
+    const ate = String(o.promiseDate || "").slice(0, 10);
+    if (!ate || ate < hoje) return false;
+    return !o.saleId || ids.has(String(o.saleId)) || ids.has(tok(o.saleId));
+  });
+  if (!ativas.length) return null;
+  ativas.sort((a, b) => String(b.promiseDate || "").localeCompare(String(a.promiseDate || "")));
+  return ativas[0];
 };
 
 window.webroAgingTagHtml = function(client) {
@@ -11977,7 +12531,11 @@ window.wrapAgingWithWebro = function(client, innerHtml) {
   const colenci = typeof window.colenciPixTagHtml === "function" ? window.colenciPixTagHtml(client) : "";
   if (colenci) return colenci;
   const webro = typeof window.webroAgingTagHtml === "function" ? window.webroAgingTagHtml(client) : "";
-  if (!webro) return innerHtml || "";
+  if (!webro) {
+    // Sem a Baixa Webro registrada, mas pago no relatório da Webro: mostra o pagamento (prioridade sobre a suspensiva).
+    const rel = window.WebroPagamentos && typeof window.WebroPagamentos.tagHtml === "function" ? window.WebroPagamentos.tagHtml(client) : "";
+    return rel || innerHtml || "";
+  }
   // Substitui a badge de aging: mesma forma, com tag Webro + dias de atraso
   return webro;
 };
@@ -12999,14 +13557,26 @@ window.handleZeropaidAutocomplete = function() {
   window.scheduleFilaTextSearch("zeropaid");
 };
 
+/** 15/12/2026: passo que não é essencial para montar a fila não segura a carga mais que ms. */
+window.filaComLimite = function(promessa, ms, nome) {
+  let t;
+  return Promise.race([Promise.resolve(promessa).finally(() => clearTimeout(t)), new Promise((res) => { t = setTimeout(() => { console.warn("[Fila] " + nome + " passou de " + Math.round(ms / 1000) + " s: segue sem esperar."); res(null); }, ms); })]);
+};
 async function loadDashboardData(forceRefresh = false) {
     const filterOnly = AppState.defaultersLoaded && !forceRefresh;
+    // 15/12/2026: carga presa (ex.: banco fora do ar no meio) destrava depois de 90 s; antes o clique só marcava pendente.
+    if (window._isDefaultersLoading && window._filaCargaDesde && Date.now() - window._filaCargaDesde > 90000) {
+      console.warn("[Fila] Carga anterior presa há " + Math.round((Date.now() - window._filaCargaDesde) / 1000) + " s: destravando.");
+      window._isDefaultersLoading = false;
+    }
     if (window._isDefaultersLoading) {
       if (forceRefresh) window._filaForcePending = true;
       else window._filaSearchPending = true;
       return;
     }
     window._isDefaultersLoading = true;
+    window._filaCargaDesde = Date.now();
+    window._filaUltimoErro = "";
     try {
       if (window.EmpresasApp && typeof EmpresasApp.ensureDefaultCobrancaFlags === "function") {
         EmpresasApp.ensureDefaultCobrancaFlags();
@@ -13021,7 +13591,7 @@ async function loadDashboardData(forceRefresh = false) {
         } catch (e) {}
       }
       if (!filaJaPronta && typeof window.carregarRenegPropostas === "function") {
-        await window.carregarRenegPropostas().catch(() => null);
+        await window.filaComLimite(window.carregarRenegPropostas().catch(() => null), 15000, "propostas de renegociação");
       } else if (typeof window.carregarRenegPropostas === "function") {
         window.carregarRenegPropostas().then(() => {
           if (window._filaRenegRepintou || window._isDefaultersLoading || !AppState.dashboardRendered) return;
@@ -13031,6 +13601,7 @@ async function loadDashboardData(forceRefresh = false) {
       }
       await _loadDashboardData_Impl(force);
     } catch (e) {
+      window._filaUltimoErro = String((e && e.message) || e).slice(0, 200);
       console.error("[Fila] Não terminou de montar", e);
       const body = document.getElementById("defaulters-table-body");
       if (body && body.querySelector(".loading-spinner")) {
@@ -13073,16 +13644,20 @@ window.applyAdvFiltersTo = (sourceList) => {
             const wanted = new Set();
             // Tags de baixa Webro não são grupo da fila: valem pelo status da ocorrência Aguardando Baixa Webro.
             const webroWanted = new Set();
+            // 23/12/2026: "Em renegociação" (proposta em andamento, mesma regra da tag 🤝 Reneg) também não é grupo da fila.
+            let renegWanted = false;
             window.advFilters.queueGroups.forEach((key) => {
-                if (key === "WEBRO_AGUARDANDO") webroWanted.add("AGUARDANDO");
+                if (key === "EM_RENEGOCIACAO") renegWanted = true;
+                else if (key === "WEBRO_AGUARDANDO") webroWanted.add("AGUARDANDO");
                 else if (key === "WEBRO_PENDENTE") webroWanted.add("PENDENTE");
                 else if (G[key] != null) wanted.add(G[key]);
             });
-            if (wanted.size || webroWanted.size) {
+            if (wanted.size || webroWanted.size || renegWanted) {
                 const thresholdJuridico = typeof window.getEnvioJuridicoThreshold === "function"
                   ? window.getEnvioJuridicoThreshold()
                   : 151;
                 filteredList = filteredList.filter((c) => {
+                    if (renegWanted && typeof window.renegClienteEmRenegociacao === "function" && window.renegClienteEmRenegociacao(c)) return true;
                     const st = typeof window.getWebroBaixaStatus === "function" ? window.getWebroBaixaStatus(c) : null;
                     if (st && webroWanted.has(st)) return true;
                     if (wanted.size && wanted.has(window.getFilaQueueGroup(c, thresholdJuridico))) {
@@ -13373,7 +13948,7 @@ window.applyAdvFiltersTo = (sourceList) => {
 
 async function _loadDashboardData_Impl(forceRefresh = false) {
   if (typeof window.loadSubjudiceIntegra === "function") {
-    try { await window.loadSubjudiceIntegra(); } catch (e) {}
+    try { await window.filaComLimite(window.loadSubjudiceIntegra(), 15000, "lista de sub judice do Integra"); } catch (e) {}
   }
   window._dashboardForceRefresh = forceRefresh;
   let filaPronta = null;
@@ -14643,7 +15218,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <button class="btn btn-secondary btn-sm" data-customer-id="${client.customerId}" data-title="${rawTitleNumber}" data-name="${(client.customerName || '').replace(/"/g, '&quot;')}" data-unit="${(client.unitName || '').replace(/"/g, '&quot;')}" data-cc="${String(typeof getPrimaryCostCenter === 'function' ? getPrimaryCostCenter(client.costCenterId) : (client.costCenterId || '')).replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
               <i data-lucide="file-text" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Extrato
             </button>
-            <button class="btn btn-primary btn-sm" onclick="viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
+            <button class="btn btn-primary btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(viewCustomerCard, ${client.customerId}, ${client.saleId}) : viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
               <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Detalhes
             </button>
           </td>
@@ -15109,9 +15684,13 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <span class="badge" style="${getOperatorBadgeStyle(client.assignedOperator)}">${client.assignedOperator}</span>
           </td>
           <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
-            <div style="display: flex; align-items: center; justify-content: center;">
+            <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+              ${typeof window.renegTagFilaHtml === "function" ? window.renegTagFilaHtml(client) : ""}
               ${(() => {
-                  const agingInner = (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
+                  // 23/12/2026: a etiqueta 🤝 Reneg é complementar: a do grupo (Sub judice, Acordo quebrado...) continua ao lado.
+                  const agingInner = (typeof window.clientTemPropostaPermuta === "function" && window.clientTemPropostaPermuta(client))
+                  ? window.getPropostaPermutaAgingHtml(client)
+                  : (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
                   ? window.getPropostaConfissaoAgingHtml(client)
                   : (typeof window.clientTemPropostaAguardandoSinal === "function" && window.clientTemPropostaAguardandoSinal(client) && typeof window.getPropostaSinalAgingHtml === "function")
                   ? window.getPropostaSinalAgingHtml(client)
@@ -15206,7 +15785,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
               <button class="btn btn-secondary btn-sm" data-customer-id="${client.customerId}" data-title="${rawTitleNumber}" data-name="${(client.customerName || '').replace(/"/g, '&quot;')}" data-unit="${(client.unitName || '').replace(/"/g, '&quot;')}" data-cc="${String(typeof getPrimaryCostCenter === 'function' ? getPrimaryCostCenter(client.costCenterId) : (client.costCenterId || '')).replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
                 <i data-lucide="file-text" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Extrato
               </button>
-              <button class="btn btn-primary btn-sm" onclick="viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
+              <button class="btn btn-primary btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(viewCustomerCard, ${client.customerId}, ${client.saleId}) : viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
                 <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Detalhes
               </button>
             </div>
@@ -15369,8 +15948,8 @@ window.visualizarExtratoDireto = function(btn) {
       btn.innerHTML = originalHtml;
       btn.disabled = false;
       lucide.createIcons();
-      if (res && res.results && res.results.length > 0 && res.results[0].urlReport) {
-        const originalUrl = res.results[0].urlReport;
+      const originalUrl = window.extratoPdfUrl(res);
+      if (originalUrl) {
         const fileName = window.buildFichaPdfFilename('Extrato', {
           contrato: blockLot,
           costCenterId: costCenterId,
@@ -15381,7 +15960,7 @@ window.visualizarExtratoDireto = function(btn) {
       } else if (res && res.fileUrl) {
         window.open(res.fileUrl, '_blank');
       } else {
-        alert("Não foi possível gerar o extrato.");
+        alert(window.extratoPdfMotivo(res, "título"));
       }
     })
     .catch(err => {
@@ -15864,7 +16443,7 @@ function syncJudicialOccurrenceFormLock(saleObj) {
   const btnSave = document.getElementById("btn-save-jud-occurrence");
   const lockIds = [
     "jud-fase", "jud-note-text", "jud-prazo-date", "jud-pin-checkbox",
-    "jud-reneg-sinal-type", "jud-reneg-sinal-value", "jud-reneg-installments", "jud-reneg-first-date",
+    "jud-reneg-sinal-type", "jud-reneg-sinal-value", "jud-reneg-installments", "jud-reneg-first-date", "jud-reneg-especial", "jud-reneg-especial-motivo",
     "jud-agreement-file", "jud-agreement-date", "jud-agreement-tag"
   ];
 
@@ -15924,28 +16503,47 @@ function syncCobrancaJudicialTabs(originIsSubjudice, isAdvogado, saleObj) {
   syncJudicialOccurrenceFormLock(saleObj);
 }
 
-window.fichaClienteTemSubjudiceSienge = function(customerId, saleId) {
+/**
+ * Situação sub judice do título no Sienge: true (sub judice), false (título conhecido e não sub judice)
+ * ou null (título não encontrado nas listas carregadas).
+ */
+window.fichaTituloSubjudiceSienge = function(customerId, saleId) {
   const cid = String(customerId || "");
   const sid = String(saleId || "").replace(/^B-/i, "").split("-")[0];
-  if (!cid) return false;
+  if (!cid || !sid) return null;
   const flag = (v) => (typeof window.valueIsSubjudice === "function")
     ? window.valueIsSubjudice(v)
     : (v === "S" || v === true || v === 1 || v === "1");
-  const mesmo = (id) => {
-    if (!sid) return true;
-    return String(id || "").replace(/^B-/i, "").split("-")[0] === sid;
-  };
+  const mesmo = (id) => String(id || "").replace(/^B-/i, "").split("-")[0] === sid;
   const listas = []
     .concat(window.rawClientList || [])
     .concat(window.clientList || [])
     .concat(window._subjudiceList || [])
     .concat((typeof AppState !== "undefined" && AppState.defaultersBills) || [])
     .concat((typeof AppState !== "undefined" && AppState.sales) || []);
-  const doCliente = listas.filter((c) => c && String(c.customerId) === cid && flag(c.subjudice));
-  if (!doCliente.length) return false;
-  if (!sid) return true;
-  return doCliente.some((c) => mesmo(c.saleId) || mesmo(c.receivableBillId) || mesmo(c.id) || mesmo(c.realSaleId)
-    || (Array.isArray(c.billIds) && c.billIds.some(mesmo))) || doCliente.length > 0;
+  const doTitulo = listas.filter((c) => c && String(c.customerId) === cid && (
+    mesmo(c.saleId) || mesmo(c.receivableBillId) || mesmo(c.id) || mesmo(c.realSaleId)
+    || (Array.isArray(c.billIds) && c.billIds.some(mesmo))
+  ));
+  if (!doTitulo.length) return null;
+  return doTitulo.some((c) => flag(c.subjudice));
+};
+
+window.fichaClienteTemSubjudiceSienge = function(customerId, saleId) {
+  const cid = String(customerId || "");
+  if (!cid) return false;
+  const titulo = window.fichaTituloSubjudiceSienge(cid, saleId);
+  if (titulo !== null) return titulo;
+  const flag = (v) => (typeof window.valueIsSubjudice === "function")
+    ? window.valueIsSubjudice(v)
+    : (v === "S" || v === true || v === 1 || v === "1");
+  const listas = []
+    .concat(window.rawClientList || [])
+    .concat(window.clientList || [])
+    .concat(window._subjudiceList || [])
+    .concat((typeof AppState !== "undefined" && AppState.defaultersBills) || [])
+    .concat((typeof AppState !== "undefined" && AppState.sales) || []);
+  return listas.some((c) => c && String(c.customerId) === cid && flag(c.subjudice));
 };
 
 window.fichaDeveAvisarSubjudiceSienge = function(customerId, saleId) {
@@ -15956,6 +16554,8 @@ window.fichaDeveAvisarSubjudiceSienge = function(customerId, saleId) {
   const integra = typeof window.fichaSubjudiceIntegraAtivo === "function" && window.fichaSubjudiceIntegraAtivo();
   if (integra && !temSienge) return false;
   if (temSienge) return true;
+  // Cliente com mais de um título: histórico/notas são do cliente; título conhecido e sem sub judice não trava.
+  if (window.fichaTituloSubjudiceSienge(cid, sid) === false) return false;
   let mem = null;
   try {
     const hist = JSON.parse(localStorage.getItem("subjudiceHistory") || "{}");
@@ -15993,7 +16593,9 @@ window.aplicarTravaSubjudiceNaFicha = function(customerId, nome) {
   }
   const simThAcoes = document.querySelector("#simulador-table-container th:last-child");
   if (simThAcoes) simThAcoes.style.display = "none";
-  ["tab-ocorrencias", "tab-boletos", "tab-vizinhos", "tab-outros", "tab-comportamento"].forEach((tabId) => {
+  // 22/12/2026 (Israel): "Outros Contratos" continua visível no sub judice, menos para o ADVOGADO COBRANÇA.
+  const advSub = typeof window.fichaUsuarioEhAdvogadoCobranca === "function" && window.fichaUsuarioEhAdvogadoCobranca();
+  ["tab-ocorrencias", "tab-boletos", "tab-vizinhos", "tab-comportamento"].concat(advSub ? ["tab-outros"] : []).forEach((tabId) => {
     const btn = document.querySelector('button[data-target="' + tabId + '"]');
     if (btn) btn.style.display = "none";
   });
@@ -16068,6 +16670,84 @@ function hideGlobalFichaLoader() {
   if (el) el.style.display = "none";
 }
 
+/* 11/12/2026: contratos do cônjuge (aba Cônjuge e Outros Contratos). Acha o cliente do cônjuge no espelho do Sienge
+   (sienge_customers, pelo CPF) e lê os títulos dele como na ficha: receivable-bills + extrato, com a situação do score. */
+const _conjugeCache = {};
+function escapeHtmlSafe(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+window.contratosDoConjuge = function(cpf) {
+  const doc = String(cpf || "").replace(/\D/g, "");
+  if (!doc) return Promise.resolve({ ids: [], contratos: [] });
+  if (_conjugeCache[doc]) return _conjugeCache[doc];
+  _conjugeCache[doc] = (async () => {
+    let ids = [];
+    try {
+      if (window.sb) {
+        const col = doc.length === 14 ? "cnpj" : "cpf";
+        const r = await window.sb.from("sienge_customers").select("id, name").eq(col, doc).limit(5);
+        ids = ((r && r.data) || []).map((x) => ({ id: x.id, nome: x.name }));
+      }
+    } catch (e) { ids = []; }
+    const contratos = [];
+    for (const c of ids) {
+      const [billsRes, finRes] = await Promise.all([
+        SiengeApiService.getReceivableBills(c.id).catch(() => ({ results: [] })),
+        SiengeApiService.getCustomerFinancialStatements(c.id).catch(() => ({ results: [] }))
+      ]);
+      const rbs = (billsRes && billsRes.results) || [];
+      const deb = ((finRes && finRes.results) || []).flatMap((x) => x.billsReceivable || []);
+      const score = window.ScoreCliente && typeof ScoreCliente.contratosDoSienge === "function" ? ScoreCliente.contratosDoSienge(deb, rbs) : [];
+      const hoje = new Date().toISOString().slice(0, 10);
+      rbs.forEach((rb) => {
+        const doc2 = String(rb.documentId || "").trim();
+        if (doc2 && doc2 !== "CT") return;
+        const id = String(rb.receivableBillId);
+        const d = deb.find((x) => String(x.billReceivableId || x.receivableBillId) === id) || {};
+        const inst = d.installments || [];
+        const due = d.dueInstallments || inst.filter((i) => !i.receipts || !i.receipts.length);
+        const paid = d.paidInstallments || inst.filter((i) => i.receipts && i.receipts.length);
+        const venc = due.filter((i) => i.dueDate && String(i.dueDate).slice(0, 10) < hoje);
+        const sc = score.find((k) => String(k.titulo) === id) || {};
+        contratos.push({
+          clienteId: c.id, clienteNome: c.nome, titulo: id, unidade: rb.unityName || sc.unidade || "",
+          emissao: String(rb.issueDate || "").slice(0, 10), quitadoEm: String(rb.payOffDate || "").slice(0, 10),
+          situacao: sc.situacao || (rb.payOffDate ? "quitado" : venc.length ? "inadimplente" : "adimplente"),
+          subJudice: !!rb.subjudice, pagas: paid.length, vencidas: venc.length, aVencer: due.length - venc.length,
+          saldo: due.reduce((t, i) => t + (Number(i.currentBalance) || 0), 0)
+        });
+      });
+    }
+    return { ids, contratos };
+  })().catch(() => { delete _conjugeCache[doc]; return { ids: [], contratos: [], erro: true }; });
+  return _conjugeCache[doc];
+};
+window.conjugeContratosHtml = function(r, nome, compacto) {
+  const esc = escapeHtmlSafe;
+  if (!r || r.erro) return `<span class="conj-vazio">Não foi possível buscar os contratos do cônjuge agora.</span>`;
+  if (!r.ids.length) return `<span class="conj-vazio">O cônjuge não está cadastrado como cliente no Sienge.</span>`;
+  if (!r.contratos.length) return `<span class="conj-vazio">O cônjuge não tem contrato de lote no Sienge.</span>`;
+  const SIT = { quitado: ["Quitado", "badge-success"], adimplente: ["Em dia", "badge-info"], inadimplente: ["Em atraso", "badge-danger"], distratado: ["Distrato", "badge-secondary"] };
+  const br = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const linhas = r.contratos.map((k) => {
+    const st = k.subJudice ? ["Sub judice", "badge-warning"] : (SIT[k.situacao] || [k.situacao, "badge-secondary"]);
+    return `<tr>
+      <td><strong>${esc(k.titulo)}</strong></td>
+      <td>${esc(k.unidade || "—")}</td>
+      <td class="is-center">${br(k.emissao)}</td>
+      <td class="is-center"><span class="badge ${st[1]}">${esc(st[0])}</span>${k.quitadoEm ? `<small class="conj-quit">em ${br(k.quitadoEm)}</small>` : ""}</td>
+      <td class="is-center">${k.pagas}</td>
+      <td class="is-center${k.vencidas ? " conj-venc" : ""}">${k.vencidas}</td>
+      <td class="is-center">${k.aVencer}</td>
+      <td class="is-right">${k.situacao === "quitado" ? "—" : brl(k.saldo)}</td>
+      <td class="is-center"><button type="button" class="btn btn-outline btn-sm" onclick="viewCustomerCard(${Number(k.clienteId)}, ${Number(k.titulo)})">Abrir ficha</button></td>
+    </tr>`;
+  }).join("");
+  return `${compacto ? "" : `<h4 class="conj-tit">Contratos do cônjuge${nome ? " · " + esc(nome) : ""}</h4>`}
+    <div class="conj-tabela-wrap"><table class="custom-table conj-tabela">
+      <thead><tr><th>Título</th><th>Unidade</th><th class="is-center">Venda</th><th class="is-center">Situação</th><th class="is-center">Pagas</th><th class="is-center">Vencidas</th><th class="is-center">A vencer</th><th class="is-right">Saldo</th><th></th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>`;
+};
+
 async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   if (typeof window.currentUserCanViewCustomer === "function" && !window.currentUserCanViewCustomer(customerId)) {
     alert("Você só pode visualizar clientes atribuídos à sua carteira.");
@@ -16092,6 +16772,7 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   sessionStorage.setItem('currentSaleId', AppState.selectedSaleId || '');
   if (specificTitulo) sessionStorage.setItem('currentTitulo', specificTitulo);
   else sessionStorage.removeItem('currentTitulo');
+  try { sessionStorage.setItem("crm_ficha_aberta", JSON.stringify({ c: customerId, s: saleId || null, t: specificTitulo || null })); } catch (e) {}
 
     if (window.subscribeCustomerNotes) window.subscribeCustomerNotes(customerId);
     if (window.subscribeCustomerJudNotes) window.subscribeCustomerJudNotes(customerId);
@@ -16106,6 +16787,8 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
     labelEl.style.backgroundColor = "rgba(255,255,255,0.2)";
   }
   if (container) container.style.background = "linear-gradient(135deg, #105436, #1a7a50)";
+  const regrasEl = document.getElementById("score-regras");
+  if (regrasEl) regrasEl.textContent = "Carregando...";
 
   // 1. Mostrar feedback visual imediato de "Carregando..." na Ficha
   window.crmEsconderAbas(null);
@@ -16183,7 +16866,7 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   // --- Abas Inferiores ---
   const bottomTabsIds = [
       'tab-contrato', 'tab-outros', 'tab-quitacao', 'tab-simulacao',
-      'tab-ocorrencias', 'tab-boletos', 'tab-historico-renegociacoes', 'tab-vizinhos',
+      'tab-ocorrencias', 'tab-boletos', 'tab-historico-renegociacoes', 'tab-vizinhos', 'tab-mapa-emp',
       'tab-comportamento', 'tab-repactuacoes', 'tab-construcao', 'tab-notificacoes'
   ];
   
@@ -16192,12 +16875,13 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   bottomTabsIds.forEach(tabId => {
       const btn = document.querySelector(`button[data-target="${tabId}"]`);
       if (!btn) return;
-      if (isAdvogado && hideAdvogadoTabs.includes(tabId)) {
+      if (isAdvogado && (hideAdvogadoTabs.includes(tabId) || (isSubjudice && tabId === 'tab-outros'))) {
           btn.style.display = 'none';
       } else if (isInternoOuApoio) {
           btn.style.display = '';
       } else {
-          const hideInSub = ['tab-ocorrencias', 'tab-boletos', 'tab-vizinhos', 'tab-outros', 'tab-comportamento'];
+          // 22/12/2026 (Israel): "Outros Contratos" aparece no sub judice (o advogado não vê: ramo acima).
+          const hideInSub = ['tab-ocorrencias', 'tab-boletos', 'tab-vizinhos', 'tab-comportamento'];
           btn.style.display = (isSubjudice && hideInSub.includes(tabId)) ? 'none' : '';
       }
   });
@@ -16410,7 +17094,12 @@ function formatCpfCnpj(val) {
       if (hasActiveJud) mem = { entryDate: new Date().toISOString().split('T')[0] };
   }
 
-  if (mem) {
+  const tituloSubSienge = typeof window.fichaTituloSubjudiceSienge === "function"
+    ? window.fichaTituloSubjudiceSienge(customerId, AppState.selectedSaleId || saleId)
+    : null;
+  if (mem && !mem.exitDate && tituloSubSienge === false) {
+    subjudiceAlertHtml = `<span style="background-color: var(--color-warning); color: white; padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; margin-left: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: inline-block; vertical-align: middle;" title="Este título não está sub judice; outro título do cliente está.">⚠️ OUTRO TÍTULO SUB JUDICE</span>`;
+  } else if (mem) {
     if (mem.exitDate) {
       const saidaLabel = formatSubjudiceExitDateLabel(mem.exitDate);
       subjudiceAlertHtml = `<span style="background-color: var(--color-warning); color: white; padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; margin-left: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: inline-block; vertical-align: middle;" title="Cliente já passou pelo jurídico e saiu em ${saidaLabel}">⚠️ JÁ PASSOU PELO JURÍDICO · SAIU EM ${saidaLabel}</span>`;
@@ -16448,6 +17137,23 @@ function formatCpfCnpj(val) {
   // Reset context bar — dados do contrato são populados mais tarde (após blockLotFromName)
   const ctxBar = document.getElementById('client-context-bar');
   if (ctxBar) { ctxBar.style.display = 'none'; }
+  // 15/12/2026: mostra já o título e a unidade que se sabe (fila/contratos em memória), no mesmo padrão das demais fichas;
+  // se a leitura do contrato no Sienge falhar depois, o cabeçalho não fica sem título.
+  try {
+    const vendaMem = (AppState.sales || []).find((s) => window.saleBelongsToCustomer && window.saleBelongsToCustomer(s, customerId)
+      && (!saleId || String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId)));
+    const tIni = (saleId && saleId !== 'undefined' && saleId !== 'null' ? saleId : "")
+      || (filaMatch && String(filaMatch.saleId || "").replace(/^B-/i, "").split("-")[0])
+      || (vendaMem && (vendaMem.receivableBillId || vendaMem.id)) || "";
+    const ccIni = (filaMatch && (filaMatch.costCenterId || filaMatch.enterpriseId)) || (vendaMem && (vendaMem.enterpriseId || vendaMem.costCenterId)) || "";
+    const unIni = String((filaMatch && (filaMatch.unitName || filaMatch.unitLabel)) || (vendaMem && (vendaMem.unitName || vendaMem.units)) || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, "");
+    const tEl = document.getElementById('ctx-titulo-val'), eEl = document.getElementById('ctx-empreend-val');
+    if (ctxBar && tIni && tEl && eEl) {
+      tEl.textContent = tIni;
+      eEl.textContent = unIni ? (ccIni ? ccIni + " - " : "") + unIni : (ccIni || "—");
+      ctxBar.style.display = 'inline-flex';
+    }
+  } catch (e) { /* o bloco do contrato preenche depois */ }
   const ctxBadge = document.getElementById('ctx-page-badge');
   if (ctxBadge) { ctxBadge.style.display = 'none'; }
 
@@ -16794,35 +17500,11 @@ function formatCpfCnpj(val) {
       `;
       // Buscar contratos do cônjuge
       if (sp.cpf) {
-        SiengeApiService.getCurrentDebitBalance(sp.cpf).then(debitRes => {
+        window.contratosDoConjuge(sp.cpf).then((r) => {
            const container = document.getElementById("spouse-contracts-container");
            if (!container) return;
-           if (debitRes && debitRes.results && debitRes.results.length > 0) {
-              let tableRows = debitRes.results.map(r => `
-                <tr>
-                  <td style="padding: 8px;">${r.billReceivableId || r.documentId || 'N/D'}</td>
-                  <td style="padding: 8px; text-align: center;">${r.paidInstallments || 0}</td>
-                  <td style="padding: 8px; text-align: center;">${r.dueInstallments || 0}</td>
-                  <td style="padding: 8px; text-align: center;">${r.payableInstallments || 0}</td>
-                </tr>
-              `).join('');
-              container.innerHTML = `
-                <h4 style="margin-bottom: 10px; font-size: 0.95rem; color: var(--color-primary); border-bottom: 1px solid var(--color-border); padding-bottom: 5px;">Contratos Vinculados ao Cônjuge (Extrato de Débitos)</h4>
-                <table class="custom-table" style="font-size: 0.85rem; width: 100%;">
-                  <thead style="background: rgba(0,0,0,0.02);">
-                    <tr>
-                      <th style="padding: 8px;">Título/Documento</th>
-                      <th style="padding: 8px; text-align: center;">Parc. Pagas</th>
-                      <th style="padding: 8px; text-align: center;">Parc. Vencidas</th>
-                      <th style="padding: 8px; text-align: center;">Parc. A Vencer</th>
-                    </tr>
-                  </thead>
-                  <tbody>${tableRows}</tbody>
-                </table>
-              `;
-           } else {
-              container.innerHTML = `<span style="font-size: 0.85rem; color: var(--color-text-muted);">Não foram encontrados outros contratos vinculados a este CPF no momento.</span>`;
-           }
+           container.innerHTML = window.conjugeContratosHtml(r, sp.name);
+           if (window.lucide) lucide.createIcons();
         });
       } else {
          const container = document.getElementById("spouse-contracts-container");
@@ -17238,7 +17920,11 @@ function formatCpfCnpj(val) {
                 badge.style.background = "#ffebee";
                 badge.style.color = "#c62828";
                 badge.innerHTML = `⚠️ Necessário Upload do KMZ`;
-                badge.title = "Faça o upload do arquivo KMZ deste empreendimento para validar a distância.";
+                badge.title = "Faça o upload do arquivo KMZ deste empreendimento para validar a distância. Clique para ver o bairro e o mapa do Projeto urbanístico.";
+                if (typeof window.fichaMapasSemKmz === "function") {
+                  badge.style.cursor = "pointer";
+                  badge.onclick = function(e) { e.preventDefault(); e.stopPropagation(); window.fichaMapasSemKmz(empIdToUse, blockLotFromName, ""); };
+                }
                 continue;
               }
 
@@ -17851,6 +18537,19 @@ function formatCpfCnpj(val) {
         
         setTimeout(() => lucide.createIcons(), 100);
       }
+      // 11/12/2026: lotes do cônjuge, separados dos do cliente.
+      const spOutros = (AppState.customers[customerId] || {}).spouse;
+      if (spOutros && spOutros.cpf) {
+        const box = document.createElement("div");
+        box.className = "conj-outros";
+        box.innerHTML = `<div class="conj-sep"><i data-lucide="heart-handshake" style="width:16px;height:16px"></i> Lotes do cônjuge · ${escapeHtmlSafe(spOutros.name || "")}</div><div class="conj-corpo">Buscando os contratos do cônjuge…</div>`;
+        otherContractsContainer.appendChild(box);
+        window.contratosDoConjuge(spOutros.cpf).then((r) => {
+          if (!box.isConnected) return;
+          box.querySelector(".conj-corpo").innerHTML = window.conjugeContratosHtml(r, spOutros.name, true);
+          if (window.lucide) lucide.createIcons();
+        });
+      }
     }
     
     // A variável debitBalance já foi resolvida no Promise.all do topo
@@ -17902,25 +18601,33 @@ function formatCpfCnpj(val) {
       const dueInsts = contract.dueInstallments || installments.filter(i => !i.receipts || i.receipts.length === 0);
       const paidInsts = contract.paidInstallments || installments.filter(i => i.receipts && i.receipts.length > 0);
       const allInsts = [...dueInsts, ...paidInsts];
+      let sitScore = "adimplente";
+      const parcelasScore = [];
       
-      let isDistrato = false;
+      // 11/12/2026: distrato é só a baixa tipo 7 (ou descrita como distrato); cancelamento (tipo 3) não conta.
+      let isDistrato = false, nGenK = 0;
       allInsts.forEach(inst => {
-         if (inst.receipts && Array.isArray(inst.receipts)) {
-            inst.receipts.forEach(rec => {
-               if (typeof window.isWriteOffReceipt === "function" ? window.isWriteOffReceipt(rec) : false) {
-                  isDistrato = true;
-               }
-            });
-         }
+         const rs = Array.isArray(inst.receipts) ? inst.receipts : [];
+         rs.forEach(rec => {
+            const t = (String(rec.type || rec.receiptType || rec.receiptTypeId || rec.typeId || "") + " " + String(rec.typeName || rec.receiptTypeName || rec.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            if (t.trim().split(" ")[0] === "7" || t.indexOf("distrato") >= 0) isDistrato = true;
+         });
+         if (rs.some(r => !(typeof window.isWriteOffReceipt === "function" && window.isWriteOffReceipt(r)))) nGenK++;
       });
       const kpiOpenBal = typeof window.installmentsOpenBalance === "function"
         ? window.installmentsOpenBalance(allInsts)
         : allInsts.reduce((acc, inst) => acc + (Number(inst && inst.currentBalance) || 0), 0);
 
-      if ((isDistrato || (rbContract && rbContract.active === false)) && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
+      // 11/12/2026: só o título de contrato (CT) conta como lote; sinal, taxa ou renegociação baixados não são "lote quitado".
+      const tituloPrincipal = !rbContract || !String(rbContract.documentId || "").trim() || String(rbContract.documentId).trim() === "CT";
+      if (!tituloPrincipal) {
+         sitScore = "acessorio";
+      } else if (isDistrato && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
          distratosCount++;
-      } else if (rbContract && rbContract.payOffDate) {
+         sitScore = "distratado";
+      } else if ((rbContract && rbContract.payOffDate) || (nGenK > 0 && kpiOpenBal <= 0.009 && dueInsts.length === 0)) {
          globalQuitadoCount++;
+         sitScore = "quitado";
       } else {
          let contractHasOverdue = false;
          dueInsts.forEach(inst => {
@@ -17933,6 +18640,7 @@ function formatCpfCnpj(val) {
          });
          if (contractHasOverdue) {
             globalInadimplentesCount++;
+            sitScore = "inadimplente";
          } else {
             globalAdimplentesCount++;
          }
@@ -18021,7 +18729,9 @@ function formatCpfCnpj(val) {
             }
             
             if (diffDays >= -3000 && diffDays <= 3000) {
-               totalPMPDays += diffDays;
+               // 10/12/2026: antecipação conta como dia 0 no PMP (a quitação antecipada não esconde os atrasos).
+               totalPMPDays += Math.max(0, diffDays);
+               parcelasScore.push(diffDays);
                totalPaidInstCount++;
                if (diffDays > 0) paidInDelayCount++;
                else paidOnTimeCount++;
@@ -18038,7 +18748,7 @@ function formatCpfCnpj(val) {
                
                // Monitorar últimos 6 meses
                if (dueSafe >= sixMonthsAgo) {
-                  recentPMPDays += diffDays;
+                  recentPMPDays += Math.max(0, diffDays);
                   recentPaidCount++;
                }
             }
@@ -18047,6 +18757,22 @@ function formatCpfCnpj(val) {
     });
     
     const mediaPMP = totalPaidInstCount > 0 ? Math.round(totalPMPDays / totalPaidInstCount) : 0;
+    // Score 0 a 1000 (js/nucleo/score-cliente.js): a mesma conta da Black list do Comercial. Contratos e parcelas
+    // pelo Sienge (contratosDoSienge) e, desde 11/12/2026, o jurídico: sub judice hoje −180, já passou −150.
+    const scoreContratos = window.ScoreCliente ? window.ScoreCliente.contratosDoSienge(debitBalance, receivableBills) : [];
+    let scoreJuridico = { status: "", motivos: [] };
+    if (window.ScoreCliente) { try { scoreJuridico = await window.ScoreCliente.juridicoDoCliente(customerId, { contratos: scoreContratos }); } catch (e) { console.warn("[score] jurídico", e); } }
+    if (window.ScoreCliente && window.ScoreCliente.marcarFinanciamento) { try { await window.ScoreCliente.marcarFinanciamento(scoreContratos, customerId); } catch (e) {} }
+    const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos, null, { juridico: scoreJuridico.status }) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
+    // 11/12/2026: veredito de venda (o mesmo da Black list e do SDR) e composição do score em grupos.
+    let scoreVer = { nivel: "", titulo: "", texto: "", motivos: [], bons: [], obs: [] };
+    try {
+      const naBL = window.BlackListApp && typeof window.BlackListApp.naLista === "function" ? window.BlackListApp.naLista(customerId) : null;
+      if (window.ScoreCliente && scoreRes.contagem) scoreVer = window.ScoreCliente.vereditoVenda(scoreRes, { juridico: scoreJuridico.status, juridicoData: scoreJuridico.ultimaData, processosContra: scoreJuridico.processosContra, blackList: naBL, contratos: scoreContratos });
+    } catch (e) { console.warn("[score] veredito", e); }
+    const scoreComposicaoHtml = scoreRes.composicao.length && window.ScoreCliente && window.ScoreCliente.composicaoHtml
+      ? `<div style="margin-top:8px;color:#475569;line-height:1.5;text-align:left"><b style="font-size:.8rem">Como chegou em ${scoreRes.score}:</b>${window.ScoreCliente.composicaoHtml(scoreRes)}</div>`
+      : "";
     
     // --- ATUALIZAR ABA COMPORTAMENTO ---
     const pct = (val) => totalPaidInstCount > 0 ? Math.round((val / totalPaidInstCount) * 100) + "%" : "0%";
@@ -18095,7 +18821,9 @@ function formatCpfCnpj(val) {
        window.currentCustomerStats = {
            pmp: mediaPMPGlobal,
            totalPaidInstCount: totalPaidInstCount,
-           globalOverdueCount: globalOverdueCount
+           globalOverdueCount: globalOverdueCount,
+           score: scoreRes.score,
+           faixa: scoreRes.faixa
        };
        
        const pmpColor = mediaPMP <= 0 ? 'var(--color-success)' : (mediaPMP <= 15 ? 'var(--color-primary)' : 'var(--color-danger)');
@@ -18131,15 +18859,30 @@ function formatCpfCnpj(val) {
        let negotiationTips = [];
        let newSaleRisk = "";
        
-       let score = 0;
-       score += (globalQuitadoCount * 10);
-       score += (globalAdimplentesCount * 5);
-       score -= (distratosCount * 20);
+       // 10/12/2026: score único de 0 a 1000 (js/nucleo/score-cliente.js), o mesmo do cartão e do banner "Perfil Analítico".
+       const score = scoreRes.score;
        
-       let inadiPenalty = mediaPMPGlobal > 30 ? 15 : 5;
-       score -= (globalInadimplentesCount * inadiPenalty);
-       
-       if (mediaPMPGlobal <= 5 && globalOverdueCount >= 3 && totalPaidInstCount >= 1) {
+       const nSc = scoreRes.contagem || {};
+       if (scoreVer.nivel === "sim" && (nSc.quitado || 0) >= 2) {
+           // 11/12/2026: cliente que já quitou 2 ou mais lotes e não tem nada contra.
+           profileTitle = "Investidor Recorrente (Lotes Quitados" + (nSc.aVista ? " / Compra à Vista" : "") + ")";
+           profileDesc = `Cliente que já quitou ${nSc.quitado} lotes com a Moura Leite${nSc.aVista ? `, ${nSc.aVista} deles comprados à vista` : ""}, e não tem pendência, distrato relevante nem registro no jurídico. Score de ${score} pontos (de 0 a 1000). Conhece a qualidade dos empreendimentos e já provou capacidade financeira: é o perfil mais indicado para novas oportunidades.`;
+           negotiationTips = [
+               "Apresente os lançamentos e as unidades disponíveis antes das campanhas abertas ao público: é um cliente que já confia na marca.",
+               "Dê atendimento prioritário e direto com um especialista do Comercial.",
+               "Peça indicações: quem já comprou e quitou mais de um lote é o melhor promotor da Moura Leite."
+           ];
+           newSaleRisk = `<span style="color: var(--color-success); font-weight: 800;">RISCO MUITO BAIXO</span>: Histórico de compras quitadas comprova capacidade e compromisso. Venda liberada nas condições normais.`;
+       } else if (scoreVer.nivel === "sim" && (nSc.aVista || 0) >= 1) {
+           profileTitle = "Comprador à Vista (Alta Capacidade Financeira)";
+           profileDesc = `Cliente que comprou ${nSc.aVista} lote(s) à vista, sem pendências. Score de ${score} pontos (de 0 a 1000). A compra à vista mostra capacidade financeira e baixo risco para novos negócios.`;
+           negotiationTips = [
+               "Ofereça novas oportunidades com condições para pagamento à vista ou entrada elevada.",
+               "Atendimento direto com um especialista do Comercial.",
+               "Peça indicações de familiares e conhecidos."
+           ];
+           newSaleRisk = `<span style="color: var(--color-success); font-weight: 800;">RISCO MUITO BAIXO</span>: Capacidade financeira comprovada pela compra à vista.`;
+       } else if (distratosCount === 0 && scoreRes.faixa !== "Risco alto" && mediaPMPGlobal <= 5 && globalOverdueCount >= 3 && totalPaidInstCount >= 1) {
            profileTitle = "Anomalia Financeira (Quebra de Padrão)";
            profileDesc = `Atenção: Quebra de padrão identificada! O cliente possui um excelente histórico de pagamentos (PMP Global: ${mediaPMPGlobal} dias e ${totalPaidInstCount} parcelas já pagas), porém apresenta ${globalOverdueCount} vencimentos recentes. Isso é um forte indício de um problema ou imprevisto externo (perda de renda, saúde, etc), não caracterizando má fé.`;
            negotiationTips = [
@@ -18148,27 +18891,27 @@ function formatCpfCnpj(val) {
                "NÃO utilize réguas de cobrança agressivas ou ameaça de negativação precipitada para este perfil."
            ];
            newSaleRisk = `<span style="color: #f59e0b; font-weight: 800;">RISCO TEMPORÃRIO (ANOMALIA)</span>: O cliente tem excelente potencial futuro, mas o momento atual exige cuidado. Aguarde a resolução do problema pontual antes de propor novas vendas.`;
-       } else if (score <= -15) {
+       } else if (scoreRes.faixa === "Risco alto") {
            profileTitle = "Risco Alto (Contumaz / Distratos / Inadimplência Crônica)";
-           profileDesc = `O comportamento financeiro deste cliente sinaliza um padrão crítico. Com um score comercial de ${score} pontos, o histórico apresenta distratos ou inadimplência crônica. A ausência de pontualidade e o alto número de dias em atraso (PMP Global: ${mediaPMPGlobal} dias) refletem severa dificuldade em honrar compromissos no curto e médio prazo.`;
+           profileDesc = `O comportamento financeiro deste cliente sinaliza um padrão crítico. Com um score de ${score} pontos (de 0 a 1000), o histórico apresenta distratos ou inadimplência crônica. A ausência de pontualidade e o alto número de dias em atraso (PMP Global: ${mediaPMPGlobal} dias) refletem severa dificuldade em honrar compromissos no curto e médio prazo.`;
            negotiationTips = [
                "Aja com celeridade e rigor. Cumpra os prazos contratuais estritamente para acionamento de assessorias de cobrança e negativação.",
                "Não conceda descontos de juros/multa sem um pagamento à vista real e compensado. Promessas verbais têm altíssimo risco de quebra.",
                "Inicie internamente a avaliação de viabilidade de distrato/retomada do bem atual antes que a dívida acumule mais."
            ];
            newSaleRisk = `<span style="color: var(--color-danger); font-weight: 800;">RISCO ALTO (NÃO RECOMENDADO)</span>: A venda de um novo lote para este cliente é fortemente desaconselhada. O histórico refléte falta de compromisso ou severa incapacidade financeira, o que pode gerar passivo imobiliário e altos custos jurídicos no futuro.`;
-       } else if (score >= -14 && score < 0) {
-           profileTitle = "Risco Moderado (Atrasos Frequentes / Renegociador)";
-           profileDesc = `O cliente apresenta instabilidade no fluxo de pagamento. O score comercial é ${score} pontos. Embora haja esforço para quitação (PMP Global: ${mediaPMPGlobal} dias), o perfil indica desorganização financeira crônica ou priorização de outras despesas em detrimento das parcelas do lote.`;
+       } else if (scoreRes.faixa === "Atenção") {
+           profileTitle = "Atenção (Atrasos Frequentes)";
+           profileDesc = `O cliente apresenta instabilidade no fluxo de pagamento. O score é ${score} pontos (de 0 a 1000). Embora haja esforço para quitação (PMP Global: ${mediaPMPGlobal} dias), o perfil indica desorganização financeira crônica ou priorização de outras despesas em detrimento das parcelas do lote.`;
            negotiationTips = [
                "Inicie a régua de cobrança de forma firme logo nos primeiros dias de atraso, não deixando a dívida 'esfriar'.",
                "Ao renegociar, exija uma entrada (sinal) significativa. A probabilidade de quebra de promessa é considerável.",
                "Investigue a raiz do problema para sugerir repactuações reais que caibam no fluxo de caixa atual do cliente."
            ];
            newSaleRisk = `<span style="color: #f59e0b; font-weight: 800;">RISCO MODERADO (EXIGE CAUTELA)</span>: A venda de um novo lote é possível, mas exige análise de crédito rigorosa (comprovação de renda recente) e a cobrança de um valor de entrada muito maior para mitigar riscos de inadimplência.`;
-       } else if (score >= 0 && score <= 9) {
+       } else if (scoreRes.faixa === "Regular") {
            profileTitle = "Pagador Regular (Ativo / Atrasos Curtos)";
-           profileDesc = `Cliente com perfil ativo e positivo (Score: ${score} pontos). Os pequenos atrasos identificados no histórico (PMP Global: ${mediaPMPGlobal} dias) geralmente são fruto de leves desencontros no fluxo de caixa (ex: desalinhamento entre o dia do salário e o vencimento do boleto) ou meros esquecimentos.`;
+           profileDesc = `Cliente com perfil ativo e positivo (score: ${score} pontos, de 0 a 1000). Os pequenos atrasos identificados no histórico (PMP Global: ${mediaPMPGlobal} dias) geralmente são fruto de leves desencontros no fluxo de caixa (ex: desalinhamento entre o dia do salário e o vencimento do boleto) ou meros esquecimentos.`;
            negotiationTips = [
                "Programe lembretes preventivos (SMS/WhatsApp) dias antes e no próprio dia do vencimento para educar o cliente.",
                "Aborde de forma prestativa nos primeiros dias de atraso: 'Podemos ajudar com a 2ª via?'. Evite notificações agressivas.",
@@ -18176,14 +18919,23 @@ function formatCpfCnpj(val) {
            ];
            newSaleRisk = `<span style="color: var(--color-primary); font-weight: 800;">RISCO BAIXO / CONTROLADO</span>: Cliente perfeitamente apto para aquisição de novo lote. Recomenda-se apenas mapear a data exata de recebimento de renda do cliente e alinhar o vencimento do novo contrato com essa data.`;
        } else {
-           profileTitle = "Pagador Excelente (Títulos Quitados / Alto Compromisso)";
-           profileDesc = `Perfil exemplar e de altíssima confiabilidade! Com excelente score comercial de ${score} pontos, o cliente liquida suas obrigações sistematicamente em dia ou tem histórico de lotes quitados (PMP Global: ${mediaPMPGlobal} dias), demonstrando extrema organização pessoal e capacidade financeira. O risco de inadimplência é virtualmente nulo.`;
+           profileTitle = scoreRes.faixa === "Excelente" ? "Pagador Excelente (Títulos Quitados / Alto Compromisso)" : "Bom Pagador (Em Dia / Compromisso)";
+           profileDesc = `Perfil de alta confiabilidade! Com score de ${score} pontos (de 0 a 1000), o cliente liquida suas obrigações sistematicamente em dia ou tem histórico de lotes quitados (PMP Global: ${mediaPMPGlobal} dias), demonstrando extrema organização pessoal e capacidade financeira. O risco de inadimplência é virtualmente nulo.`;
            negotiationTips = [
                "Ofereça condições exclusivas ou descontos para antecipação de novas parcelas. Há alta chance de aceite.",
                "Em caso de atraso esporádico (raro), não envie cobranças padrão. Envie uma mensagem pessoal amigável verificando se houve esquecimento.",
                "Foque no bom relacionamento para torná-lo um promotor da marca."
            ];
            newSaleRisk = `<span style="color: var(--color-success); font-weight: 800;">RISCO MÍNIMO (ALTAMENTE RECOMENDADO)</span>: Excelente candidato para aquisição de novos lotes, upgrades de empreendimento ou campanhas de indicação. O histórico comprova sólida capacidade financeira. Condições de financiamento facilitadas e sem burocracia podem ser oferecidas sem receio.`;
+       }
+
+       // 11/12/2026: o risco de nova venda segue o veredito (o mesmo da Black list e do SDR).
+       if (scoreVer.nivel && scoreVer.titulo) {
+           const corVer = scoreVer.nivel === "nao" ? "var(--color-danger)" : scoreVer.nivel === "cautela" ? "#f59e0b" : scoreVer.nivel === "novo" ? "#1d4ed8" : "var(--color-success)";
+           const resto = String(newSaleRisk || "").replace(/^<span[^>]*>[\s\S]*?<\/span>:\s*/, "");
+           newSaleRisk = `<span style="color: ${corVer}; font-weight: 800;">${scoreVer.titulo.toUpperCase()}</span>: ${scoreVer.texto}` +
+             (scoreVer.motivos && scoreVer.motivos.length ? ` <em>Motivos: ${scoreVer.motivos.join("; ")}.</em>` : "") +
+             (scoreVer.obs && scoreVer.obs.length ? ` Observação: ${scoreVer.obs.join("; ")}.` : "") + (resto ? "<br>" + resto : "");
        }
 
        let dateAlignmentTip = "";
@@ -18204,24 +18956,15 @@ function formatCpfCnpj(val) {
        const scoreLabelEl = document.getElementById("score-label");
        const scoreCardContainer = document.getElementById("customer-score-card");
        if (scorePointsEl && scoreLabelEl && scoreCardContainer) {
-           scorePointsEl.textContent = score;
-           if (score >= 10) {
-               scoreLabelEl.textContent = "Excelente";
-               scoreLabelEl.style.backgroundColor = "rgba(40, 167, 69, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #105436, #1a7a50)";
-           } else if (score >= 0) {
-               scoreLabelEl.textContent = "Regular";
-               scoreLabelEl.style.backgroundColor = "rgba(23, 162, 184, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #0d6efd, #0dcaf0)";
-           } else if (score >= -14) {
-               scoreLabelEl.textContent = "Moderado";
-               scoreLabelEl.style.backgroundColor = "rgba(255, 193, 7, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #fd7e14, #ffc107)";
-           } else {
-               scoreLabelEl.textContent = "Risco Alto";
-               scoreLabelEl.style.backgroundColor = "rgba(220, 53, 69, 0.8)";
-               scoreCardContainer.style.background = "linear-gradient(135deg, #dc3545, #b02a37)";
-           }
+           // 12/12/2026: sem histórico não mostra os 500 do ponto de partida.
+           scorePointsEl.textContent = scoreRes.semHistorico ? "—" : score;
+           scoreLabelEl.textContent = scoreRes.semHistorico ? "Sem histórico" : scoreRes.faixa;
+           scoreLabelEl.style.backgroundColor = "rgba(255, 255, 255, 0.22)";
+           if (scoreRes.gradiente) scoreCardContainer.style.background = scoreRes.gradiente;
+           scoreCardContainer.title = "Score de 0 a 1000. " + scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ");
+           // 12/12/2026: "Entenda o Score" com todas as regras, os pesos em uso e os pontos do cliente em cada categoria.
+           const regrasEl = document.getElementById("score-regras");
+           if (regrasEl && window.ScoreCliente && window.ScoreCliente.regrasHtml) regrasEl.innerHTML = window.ScoreCliente.regrasHtml(scoreRes);
        }
 
        distRow.innerHTML = `
@@ -18241,6 +18984,7 @@ function formatCpfCnpj(val) {
                  </div>
                  <h3 style="margin: 0 0 10px 0; font-size: 1.2rem; color: #1e293b;">${profileTitle}</h3>
                  <p style="margin: 0; font-size: 0.9rem; color: #475569; line-height: 1.6;">${profileDesc}</p>
+                 ${scoreComposicaoHtml}
                </div>
 
                <!-- Análise Comercial -->
@@ -18788,33 +19532,13 @@ function formatCpfCnpj(val) {
         const domBillId = domBillEl && domBillEl.textContent ? domBillEl.textContent.trim() : null;
         const billIdForPdf = domBillId || billIdToMatch || (dbContract && dbContract.billReceivableId ? dbContract.billReceivableId : (sale.receivableBillId || sale.id));
         
-        console.log("Enviando request de PDF com ID:", billIdForPdf, "para contrato:", billIdToMatch);
-        // Exibir um toast ou alert rápido para debug
-        const toast = document.createElement('div');
-        toast.style = "position:fixed; bottom:20px; right:20px; background:#333; color:#fff; padding:10px 20px; border-radius:5px; z-index:9999;";
-        toast.innerText = "Gerando Extrato PDF para o Título ID: " + billIdForPdf;
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 4000);
-
         SiengeApiService.getCustomerFinancialStatementsPdf(customerId, billIdForPdf)
         .then(res => {
           btnExtrato.innerHTML = '<i data-lucide="file-text"></i> Visualizar Extrato';
           btnExtrato.disabled = false;
           lucide.createIcons();
           
-          console.log("[DEBUG] Resposta PDF Extrato:", res);
-          let originalUrl = null;
-          if (res) {
-             if (res.results && res.results.length > 0) {
-                originalUrl = res.results[0].urlReport || res.results[0].value;
-             } else if (Array.isArray(res) && res.length > 0) {
-                originalUrl = res[0].urlReport || res[0].value || (typeof res[0] === 'string' ? res[0] : null);
-             } else if (res.urlReport || res.value) {
-                originalUrl = res.urlReport || res.value;
-             } else if (typeof res === 'string' && res.startsWith('http')) {
-                originalUrl = res;
-             }
-          }
+          const originalUrl = window.extratoPdfUrl(res);
           
           if (originalUrl) {
              const getDomText = (id) => {
@@ -18838,7 +19562,7 @@ function formatCpfCnpj(val) {
              });
              window.openNamedSiengePdf(originalUrl, fileName);
           } else {
-             alert('Extrato em PDF não disponível para este contrato.');
+             alert(window.extratoPdfMotivo(res, "contrato"));
           }
         })
         .catch(err => {
@@ -19258,6 +19982,8 @@ function formatCpfCnpj(val) {
               : 0;
             
             if (simTableBody) simTableBody.innerHTML = "";
+            // 23/12/2026: boleto da parcela que vence no mês (2ª via ou gera no Sienge), com ou sem vencidas.
+            if (window.BoletoMes && typeof window.BoletoMes.cartao === "function") { try { window.BoletoMes.cartao(); } catch (e) {} }
             const emptyEl = document.getElementById("simulador-empty-msg");
             if (vencidasSimulador.length > 0) {
                if (simTableContainer) simTableContainer.style.display = "block";
@@ -19583,44 +20309,22 @@ function formatCpfCnpj(val) {
     // === FIM NOVA LÓGICA ===
     
     // Perfil de Risco (Varredura Completa do Cliente)
+    // 10/12/2026: o banner segue o mesmo score de 0 a 1000 da aba Comportamento (antes tinha regra própria e podia contradizer).
     const chronicBanner = document.getElementById("chronic-debtor-analysis-banner");
     if (chronicBanner) {
-      let riskLevel = "low";
-      let profileName = "Bom Pagador";
-      let descText = "O cliente apresenta excelente histórico de pagamento.";
-      let iconName = "check-circle";
-      
       const totalPagamentos = paidOnTimeCount + paidInDelayCount;
       const pctEmDia = totalPagamentos > 0 ? Math.round((paidOnTimeCount / totalPagamentos) * 100) : 0;
-      
-      if (mediaPMP <= 5 && globalOverdueCount >= 3 && totalPagamentos >= 1) {
-        riskLevel = "medium";
-        profileName = "Anomalia Financeira (Quebra de Padrão)";
-        descText = `Atenção: Cliente excelente apresentando anomalia recente. Possui histórico muito positivo (PMP Global de ${mediaPMP} dias e ${totalPagamentos} parcelas pagas), porém está com ${globalOverdueCount} vencimentos atuais. Abordagem deve ser consultiva para entender o imprevisto.`;
-        iconName = "info";
-      } else if (distratosCount > 0 || globalOverdueCount >= 5 || mediaPMP > 45 || reparcelamentosCount > 1) {
-        riskLevel = "high";
-        profileName = "Risco Alto (Contumaz / Distratos)";
-        const distratoStr = distratosCount > 0 ? `Possui ${distratosCount} contrato(s) cancelado/distrato, ` : 'Possui ';
-        descText = `Atenção: Cliente problemático. ${distratoStr}${globalOverdueCount} parcelas vencidas e ${reparcelamentosCount} renegociação(ões). Pagou em dia ${pctEmDia}% das vezes. PMP Global: ${mediaPMP} dias.`;
-        iconName = "octagon-alert";
-      } else if (reparcelamentosCount > 0 || globalOverdueCount > 0 || mediaPMP > 10) {
-        riskLevel = "medium";
-        const perfilTitle = reparcelamentosCount > 0 ? "Renegociador Frequente" : "Atraso Pontual";
-        profileName = perfilTitle;
-        const emDiaStr = totalPagamentos > 0 ? `. Pagou em dia: ${pctEmDia}% (${paidOnTimeCount} de ${totalPagamentos})` : '';
-        descText = `Perfil de ${perfilTitle.toLowerCase()}. Fez ${reparcelamentosCount} renegociação(ões). Possui ${globalOverdueCount} atrasos no momento. PMP Global: ${mediaPMP} dias${emDiaStr}.`;
-        iconName = "alert-triangle";
-      } else if (globalQuitadoCount > 0) {
-        profileName = "Bom Pagador VIP (Contratos Quitados)";
-        const emDiaStrVip = totalPagamentos > 0 ? ` e paga ${pctEmDia}% das vezes em dia` : '';
-        descText = `Excelente! O cliente possui ${globalQuitadoCount} contrato(s) totalmente quitado(s)${emDiaStrVip}. PMP Global: ${mediaPMP} dias.`;
-        iconName = "shield-check";
-      } else {
-        const emDiaStrOk = totalPagamentos > 0 ? `Já pagou ${paidOnTimeCount} parcelas em dia (${pctEmDia}% de pontualidade). ` : '';
-        descText = `Cliente com histórico positivo. ${emDiaStrOk}PMP Global: ${mediaPMP} dias.`;
-      }
-      
+      const riskLevel = scoreVer.nivel === "nao" ? "high" : scoreVer.nivel === "cautela" ? "medium" : scoreVer.nivel === "sim" ? "low" : (scoreRes.risco || "medium");
+      const iconName = riskLevel === "high" ? "octagon-alert" : riskLevel === "medium" ? "alert-triangle" : (globalQuitadoCount > 0 ? "shield-check" : "check-circle");
+      const profileName = scoreRes.faixa + " (score " + scoreRes.score + " de 1000)" + (scoreVer.titulo ? " · " + scoreVer.titulo : "");
+      const partes = [];
+      if (totalPagamentos > 0) partes.push(`Pagou em dia ${pctEmDia}% das vezes (${paidOnTimeCount} de ${totalPagamentos})`);
+      else partes.push("Ainda sem parcelas pagas no histórico");
+      if (globalQuitadoCount > 0) partes.push(`${globalQuitadoCount} lote(s) quitado(s)`);
+      if (globalOverdueCount > 0) partes.push(`${globalOverdueCount} parcela(s) vencida(s) hoje`);
+      if (distratosCount > 0) partes.push(`${distratosCount} distrato(s)`);
+      partes.push(`PMP: ${mediaPMP} dias`);
+      const descText = partes.join(" · ") + ".";
       const badgeClass = riskLevel === "high" ? "risk-high" : riskLevel === "medium" ? "risk-medium" : "risk-low";
       // Follow-up do gestor: PMP e renegociações do mesmo Perfil Analítico da ficha.
       AppState.currentFichaPerfil = {
@@ -19628,7 +20332,9 @@ function formatCpfCnpj(val) {
         pmp: mediaPMP,
         renegociacoes: reparcelamentosCount,
         pctEmDia: totalPagamentos > 0 ? pctEmDia : null,
-        perfil: profileName
+        perfil: profileName,
+        score: scoreRes.score,
+        faixa: scoreRes.faixa
       };
 
       chronicBanner.innerHTML = `
@@ -19782,6 +20488,7 @@ function formatCpfCnpj(val) {
   }
   document.getElementById("btn-distrato-page").onclick = () => showDistratoView(customer, sale, clientUnpaid);
   document.getElementById("btn-back-to-details-reneg").onclick = () => {
+    window._renegModoPedido = null;
     sessionStorage.removeItem('currentSubView');
     viewCustomerCard(customerId, saleId);
   };
@@ -19934,7 +20641,7 @@ function formatCpfCnpj(val) {
 window.viewCustomerCard = viewCustomerCard;
 
 function goBackToDashboard() {
-  try { sessionStorage.removeItem("currentSubView"); } catch (e) {}
+  try { sessionStorage.removeItem("currentSubView"); sessionStorage.removeItem("crm_ficha_aberta"); } catch (e) {}
   if (typeof window.leaveDistratoSimulation === "function") window.leaveDistratoSimulation();
   if (window._kmzMapaReturn && typeof window.voltarMapaKmz === "function") {
     window.voltarMapaKmz();
@@ -20015,7 +20722,7 @@ function renderCustomerOccurrences() {
       if (isCancelled && window.currentHistoryFilters.includes('Cancelado')) return true;
       const isReuniao = typeof window.isReuniaoSemanalTerceirizadaCanal === "function"
         && window.isReuniaoSemanalTerceirizadaCanal(occ.canal);
-      if (!isCancelled && !isReuniao && window.currentHistoryFilters.includes(occ.promiseStatus)) return true;
+      if (!isCancelled && !isReuniao && window.promessaComBoleto(occ) && window.currentHistoryFilters.includes(occ.promiseStatus)) return true;
       if (!isCancelled && occ.canal === 'Nota interna' && window.currentHistoryFilters.includes('Nota interna')) return true;
       if (!isCancelled && isReuniao && window.currentHistoryFilters.includes('Reunião Semanal')) return true;
       return false;
@@ -20059,7 +20766,27 @@ function renderCustomerOccurrences() {
     const isWebroBaixa = !!(occ.webroBaixa || (typeof window.isWebroBaixaCanal === "function" && window.isWebroBaixaCanal(occ.canal)));
     const isReuniaoSemanal = !!(typeof window.isReuniaoSemanalTerceirizadaCanal === "function" && window.isReuniaoSemanalTerceirizadaCanal(occ.canal));
     const isFollowupGestor = !!(typeof window.isFollowUpGestorCanal === "function" && window.isFollowUpGestorCanal(occ.canal));
-    if (isNexLocked) {
+    // 10/12/2026: WhatsApp oficial (Conecta Dommus): disparo de template, recusa e resposta do cliente com destaque.
+    const isDommus = String(occ.origem || "") === "dommus" || String(occ.canal || "") === "WhatsApp Dommus" || String(occ.id || "").indexOf("dommus-") === 0;
+    const dommusFalha = isDommus && (String(occ.id || "").indexOf("dommus-falha-") === 0 || /^WHATSAPP DOMMUS N[ÃA]O ENVIADO/i.test(String(occ.text || "")));
+    const dommusResposta = isDommus && !dommusFalha && occ.iniciativa === "Receptivo";
+    // 14/12/2026: registros da renegociação (proposta, aceite, etapas, cancelamento, lançamento) com selo 🤝 e cor própria.
+    // São registros do sistema: não se editam nem se excluem.
+    const isReneg = String(occ.id || "").indexOf("reneg-") === 0 || String(occ.canal || "") === "Renegociação concluída";
+    const renegCancel = isReneg && /CANCELADA|descartada/i.test(String(occ.text || ""));
+    if (isReneg && !isNexLocked) {
+      card.style.setProperty('position', 'relative', 'important');
+      card.style.setProperty('background-color', renegCancel ? '#fef2f2' : '#fff7ed', 'important');
+      card.style.setProperty('border', '1px solid ' + (renegCancel ? '#fecaca' : '#fed7aa'), 'important');
+      card.style.setProperty('border-left', '5px solid ' + (renegCancel ? '#dc2626' : '#ea580c'), 'important');
+
+    } else if (isDommus && !isNexLocked) {
+      card.style.setProperty('position', 'relative', 'important');
+      card.style.setProperty('background-color', dommusFalha ? '#fef2f2' : '#effaf3', 'important');
+      card.style.setProperty('border', '1px solid ' + (dommusFalha ? '#fecaca' : '#a7e8c0'), 'important');
+      card.style.setProperty('border-left', '5px solid ' + (dommusFalha ? '#dc2626' : (dommusResposta ? '#075e54' : '#128c7e')), 'important');
+      card.style.setProperty('box-shadow', '0 1px 4px rgba(18,140,126,0.12)', 'important');
+    } else if (isNexLocked) {
       card.style.setProperty('position', 'relative', 'important');
       card.style.setProperty('background-color', '#fef2f2', 'important');
       card.style.setProperty('border', '1px solid #fecaca', 'important');
@@ -20098,6 +20825,8 @@ function renderCustomerOccurrences() {
     
     // Tags visuais
     let tagsHtml = "";
+    // 14/12/2026: selo da renegociação (antes de "let tagsHtml" quebrava a lista toda).
+    if (isReneg && !isNexLocked) tagsHtml += `<span style="background:${renegCancel ? '#fee2e2' : '#ffedd5'}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color:${renegCancel ? '#991b1b' : '#9a3412'}; font-weight: 700;"><i data-lucide="handshake" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>Renegociação${renegCancel ? " cancelada" : ""}</span>`;
     if (occ.canal) {
       let canalIcon = 'phone';
       if (occ.canal.toLowerCase() === 'whatsapp') canalIcon = 'message-circle';
@@ -20108,9 +20837,10 @@ function renderCustomerOccurrences() {
       else if (isFollowupGestor) canalIcon = 'clipboard-list';
       else if (isWebroBaixa) canalIcon = 'banknote';
       else if (isNexLocked) canalIcon = 'mail';
-      const canalTagBg = isReuniaoSemanal ? '#e0e7ff' : (isFollowupGestor ? '#fae8ff' : 'rgba(0,0,0,0.05)');
-      const canalTagColor = isReuniaoSemanal ? '#3730a3' : (isFollowupGestor ? '#86198f' : (isWebroBaixa ? '#166534' : 'var(--color-text-muted)'));
-      const canalTagWeight = (isReuniaoSemanal || isWebroBaixa || isFollowupGestor) ? '700' : '400';
+      if (isDommus) canalIcon = 'message-circle';
+      const canalTagBg = isDommus ? '#dcfce7' : (isReuniaoSemanal ? '#e0e7ff' : (isFollowupGestor ? '#fae8ff' : 'rgba(0,0,0,0.05)'));
+      const canalTagColor = isDommus ? '#075e54' : (isReuniaoSemanal ? '#3730a3' : (isFollowupGestor ? '#86198f' : (isWebroBaixa ? '#166534' : 'var(--color-text-muted)')));
+      const canalTagWeight = (isDommus || isReuniaoSemanal || isWebroBaixa || isFollowupGestor) ? '700' : '400';
       tagsHtml += `<span style="background: ${canalTagBg}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color: ${canalTagColor}; font-weight: ${canalTagWeight};"><i data-lucide="${canalIcon}" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>${occ.canal}</span>`;
     }
     if (occ.iniciativa) {
@@ -20159,23 +20889,25 @@ function renderCustomerOccurrences() {
         const color = occ.promiseStatus === "Cumprido" ? "var(--color-success)" : "var(--color-danger)";
         statusHtml = `
           <span style="font-size: 0.75rem; font-weight: 700; color: ${color}; background: ${color}15; padding: 2px 8px; border-radius: 4px; border: 1px solid ${color}30;">
-            ${occ.promiseStatus === "Cumprido" ? "\u2705 Cumprido" : "\u274C Quebrado"}
+            ${occ.promiseStatus === "Cumprido" ? "\u2705 Boleto pago" : "\u274C Boleto não pago"}
           </span>
           <span style="font-size: 0.7rem; color: var(--color-text-muted); font-style: italic; margin-left: 6px;">
             (Alterado automaticamente pelo sistema)
           </span>
         `;
+      } else if (!window.promessaComBoleto(occ)) {
+        statusHtml = "";
       } else {
         statusHtml = `
           <select class="filter-select" style="padding:2px 6px; font-size:0.7rem; height: 22px; border-radius: 4px; border: 1px solid #ccc; background: white;" onchange="updatePromiseStatus('${occ.date}', this.value, '${occ.id || ""}')">
-            <option value="Pendente" ${occ.promiseStatus === 'Pendente' ? 'selected' : ''}>\uD83D\uDFE1 Pendente</option>
-            <option value="Cumprido" ${occ.promiseStatus === 'Cumprido' ? 'selected' : ''}>\uD83D\uDFE2 Cumprido</option>
-            <option value="Quebrado" ${occ.promiseStatus === 'Quebrado' ? 'selected' : ''}>\uD83D\uDD34 Quebrado</option>
+            <option value="Pendente" ${occ.promiseStatus === 'Pendente' ? 'selected' : ''}>\uD83D\uDFE1 Aguardando pagamento</option>
+            <option value="Cumprido" ${occ.promiseStatus === 'Cumprido' ? 'selected' : ''}>\uD83D\uDFE2 Pago</option>
+            <option value="Quebrado" ${occ.promiseStatus === 'Quebrado' ? 'selected' : ''}>\uD83D\uDD34 Não pago</option>
           </select>
         `;
       }
       
-      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : "Promessa"));
+      const promiseLabel = envioEmailId ? "Retorno" : (isCheckPay ? "Checar pagamento" : (isWebroBaixa ? "Baixa Webro" : (window.promessaComBoleto(occ) ? "Boleto do Integra" : "📅 Retorno")));
       promiseInlineHtml = `
         <div style="display: flex; align-items: center; gap: 6px;">
           <span style="font-size:0.75rem; font-weight:700;">${promiseLabel}: ${pdStr}</span>
@@ -20208,6 +20940,8 @@ function renderCustomerOccurrences() {
               <i data-lucide="mail" style="width:10px; height:10px;"></i> Abrir Notificações
             </button>
           `);
+      } else if (isReneg) {
+          // registro da renegociação: sem Editar/Excluir/Errata.
       } else if (isWithin24h && isAuthor) {
           btns.push(`
             <button class="btn btn-outline btn-sm" style="padding: 2px 6px; font-size: 0.65rem; display: inline-flex; align-items: center; gap: 2px;" onclick="editOccurrenceReal(${AppState.selectedCustomerId}, '${occ.date}')">
@@ -20255,21 +20989,42 @@ function renderCustomerOccurrences() {
     }
     
     let mainText = occ.text;
+    // WhatsApp Dommus: faixa no topo e a mensagem num balão, sem as linhas em branco repetidas do template (só na tela).
+    let dommusFaixaHtml = "";
+    if (isDommus) {
+      const escD = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";");
+      const bruto = String(occ.text || "").replace(/\r/g, "");
+      const cab = bruto.match(/^WHATSAPP DOMMUS\s*(?:N[ÃA]O ENVIADO\s*)?(\([^)]*\))?\s*(ENVIADO PARA\s+[^:]*)?\s*:\s*/i);
+      const detalhe = cab ? [cab[1] || "", cab[2] && !/^N/i.test(cab[2]) ? cab[2].replace(/^ENVIADO PARA/i, "para").trim() : ""].filter(Boolean).join(" ") : "";
+      const corpo = (cab ? bruto.slice(cab[0].length) : bruto).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+      const faixaCor = dommusFalha ? "#dc2626" : (dommusResposta ? "#075e54" : "#128c7e");
+      const faixaTxt = dommusFalha ? "⚠️ WhatsApp Dommus · NÃO ENVIADO" : (dommusResposta ? "💬 Resposta do cliente pelo WhatsApp Dommus" : "📲 WhatsApp oficial Dommus · Disparo de template · ENVIADO");
+      dommusFaixaHtml = `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; background:${faixaCor}; color:#fff; border-radius:6px; padding:5px 10px; margin:2px 0 6px; font-size:0.75rem; font-weight:700;">
+          <span style="display:inline-flex; align-items:center; gap:5px;"><i data-lucide="message-circle" style="width:13px; height:13px;"></i>${faixaTxt}</span>
+          ${detalhe ? `<span style="font-weight:600; opacity:0.95;">${escD(detalhe)}</span>` : ""}
+        </div>`;
+      mainText = dommusFalha
+        ? `<span style="color:#991b1b;">${escD(corpo)}</span>`
+        : `<div style="background:#dcf8c6; border:1px solid #b7e4a1; border-radius:10px; padding:8px 10px; color:#1f2937; line-height:1.45;">${escD(corpo)}</div>`;
+    }
     if (isCancelled) {
       mainText = `<del style="color: var(--color-text-muted);">${mainText}</del>`;
     }
 
     let repliesHtml = "";
-    if ((isNotaInterna || isFollowupGestor) && occ.replies && occ.replies.length > 0) {
+    const isPedidoLiberacao = String(occ.id || "").indexOf("reneg-lib-") === 0 || String(occ.id || "").indexOf("distrato-doc-") === 0;
+    if ((isNotaInterna || isFollowupGestor || isPedidoLiberacao) && occ.replies && occ.replies.length > 0) {
       repliesHtml = `<div style="margin-top: 8px; border-left: 2px solid ${isFollowupGestor ? 'rgba(162,28,175,0.4)' : 'rgba(245,158,11,0.4)'}; padding-left: 8px; margin-left: 4px; display: flex; flex-direction: column; gap: 6px;">`;
+      const escR = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       occ.replies.forEach(reply => {
         const rDate = new Date(reply.date).toLocaleString('pt-BR');
+        const recusa = reply.tipo === "recusar";
         repliesHtml += `
-          <div style="background: rgba(255,255,255,0.6); padding: 6px 8px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.05); font-size: 0.75rem;">
+          <div style="background: ${recusa ? "#fef2f2" : "rgba(255,255,255,0.6)"}; padding: 6px 8px; border-radius: 4px; border: 1px solid ${recusa ? "#fecaca" : "rgba(0,0,0,0.05)"}; font-size: 0.75rem;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 0.7rem; color: var(--color-text-muted);">
-              <strong>${reply.tipo === "resposta" ? "Resposta · " : ""}${reply.author}</strong> <span>${rDate}</span>
+              <strong>${reply.tipo === "resposta" ? "Resposta · " : ""}${escR(reply.author)}</strong> <span>${rDate}</span>
             </div>
-            <div style="color: #1e293b; white-space: pre-wrap;">${reply.text}</div>
+            <div style="color: ${recusa ? "#991b1b" : "#1e293b"}; white-space: pre-wrap;">${escR(reply.text)}</div>
           </div>
         `;
       });
@@ -20308,6 +21063,7 @@ function renderCustomerOccurrences() {
           </button>` : ''}
         </div>
       </div>
+      ${dommusFaixaHtml}
       <div class="timeline-card-body" style="white-space: pre-wrap; font-size:0.8rem; margin-top: 2px; margin-bottom: 4px; ${isNotaInterna ? 'line-height: 24px; background-image: repeating-linear-gradient(transparent, transparent 23px, rgba(245,158,11,0.2) 23px, rgba(245,158,11,0.2) 24px); background-attachment: local; padding: 0 4px;' : ''}">${pastTextsHtml}${mainText}</div>
       ${typeof window.occurrenceAttachmentsHtml === "function" ? window.occurrenceAttachmentsHtml(occ) : ""}
       ${editInfoHtml}
@@ -20516,7 +21272,7 @@ window.openPromisedInstallmentsModal = function() {
       <div style="flex: 1;">
         <button class="btn btn-outline" onclick="document.querySelectorAll('.prom-modal-check:not(:disabled)').forEach(c => c.checked = false); const ca = document.getElementById('promise-modal-check-all'); if(ca) ca.checked = false;" style="color: #64748b; border-color: #cbd5e1;">Desmarcar todas</button>
       </div>
-      <button class="btn btn-cancel" onclick="document.getElementById('promise-installments-modal').remove()">Cancelar</button>
+      <button class="btn btn-outline" onclick="document.getElementById('promise-installments-modal').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="window.confirmPromiseModalSelection()">Adicionar Selecionadas</button>
     </div>
   `;
@@ -20987,7 +21743,8 @@ async function saveCustomerOccurrence() {
     text: text,
     // Pix Colenci não usa a data de promessa: senão a rotina de promessas marcaria "Quebrado" depois do prazo.
     promiseDate: (canal === "Nota interna" || isProposalReneg || isReuniaoSemanal || isColenciPix) ? null : promiseDate,
-    promiseStatus: (canal === "Nota interna" || isProposalReneg || isReuniaoSemanal || isColenciPix || !promiseDate) ? null : "Pendente",
+    // 11/12/2026: ocorrência comum não tem mais Pendente/Cumprido/Quebrado (só o boleto do Integra): a data é o retorno.
+    promiseStatus: null,
     reminder: (canal === "Nota interna" || isProposalReneg || isWebroBaixa || isReuniaoSemanal || isColenciPix) ? null : reminder,
     canal: canal,
     iniciativa: (canal === "Nota interna" || isProposalReneg || isWebroBaixa || isReuniaoSemanal || isColenciPix) ? null : iniciativa,
@@ -21288,6 +22045,7 @@ ${reqInfoLink}`
       const customGroup = document.getElementById("note-reminder-custom-group");
       if (customGroup) customGroup.style.display = "none";
       if (canalEl) canalEl.value = "";
+      if (typeof window.renegLimparEspecial === "function") window.renegLimparEspecial("");
       const radios = document.querySelectorAll('input[name="note-iniciativa"]');
       radios.forEach(r => r.checked = false);
       AppState.selectedPromisedInstallments = [];
@@ -21349,6 +22107,7 @@ window.validateOccurrenceForm = function() {
   
   if (renegContainer) {
       renegContainer.style.display = (canal === "Proposta de renegociação") ? "block" : "none";
+      if (canal !== "Proposta de renegociação" && typeof window.renegLimparEspecial === "function") window.renegLimparEspecial("");
   }
 
   if (canal === "Nota interna" || canal === "Proposta de renegociação") {
@@ -21778,7 +22537,7 @@ window.editOccurrenceReal = function(customerId, occDate) {
       <textarea id="edit-occ-text" class="form-control" rows="5" style="width:100%;font-size:0.9rem;line-height:1.45;resize:vertical;border-radius:8px;"></textarea>
       ${parcelsHtml}
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
-        <button type="button" class="btn btn-cancel" onclick="window.closeEditOccurrenceModal()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="window.closeEditOccurrenceModal()">Cancelar</button>
         <button type="button" class="btn btn-primary" onclick="window.saveEditedOccurrence()">
           <i data-lucide="save" style="width:14px;height:14px;"></i> Salvar alterações
         </button>
@@ -22043,10 +22802,18 @@ function renegAplicarSinalDescoberto() {
 }
 
 function showRenegotiationView(customer, sale, allUnpaidBills) {
-  if (window._renegotiationBlockedMsg) {
+  // 15/12/2026: modo pedido — o título está bloqueado e o operador simula aqui para pedir a liberação ao gestor.
+  // 23/12/2026: o ADMINISTRADOR PRINCIPAL abre sempre no modo normal (grava a proposta direto, sem pedir liberação).
+  const admPrincipalReneg = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+  const modoPedido = admPrincipalReneg ? null : (window._renegModoPedidoProximo || null);
+  window._renegModoPedidoProximo = null;
+  window._renegModoPedido = modoPedido;
+  if (window._renegotiationBlockedMsg && !modoPedido && !admPrincipalReneg) {
     alert(window._renegotiationBlockedMsg);
     return;
   }
+  setTimeout(() => { if (typeof window.renegModoPedidoUi === "function") window.renegModoPedidoUi(); }, 0);
+  if (!modoPedido) setTimeout(() => { if (typeof window.renegPreencherSimulacaoAprovada === "function") window.renegPreencherSimulacaoAprovada(sale); }, 900);
   window._renegSinalJaPago = false;
   window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
@@ -22588,6 +23355,33 @@ window.renegTituloAtual = function() {
   return String((sale && (sale.receivableBillId || sale.id)) || "");
 };
 
+// 14/12/2026: títulos de teste da renegociação (só administrador). Neles a proposta sai sem o PDF do PIX,
+// o pagamento do sinal é confirmado por um botão (sinalSimulado) e o reparcelamento nunca vai ao Sienge.
+window.RENEG_TITULOS_TESTE = ["4868"];
+window.renegTituloEmTeste = function(titulo) {
+  const t = String(titulo || window.renegTituloAtual() || "");
+  const adm = typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal();
+  return !!(t && adm && window.RENEG_TITULOS_TESTE.indexOf(t) >= 0);
+};
+window.renegConfirmarSinalTeste = async function() {
+  const p = renegPropostaAtual();
+  if (!p || !window.renegTituloEmTeste()) return;
+  const valor = (Number(p.sinalValue) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const ok = typeof window.mouraConfirm === "function"
+    ? await window.mouraConfirm("TESTE: confirmar que o sinal de " + valor + " foi pago?\n\nSó para simular o termo de confissão e as assinaturas. Nada vai para o Sienge.")
+    : confirm("TESTE: confirmar que o sinal de " + valor + " foi pago?");
+  if (!ok) return;
+  const em = new Date().toISOString();
+  p.sinalPago = true; p.sinalPagoEm = em; p.sinalSimulado = true;
+  const tab = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  try {
+    if (tab) await tab.gravar(p.id || renegPropostaId(p.customerId, p.saleId), { sinalPago: true, sinalPagoEm: em, sinalSimulado: true }, { merge: true });
+  } catch (e) { alert("Não consegui gravar a confirmação: " + ((e && e.message) || e)); return; }
+  renegAplicarPropostaNaTela(p, { silencioso: true });
+  renegMontarAvisoProposta(p, true);
+  if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
+};
+
 window.renegModalidadeFoiLiberada = function(mod) {
   const titulo = window.renegTituloAtual();
   if (!titulo || !mod) return false;
@@ -22612,7 +23406,9 @@ window.renegAplicarBloqueioBotao = function() {
   const btn = document.getElementById("btn-renegotiate-page");
   if (!ctx || !btn) return;
   const ped = window.renegExcecaoBloqueio(ctx.saleId);
-  const liberado = !!(ped && ped.status === "liberada");
+  // 23/12/2026: o ADMINISTRADOR PRINCIPAL não pede liberação a si mesmo: o bloqueio fica dispensado e ele grava a proposta direto.
+  const admPrincipal = !!(ctx.bloqueado && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal());
+  const liberado = !!(ped && ped.status === "liberada") || admPrincipal;
   // 03/12/2026: bloqueado, a própria etiqueta do botão diz o que fazer (antes só aparecia ao passar o mouse).
   if (btn._renegHtmlOriginal == null) btn._renegHtmlOriginal = btn.innerHTML;
   const etiqueta = (icone, texto) => {
@@ -22627,7 +23423,8 @@ window.renegAplicarBloqueioBotao = function() {
     btn.classList.remove("is-bloqueado");
     btn.innerHTML = btn._renegHtmlOriginal;
     if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
-    btn.title = ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
+    btn.title = admPrincipal && !(ped && ped.status === "liberada") ? "Bloqueio dispensado: administrador principal (" + (ctx.msg || "renegociação bloqueada") + ")."
+      : ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
     if (btn._renegExcecaoFn && btn.onclick === btn._renegExcecaoFn) btn.onclick = btn._renegOnclickOriginal || null;
     return;
   }
@@ -22674,6 +23471,22 @@ window.pedirLiberacaoRenegociar = function() {
   if (ped && ped.status === "pendente") {
     alert(ctx.msg + "\n\nO pedido de liberação deste título já está com " + quem + ". Quando ele liberar, o botão Renegociar destrava.");
     return;
+  }
+  // 15/12/2026: em vez de digitar a proposta à mão, abre a tela de renegociação para escolher a modalidade e simular.
+  const btnR = document.getElementById("btn-renegotiate-page");
+  if (btnR && typeof btnR._renegOnclickOriginal === "function") {
+    window._renegModoPedidoProximo = { saleId: String(ctx.saleId), customerId: String(ctx.customerId || ""), msg: ctx.msg,
+      recusada: !!(ped && ped.status === "recusada"), recusadaPor: (ped && ped.decididoPor) || "" };
+    const telaAberta = () => { const v = document.getElementById("view-renegotiation"); return !!(v && v.style.display === "block"); };
+    try {
+      btnR._renegOnclickOriginal();
+      if (window._renegModoPedido && telaAberta()) return;
+    } catch (e) {
+      console.warn("[Liberação] erro ao abrir a tela de renegociação:", e);
+      if (window._renegModoPedido && telaAberta()) { window.renegModoPedidoUi(); return; }
+    }
+    window._renegModoPedidoProximo = null;
+    window._renegModoPedido = null;
   }
   let caixa = document.getElementById("reneg-excecao-justificativa");
   if (!caixa) {
@@ -22815,6 +23628,139 @@ window.pedirLiberacaoRenegociar = function() {
     window.renegAplicarBloqueioBotao();
     alert("Pedido enviado " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava.");
   };
+};
+
+/* 15/12/2026: modo pedido da tela de renegociação. Faixa no topo, botão "Enviar simulação ao gestor" no lugar de
+   gravar/gerar a proposta, e o pedido leva a simulação feita (AppState.currentRenegResult). */
+window.renegModoPedidoUi = function() {
+  const view = document.getElementById("view-renegotiation");
+  if (!view) return;
+  let faixa = document.getElementById("reneg-modo-pedido-faixa");
+  const m = window._renegModoPedido;
+  if (!m) { if (faixa) faixa.hidden = true; return; }
+  if (!faixa) {
+    faixa = document.createElement("div");
+    faixa.id = "reneg-modo-pedido-faixa";
+    faixa.className = "reneg-modo-pedido-faixa";
+    view.insertBefore(faixa, view.firstChild);
+  }
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  faixa.innerHTML = `<b>Simulação para pedir liberação</b> · ${esc(m.msg || "Renegociação bloqueada.")}`
+    + (m.recusada ? ` <span>O pedido anterior foi recusado${m.recusadaPor ? " por " + esc(m.recusadaPor) : ""}.</span>` : "")
+    + `<div>Escolha a modalidade e simule o acordo. Nada é gravado nem enviado ao cliente: a simulação vai para ${esc(gestor.nome ? "o gestor " + gestor.nome : "o administrador")} aprovar.</div>`;
+  faixa.hidden = false;
+  const label = document.getElementById("reneg-generate-label");
+  if (label) label.textContent = "Enviar simulação ao gestor";
+  const icon = document.getElementById("reneg-generate-icon");
+  if (icon && icon.getAttribute("data-lucide") !== "send") { icon.setAttribute("data-lucide", "send"); if (window.lucide) { try { lucide.createIcons(); } catch (e) {} } }
+  const btn = document.getElementById("reneg-generate-btn");
+  if (btn) { btn.style.background = "linear-gradient(135deg, #105436, #1a7a4c)"; btn.style.color = "#fff"; }
+};
+
+window.enviarSimulacaoLiberacaoReneg = function() {
+  const m = window._renegModoPedido;
+  if (!m) return;
+  const r = (window.AppState && AppState.currentRenegResult) || null;
+  if (!r || !(Number(r.instQty) > 0) || !(Number(r.installmentValue) > 0)) {
+    alert("Simule o acordo antes de enviar: escolha a modalidade, a entrada e o número de parcelas.");
+    return;
+  }
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  let caixa = document.getElementById("reneg-simulacao-pedido");
+  if (!caixa) {
+    caixa = document.createElement("div");
+    caixa.id = "reneg-simulacao-pedido";
+    caixa.className = "reneg-pedido-justificativa";
+    caixa.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;width:min(560px,100%);border-radius:12px;padding:16px 18px;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;">
+        <strong style="font-size:1.02rem;color:#105436;">Enviar simulação ao gestor</strong>
+        <button type="button" class="btn btn-fechar" data-sp-fechar>Fechar</button>
+      </div>
+      <div data-sp-resumo style="font-size:0.84rem;color:#0f172a;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;margin-bottom:10px;"></div>
+      <label style="font-size:0.8rem;color:#475569;">O que o cliente quer e por quê
+        <textarea data-sp-texto rows="5" placeholder="Ex.: perdeu o emprego, conseguiu trabalho novo e paga a entrada em 10/12..." style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:3px;font-size:0.85rem;"></textarea></label>
+      <p data-sp-ajuda style="margin:8px 0 0;color:#64748b;font-size:0.8rem;"></p>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px;"><button type="button" class="btn btn-primary" data-sp-enviar>Enviar ao gestor</button></div>
+    </div>`;
+    document.body.appendChild(caixa);
+    caixa.querySelector("[data-sp-fechar]").onclick = () => { caixa.hidden = true; };
+  }
+  const nomes = { diluir: "Acordo interno - diluir", somar: "Acordo interno - somar", deslocar: "Acordo interno - deslocar", cartao: "Cartão de crédito" };
+  const cen = r.cenario || (typeof renegCenarioAtual === "function" ? renegCenarioAtual() : "");
+  caixa.querySelector("[data-sp-resumo]").innerHTML = "<b>" + (nomes[cen] || cen || "Acordo") + "</b><br>"
+    + "Entrada " + renegDinheiro(r.sinalValue) + (r.sinalDueStr ? " em " + r.sinalDueStr : "")
+    + " · " + Number(r.instQty) + "× " + renegDinheiro(r.installmentValue)
+    + (r.totalAcordo ? " · total " + renegDinheiro(r.totalAcordo) : "");
+  const area = caixa.querySelector("[data-sp-texto]");
+  const ajuda = caixa.querySelector("[data-sp-ajuda]");
+  area.value = "";
+  ajuda.textContent = (gestor.nome ? "O gestor " + gestor.nome : "O administrador") + " recebe a simulação e o resumo do cliente por e-mail e no Integra e decide se libera.";
+  caixa.hidden = false;
+  const enviar = caixa.querySelector("[data-sp-enviar]");
+  enviar.disabled = false;
+  enviar.onclick = async () => {
+    const texto = String(area.value || "").trim();
+    if (texto.length < 8) { ajuda.textContent = "Escreva a justificativa, com pelo menos uma frase, para o gestor avaliar."; area.focus(); return; }
+    enviar.disabled = true;
+    let pedido;
+    try {
+      pedido = await window.montarResumoLiberacaoReneg(cen || window.RENEG_EXCECAO_MOD, texto);
+    } catch (e) {
+      console.warn("[Liberação] resumo:", e);
+      enviar.disabled = false;
+      ajuda.textContent = "Não foi possível montar o pedido: " + ((e && e.message) || e);
+      return;
+    }
+    pedido.modalidade = window.RENEG_EXCECAO_MOD;
+    pedido.modalidadeNome = "Renegociação como exceção (acordo quebrado)";
+    pedido.modalidadeSimulada = cen;
+    pedido.motivoBloqueio = m.msg;
+    pedido.titulo = m.saleId;
+    if (pedido.proposta) pedido.proposta.simuladaNoIntegra = true;
+    pedido.simulacao = { cenario: cen, sinal: Number(r.sinalValue) || 0, sinalData: r.sinalDueStr || "", parcelas: Number(r.instQty) || 0,
+      valorParcela: Number(r.installmentValue) || 0, primeiraData: r.firstDueDate || "" };
+    try { await window.salvarPedidoLiberacaoReneg(pedido); } catch (e) { console.warn("Pedido gravado só neste navegador:", e); }
+    window.avisarGestorLiberacaoReneg(pedido.id);
+    caixa.hidden = true;
+    window._renegModoPedido = null;
+    const voltar = document.getElementById("btn-back-to-details-reneg");
+    if (voltar) voltar.click();
+    setTimeout(() => { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }, 400);
+    alert("Simulação enviada " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava com esta simulação.");
+  };
+  setTimeout(() => area.focus(), 50);
+};
+
+/* 15/12/2026: liberada a exceção, a tela abre com a simulação que o gestor aprovou (uma vez por título nesta sessão). */
+window.renegPreencherSimulacaoAprovada = function(sale) {
+  const t = String((sale && (sale.receivableBillId || sale.id)) || "");
+  const ped = t ? window.renegExcecaoBloqueio(t) : null;
+  const sim = ped && ped.status === "liberada" && ped.simulacao;
+  if (!sim) return;
+  window._renegSimAplicada = window._renegSimAplicada || {};
+  if (window._renegSimAplicada[ped.id]) return;
+  window._renegSimAplicada[ped.id] = true;
+  try {
+    const sel = document.getElementById("reneg-payment-method");
+    if (sel && sim.cenario && [...sel.options].some((o) => o.value === sim.cenario && !o.disabled) && sel.value !== sim.cenario) {
+      sel.value = sim.cenario;
+      if (typeof onRenegPaymentMethodChange === "function") onRenegPaymentMethodChange();
+    }
+    const qtd = document.getElementById("reneg-installments-qty");
+    if (qtd && sim.parcelas && [...qtd.options].some((o) => String(o.value) === String(sim.parcelas))) qtd.value = String(sim.parcelas);
+    const sv = document.getElementById("reneg-sinal-valor");
+    if (sv && sim.sinal > 0) { sv.value = renegNumBr(sim.sinal, 2); window._renegSinalModo = "valor"; }
+    if (typeof calculateRenegotiation === "function") calculateRenegotiation();
+    const view = document.getElementById("view-renegotiation");
+    if (view) {
+      let aviso = document.getElementById("reneg-sim-aprovada");
+      if (!aviso) { aviso = document.createElement("div"); aviso.id = "reneg-sim-aprovada"; aviso.className = "reneg-modo-pedido-faixa is-ok"; view.insertBefore(aviso, view.firstChild); }
+      aviso.textContent = "Liberado por " + (ped.decididoPor || "o gestor") + " com a simulação: entrada " + renegDinheiro(sim.sinal)
+        + (sim.sinalData ? " em " + sim.sinalData : "") + " · " + sim.parcelas + "× " + renegDinheiro(sim.valorParcela) + ". Confira os valores antes de gravar a proposta.";
+      aviso.hidden = false;
+    }
+  } catch (e) { console.warn("[Liberação] preencher simulação aprovada:", e); }
 };
 
 window.atualizarAlertaModalidadeReneg = function() {
@@ -23043,6 +23989,7 @@ window.renegKpisDoPedido = function(p) {
 };
 
 window.pintarPedidosLiberacaoReneg = function() {
+  if (typeof window.pintarRespostasLiberacaoReneg === "function") { try { window.pintarRespostasLiberacaoReneg(); } catch (e) {} }
   // Pedido de exceção decidido com a ficha aberta: destrava (ou mantém) o botão Renegociar na hora.
   if (typeof window.renegAplicarBloqueioBotao === "function") { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }
   const fab = document.getElementById("reneg-pedido-fab");
@@ -23051,7 +23998,8 @@ window.pintarPedidosLiberacaoReneg = function() {
   const admin = pendentes.length > 0 || (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
   if (fab) {
     fab.hidden = !(admin && pendentes.length);
-    fab.classList.toggle("is-pisca", !!(admin && pendentes.length));
+    // 15/12/2026: pedido aguardando a resposta do operador não pisca para o gestor.
+    fab.classList.toggle("is-pisca", !!(admin && pendentes.some((p) => p.aguardando !== "operador")));
     fab.textContent = pendentes.length === 1 ? "1 liberação de acordo" : (pendentes.length + " liberações de acordo");
   }
   if (!painel || painel.hidden) return;
@@ -23084,7 +24032,7 @@ window.pintarPedidosLiberacaoReneg = function() {
     const motivoBloq = p.modalidade === window.RENEG_EXCECAO_MOD
       ? `<p style="margin:0 0 8px;font-size:0.8rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p>` : "";
     const proposta = pr ? motivoBloq + tab([
-      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : esc(nomesMod[pr.cenario] || ("Acordo interno - " + (pr.cenario || p.modalidade))) + (pr.simuladaNoIntegra ? " · simulada no Integra" : "")],
       ["Total a renegociar", pr.totalRenegociar ? renegDinheiro(pr.totalRenegociar) : "—"],
       ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
       ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
@@ -23124,9 +24072,24 @@ window.pintarPedidosLiberacaoReneg = function() {
         </div>
       </div>
       <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-        <button type="button" class="btn btn-cancel" onclick="window.decidirLiberacaoReneg('${id}','recusada')">Recusar</button>
-        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
+      ${window.renegConversaHtml(p)}
+      <div class="rl-arg" id="rl-arg-${id}" hidden>
+        <label for="rl-arg-txt-${id}">Argumente com o operador ou escreva o motivo da recusa</label>
+        <textarea id="rl-arg-txt-${id}" rows="3" placeholder="Ex.: tente um sinal maior; o cliente já quebrou acordo antes…"></textarea>
+        <div class="rl-arg-acoes">
+          <span class="rl-arg-msg" id="rl-arg-msg-${id}"></span>
+          <button type="button" class="btn btn-outline rl-arg-voltar" onclick="window.renegArgumentoAbrir('${id}')" title="Fechar sem enviar">Voltar</button>
+          <button type="button" class="btn btn-outline" onclick="window.renegConversaEnviar('${id}','argumentar')" title="O pedido continua aberto e o operador responde">Enviar ao operador</button>
+          <button type="button" class="btn btn-cancel" onclick="window.renegConversaEnviar('${id}','recusar')">Recusar de vez</button>
+        </div>
+      </div>
+      <div class="rl-dec" id="rl-dec-${id}">
+        ${p.aguardando === "gestor" && (p.conversa || []).some((m) => m && m.tipo === "argumentar")
+          // 15/12/2026: o gestor já combinou a condição e o operador respondeu: um OK só, que libera e encerra a conversa.
+          ? `<span class="rl-dec-dica">O operador respondeu ao que você combinou. OK libera o acordo nessa condição e encerra a conversa.</span>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">OK</button>`
+          : `<button type="button" class="btn btn-cancel" onclick="window.renegArgumentoAbrir('${id}')">Recusar</button>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>`}
       </div>
     </article>`;
   }).join("");
@@ -23140,6 +24103,21 @@ window.pintarPedidosLiberacaoReneg = function() {
   if (window.lucide) lucide.createIcons();
 };
 
+/* URL do extrato em PDF na resposta do Sienge (results[0].urlReport/value, lista ou texto). */
+window.extratoPdfUrl = function(res) {
+  if (!res) return null;
+  if (res.results && res.results.length) return res.results[0].urlReport || res.results[0].value || null;
+  if (Array.isArray(res) && res.length) return res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+  if (res.urlReport || res.value) return res.urlReport || res.value;
+  if (typeof res === "string" && res.startsWith("http")) return res;
+  return null;
+};
+/* Texto para o operador quando o Sienge não devolve o extrato: mostra o motivo que o Sienge deu. */
+window.extratoPdfMotivo = function(res, oQue) {
+  const erro = res && res.erro ? String(res.erro).replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  return "Extrato em PDF não disponível para este " + (oQue || "título") + "." + (erro ? " Sienge: " + erro : "");
+};
+
 window.extratoPedidoLiberacao = async function(id, btn) {
   const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
   if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
@@ -23148,12 +24126,8 @@ window.extratoPedidoLiberacao = async function(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
   try {
     const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
-    let url = null;
-    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
-    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
-    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
-    else if (typeof res === "string" && res.startsWith("http")) url = res;
-    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const url = window.extratoPdfUrl(res);
+    if (!url) { if (janela) janela.close(); alert(window.extratoPdfMotivo(res, "título")); return; }
     const nome = typeof window.buildFichaPdfFilename === "function"
       ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
       : "Extrato " + p.titulo + ".pdf";
@@ -23173,6 +24147,187 @@ window.fichaPedidoLiberacao = function(id) {
   const painel = document.getElementById("reneg-pedido-painel");
   if (painel) painel.hidden = true;
   window.viewCustomerCard(p.customerId, p.titulo);
+};
+
+/* 15/12/2026: Recusar abre a conversa com o operador. "Enviar ao operador" mantém o pedido aberto e o operador
+   responde (botão "Resposta do gestor"); "Recusar de vez" fecha com o motivo. Grava pelo servidor
+   (api/_lib/reneg-liberacao-conversa.js), que confere quem é o gestor e quem é o operador do pedido. */
+window.renegConversaHtml = function(p) {
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const conv = Array.isArray(p && p.conversa) ? p.conversa : [];
+  const aviso = p && p.status === "pendente" && p.aguardando
+    ? `<div class="rl-conv-aguarda">${p.aguardando === "operador" ? "Aguardando a resposta do operador" : "O operador respondeu: falta a decisão do gestor"}</div>` : "";
+  if (!conv.length) return aviso;
+  return `<div class="rl-conv"><div class="rl-conv-tit">Conversa com o operador</div>${aviso}${conv.map((m) => `<div class="rl-msg is-${m.papel === "operador" ? "op" : "gest"}">
+      <div class="rl-msg-quem">${esc(m.nome || m.email || "")} · ${m.papel === "operador" ? "operador" : "gestor"}${m.tipo === "recusar" ? " · recusou" : ""} · ${m.em ? new Date(m.em).toLocaleString("pt-BR") : ""}</div>
+      <div class="rl-msg-txt">${esc(m.texto || "(sem motivo escrito)")}</div></div>`).join("")}</div>`;
+};
+
+window.renegArgumentoAbrir = function(id) {
+  const box = document.getElementById("rl-arg-" + id);
+  if (!box) return;
+  box.hidden = !box.hidden;
+  // 15/12/2026: com a caixa aberta, os botões dela substituem Recusar/Liberar (uma fileira só).
+  const dec = document.getElementById("rl-dec-" + id);
+  if (dec) dec.hidden = !box.hidden;
+  if (!box.hidden) { const t = document.getElementById("rl-arg-txt-" + id); if (t) t.focus(); }
+};
+
+window.renegConversaEnviar = async function(id, acao) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p) return;
+  const txt = document.getElementById((acao === "responder" ? "rl-resp-txt-" : "rl-arg-txt-") + id);
+  const msgEl = document.getElementById((acao === "responder" ? "rl-resp-msg-" : "rl-arg-msg-") + id);
+  const texto = String((txt && txt.value) || "").trim();
+  const dizer = (m, erro) => { if (msgEl) { msgEl.textContent = m; msgEl.style.color = erro ? "#b91c1c" : "#105436"; } };
+  if (acao !== "recusar" && texto.length < 5) { dizer("Escreva a mensagem.", true); if (txt) txt.focus(); return; }
+  if (acao === "recusar" && !texto && !confirm("Recusar sem escrever o motivo para o operador?")) return;
+  if (window._renegConversaEnviando) return;
+  window._renegConversaEnviando = true;
+  dizer("Enviando…");
+  try {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const r = await fetch("/api/reneg-liberacao-conversa", { method: "POST", headers, body: JSON.stringify({ id, acao, texto }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error((j && j.error) || ("Erro " + r.status));
+    p.conversa = (Array.isArray(p.conversa) ? p.conversa : []).concat([j.mensagem]);
+    p.aguardando = j.aguardando || "";
+    // 15/12/2026: a mensagem já foi gravada pelo servidor como resposta na ocorrência do pedido; aqui só atualiza a tela.
+    if (j.resposta && window.AppState && AppState.notes) {
+      const lst = AppState.notes[j.resposta.customerId] || [];
+      const occ = lst.find((n) => n && n.id === j.resposta.notaId);
+      if (occ) {
+        occ.replies = (occ.replies || []).concat([j.resposta.reply]);
+        occ.updatedAt = j.resposta.updatedAt;
+        try { localStorage.setItem("crm_moura_notes", JSON.stringify(AppState.notes)); } catch (e) {}
+        if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === j.resposta.customerId) renderCustomerOccurrences();
+      }
+    }
+    if (j.status === "recusada") {
+      const u = (window.AppState && AppState.currentUser) || {};
+      p.status = "recusada"; p.decididoEm = Date.now(); p.decididoPor = u.name || u.email || "";
+      // A recusa fica na própria ocorrência do pedido (resposta "RECUSADO"); só cria registro separado se não achou o pedido.
+      if (!j.resposta) window.registrarOcorrenciaLiberacaoReneg(p, "recusada");
+      if (typeof renegAplicarFaixaModalidade === "function" && document.getElementById("reneg-payment-method")) { try { renegAplicarFaixaModalidade(); } catch (e) {} }
+    }
+    window.gravarPedidosLiberacaoLocal();
+    window.pintarPedidosLiberacaoReneg();
+    window.pintarRespostasLiberacaoReneg();
+    const ok = acao === "argumentar" ? "Mensagem enviada ao operador. O pedido continua aberto." : (acao === "responder" ? "Resposta enviada ao gestor." : "Pedido recusado e o operador avisado.");
+    if (window.showToast) window.showToast(ok, "success");
+  } catch (e) {
+    dizer("Não foi possível enviar: " + ((e && e.message) || e), true);
+  } finally {
+    window._renegConversaEnviando = false;
+  }
+};
+
+/* 15/12/2026: OK do operador ao combinado do gestor (resposta curta; do lado do gestor aparece um OK só). */
+window.renegConversaOk = function(id) {
+  const txt = document.getElementById("rl-resp-txt-" + id);
+  if (txt && String(txt.value || "").trim().length < 5) txt.value = "OK, de acordo.";
+  return window.renegConversaEnviar(id, "responder");
+};
+
+/** Lado do operador: pedidos dele em que o gestor escreveu e aguarda resposta. */
+window.renegRespostasPendentes = function() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  const eu = String(u.email || "").trim().toLowerCase();
+  if (!eu) return [];
+  return (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && p.aguardando === "operador" && String(p.operadorEmail || "").toLowerCase() === eu)
+    .sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+};
+
+/** 15/12/2026: decisões (liberada/recusada) dos pedidos do operador nos últimos 7 dias. */
+window.renegDecisoesRecentes = function() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  const eu = String(u.email || "").trim().toLowerCase();
+  if (!eu) return [];
+  const desde = Date.now() - 7 * 864e5;
+  return (window._renegPedidos || []).filter((p) => p && (p.status === "liberada" || p.status === "recusada") && String(p.operadorEmail || "").toLowerCase() === eu && (Number(p.decididoEm) || 0) > desde)
+    .sort((a, b) => (b.decididoEm || 0) - (a.decididoEm || 0));
+};
+
+/* 15/12/2026: resposta nova do gestor (mensagem ou decisão) abre o pop-up sozinho para o operador que pediu.
+   Visto = id + tamanho da conversa + status; a 1ª leitura do navegador só marca, sem abrir. */
+window.renegAutoAbrirRespostas = function() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  if (!String(u.email || "").trim()) return;
+  const pend = window.renegRespostasPendentes();
+  const dec = window.renegDecisoesRecentes();
+  const chave = (p) => String(p.id) + "|" + (Array.isArray(p.conversa) ? p.conversa.length : 0) + "|" + p.status;
+  let vistos = null;
+  try { vistos = JSON.parse(localStorage.getItem("crm_reneg_resp_vistos") || "null"); } catch (e) { vistos = null; }
+  const primeira = !Array.isArray(vistos);
+  const set = new Set(primeira ? [] : vistos);
+  // 1ª vez neste navegador: abre só o que aguarda a resposta do operador (decisões antigas ficam como vistas).
+  const novos = (primeira ? pend : pend.concat(dec)).filter((p) => !set.has(chave(p)));
+  pend.concat(dec).forEach((p) => set.add(chave(p)));
+  try { localStorage.setItem("crm_reneg_resp_vistos", JSON.stringify([...set].slice(-300))); } catch (e) {}
+  if (!novos.length) return;
+  if (typeof window.PopupAtivo === "function" && window.PopupAtivo("reneg-resposta-operador") === false) return;
+  window._renegDecisoesMostrar = dec.filter((p) => novos.includes(p)).map((p) => p.id);
+  window.abrirRespostasLiberacaoReneg();
+};
+
+window.pintarRespostasLiberacaoReneg = function() {
+  if (!window._renegAutoAbrindo) { window._renegAutoAbrindo = true; try { window.renegAutoAbrirRespostas(); } catch (e) {} window._renegAutoAbrindo = false; }
+  const lista = window.renegRespostasPendentes();
+  const decs = (window.renegDecisoesRecentes() || []).filter((p) => (window._renegDecisoesMostrar || []).includes(p.id));
+  const fab = document.getElementById("reneg-resposta-fab");
+  if (fab) {
+    fab.hidden = !lista.length;
+    fab.classList.toggle("is-pisca", lista.length > 0);
+    fab.textContent = lista.length === 1 ? "1 resposta do gestor" : (lista.length + " respostas do gestor");
+  }
+  const painel = document.getElementById("reneg-resposta-painel");
+  if (!painel || painel.hidden) return;
+  if (!lista.length && !decs.length) { painel.hidden = true; return; }
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cardsDec = decs.map((p) => {
+    const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const ok = p.status === "liberada";
+    return `<article class="rl-resp-card">
+      <div class="rl-resp-topo"><div><strong>${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</strong>
+        <div class="rl-resp-sub">${esc(p.modalidadeNome || p.modalidade || "")}${p.decididoPor ? " · " + (ok ? "liberado" : "recusado") + " por " + esc(p.decididoPor) : ""}${p.decididoEm ? " em " + new Date(p.decididoEm).toLocaleString("pt-BR") : ""}</div></div>
+        <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}'); document.getElementById('reneg-resposta-painel').hidden=true">Abrir ficha</button></div>
+      <div class="rl-conv-aguarda" style="background:${ok ? "#dcfce7;color:#14532d" : "#fee2e2;color:#991b1b"}">${ok ? "✓ Acordo liberado pelo gestor: pode seguir com a renegociação." : "Pedido recusado pelo gestor."}</div>
+      ${window.renegConversaHtml(Object.assign({}, p, { aguardando: "" }))}
+    </article>`;
+  }).join("");
+  const cards = lista.map((p) => {
+    const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const pr = p.proposta;
+    const resumo = pr ? `Sinal ${renegDinheiro(pr.sinal)} · ${pr.parcelas || 0}× de ${renegDinheiro(pr.valorParcela)}${pr.totalAcordo ? " · total " + renegDinheiro(pr.totalAcordo) : ""}` : "";
+    return `<article class="rl-resp-card">
+      <div class="rl-resp-topo"><div><strong>${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</strong>
+        <div class="rl-resp-sub">${esc(p.modalidadeNome || p.modalidade || "")}${p.criadoEm ? " · pedido em " + new Date(p.criadoEm).toLocaleString("pt-BR") : ""}${p.gestorNome ? " · gestor " + esc(p.gestorNome) : ""}</div>
+        ${resumo ? `<div class="rl-resp-sub">${esc(resumo)}</div>` : ""}</div>
+        <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}'); document.getElementById('reneg-resposta-painel').hidden=true">Abrir ficha</button></div>
+      <div class="rl-msg is-op"><div class="rl-msg-quem">Sua justificativa</div><div class="rl-msg-txt">${esc(p.justificativa || "")}</div></div>
+      ${window.renegConversaHtml(Object.assign({}, p, { aguardando: "" }))}
+      <label class="rl-resp-lab" for="rl-resp-txt-${id}">Sua resposta ao gestor</label>
+      <textarea id="rl-resp-txt-${id}" class="rl-resp-txt" rows="3" placeholder="Explique ao gestor, traga o novo combinado com o cliente…"></textarea>
+      <div class="rl-arg-acoes"><span class="rl-arg-msg" id="rl-resp-msg-${id}"></span>
+        <button type="button" class="btn btn-outline" onclick="window.renegConversaOk('${id}')" title="Responde OK ao gestor; ele só confirma e encerra">OK</button>
+        <button type="button" class="btn btn-primary" onclick="window.renegConversaEnviar('${id}','responder')">Responder ao gestor</button></div>
+    </article>`;
+  }).join("");
+  painel.innerHTML = `<div role="dialog" aria-modal="true" class="rl-resp-caixa">
+      <div class="rl-resp-cab"><strong>Respostas do gestor sobre seus pedidos de liberação (${lista.length + decs.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-resposta-painel').hidden=true; window._renegDecisoesMostrar=[];">Fechar</button></div>
+      <div class="rl-resp-corpo">${cardsDec}${cards}</div></div>`;
+};
+
+window.abrirRespostasLiberacaoReneg = function() {
+  const painel = document.getElementById("reneg-resposta-painel");
+  if (!painel) return;
+  if (painel.parentElement !== document.body) document.body.appendChild(painel);
+  painel.hidden = false;
+  window.pintarRespostasLiberacaoReneg();
 };
 
 window.abrirPainelLiberacaoReneg = function() {
@@ -23413,9 +24568,10 @@ function renegFuturasOrdenadas(bills) {
 }
 
 window.RENEG_MODALIDADE_PADRAO = {
-  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
-  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
-  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
+  // 15/12/2026: sinalMinValor = piso da entrada em R$ (vale o maior entre o percentual e este valor).
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30, sinalMinValor: 500 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110, sinalMinValor: 500 },
+  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6, sinalMinValor: 500 }
 };
 
 window.renegModalidadesConfig = function() {
@@ -23477,18 +24633,66 @@ function renegFmtPct(p) {
   return n.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
 
-/** Valor fechado do sinal: fica na alçada e pode baixar até 1 ponto percentual do mínimo, para arredondar. */
-function renegLerSinal(grossDebt, minPct, maxPct) {
+/** 15/12/2026: percentual mínimo efetivo da entrada: o maior entre o % da alçada e o piso em R$ (limitado à dívida).
+    Arredonda para cima em 2 casas, para a lista cair no valor do piso (ex.: R$ 500 de R$ 1.200 = 41,67%). */
+function renegSinalMinEfetivo(grossDebt, minPct, valorMin) {
+  const bruto = Number(grossDebt) || 0;
+  const pct = Math.max(0, Number(minPct) || 0);
+  const v = Math.max(0, Number(valorMin) || 0);
+  if (!(bruto > 0.009) || !(v > 0.009)) return pct;
+  const pctValor = Math.min(100, Math.ceil(v / bruto * 10000 - 1e-6) / 100);
+  return Math.max(pct, pctValor);
+}
+window.renegSinalMinEfetivo = renegSinalMinEfetivo;
+
+/** 22/12/2026: sinal pago por BOLETO. Não fraciona: o sinal são as N parcelas vencidas mais antigas, inteiras,
+    pelo valor corrigido (com o desconto de encargos da tela). N = % mínimo da alçada × parcelas marcadas,
+    arredondado pela regra da matemática (0,9 → 1; 1,2 → 1; 1,55 → 2), no mínimo 1. O piso em R$ não vale aqui. */
+function renegSinalPorBoleto(bills, pctMin, discountPct) {
+  const lista = Array.isArray(bills) ? bills : [];
+  const vencidas = lista.filter((b) => b && b.isOverdue)
+    .sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")) || (Number(a.installmentNum) || 0) - (Number(b.installmentNum) || 0));
+  const bruto = lista.length * (Math.max(0, Number(pctMin) || 0) / 100);
+  const n = Math.min(vencidas.length, Math.max(1, Math.round(bruto + 1e-9)));
+  const desc = Math.min(100, Math.max(0, Number(discountPct) || 0)) / 100;
+  const parcelas = vencidas.slice(0, n).map((b) => {
+    const base = Number(b.value) || 0;
+    const cor = Number(b.computedCorrected) || base;
+    return {
+      installmentId: b.installmentId != null ? String(b.installmentId) : "",
+      numero: b.installmentNum != null ? String(b.installmentNum) : (b.installmentNumber != null ? String(b.installmentNumber) : ""),
+      vencimento: String(b.dueDate || "").slice(0, 10),
+      valor: Math.round((base + (cor - base) * (1 - desc)) * 100) / 100
+    };
+  });
+  const valor = Math.round(parcelas.reduce((a, p) => a + p.valor, 0) * 100) / 100;
+  return { n: parcelas.length, calculo: bruto, parcelas: parcelas, valor: valor, semVencidas: !vencidas.length };
+}
+window.renegSinalPorBoleto = renegSinalPorBoleto;
+window.renegSinalFormaAtual = function() {
+  const el = document.getElementById("reneg-sinal-forma");
+  return el && el.value === "boleto" ? "boleto" : "pix";
+};
+
+/** Valor fechado do sinal: fica na alçada e pode baixar até 1 ponto percentual do mínimo, para arredondar.
+    15/12/2026: com o piso em R$ (opts.valorMin) mandando, o mínimo é o próprio valor (sem a folga de 1%). */
+function renegLerSinal(grossDebt, minPct, maxPct, opts) {
+  opts = opts || {};
   const bruto = Number(grossDebt) || 0;
   const minimo = Math.max(0, Number(minPct) || 0);
   const maximo = Math.max(minimo, Number(maxPct) || 100);
-  const piso = Math.max(0, minimo - 1);
+  const pctAlcada = opts.pctAlcada != null ? Math.max(0, Number(opts.pctAlcada) || 0) : minimo;
+  const valorPiso = Math.min(bruto, Math.max(0, Number(opts.valorMin) || 0));
+  const pisoManda = valorPiso > 0.009 && valorPiso > Math.round(bruto * (pctAlcada / 100) * 100) / 100 + 0.004;
+  const piso = pisoManda ? minimo : Math.max(0, minimo - 1);
   const sel = document.getElementById("reneg-sinal-pct");
   const inp = document.getElementById("reneg-sinal-valor");
   const faixa = document.getElementById("reneg-sinal-faixa");
   const pctLista = Number(sel && sel.value);
   let pct = Number.isFinite(pctLista) ? pctLista : minimo;
   let valor = Math.round(bruto * (pct / 100) * 100) / 100;
+  // Na opção mínima com o piso em R$ mandando, a entrada é o próprio piso (41,67% de R$ 1.200 daria R$ 500,04).
+  if (pisoManda && pct <= minimo + 0.001) valor = Math.round(valorPiso * 100) / 100;
   let aviso = "";
   let ok = true;
   if (window._renegSinalModo === "valor" && inp && bruto > 0.009) {
@@ -23498,11 +24702,13 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       aviso = "Informe o valor do sinal.";
     } else {
       const centavos = Math.round(digitado * 100) / 100;
-      const minVal = Math.round(bruto * (piso / 100) * 100) / 100;
+      const minVal = pisoManda ? Math.round(valorPiso * 100) / 100 : Math.round(bruto * (piso / 100) * 100) / 100;
       const maxVal = Math.round(bruto * (maximo / 100) * 100) / 100;
       if (centavos + 0.001 < minVal || centavos - 0.001 > maxVal) {
         ok = false;
-        aviso = "Esse valor sai da alçada. O sinal precisa ser de pelo menos " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%)" + (maximo < 100 ? " e no máximo " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%)" : "") + ". O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
+        aviso = pisoManda
+          ? "Esse valor sai da alçada. A entrada mínima é de " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + ": o percentual da alçada (" + renegFmtPct(pctAlcada) + "%) daria só " + (Math.round(bruto * pctAlcada) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + "."
+          : "Esse valor sai da alçada. O sinal precisa ser de pelo menos " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%)" + (maximo < 100 ? " e no máximo " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%)" : "") + ". O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
       } else {
         valor = centavos;
         pct = bruto > 0.009 ? (valor / bruto) * 100 : 0;
@@ -23516,6 +24722,9 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
     if (aviso) {
       faixa.textContent = aviso;
       faixa.style.color = "#b91c1c";
+    } else if (pisoManda) {
+      faixa.textContent = "Entrada mínima de " + valorPiso.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + (valorPiso + 0.009 < bruto ? "" : " (a dívida inteira)") + ": o percentual da alçada (" + renegFmtPct(pctAlcada) + "%) daria só " + (Math.round(bruto * pctAlcada) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + "." + (window._renegSinalModo === "valor" ? " Equivale a " + renegFmtPct(pct) + "% do total." : "");
+      faixa.style.color = "#92400e";
     } else if (window._renegSinalModo === "valor" && bruto > 0.009) {
       faixa.textContent = "Equivale a " + renegFmtPct(pct) + "% do total. Alçada a partir de " + renegFmtPct(minimo) + "%, com folga até " + renegFmtPct(piso) + "% para valor fechado.";
       faixa.style.color = "#64748b";
@@ -23529,6 +24738,7 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
   if (!ok && window._renegSinalModo === "valor") {
     pct = Number.isFinite(pctLista) ? pctLista : minimo;
     valor = Math.round(bruto * (pct / 100) * 100) / 100;
+    if (pisoManda && pct <= minimo + 0.001) valor = Math.round(valorPiso * 100) / 100;
   }
   return { pct: pct, valor: valor, ok: ok };
 }
@@ -23558,11 +24768,13 @@ function renegPreencherSinal(min, max) {
   const cur = Number(sel.value);
   const values = [];
   for (let p = Math.ceil(lo); p <= Math.floor(hi); p += 5) values.push(p);
-  if (!values.length || values[0] !== Math.round(lo)) values.unshift(Math.round(lo));
+  // 15/12/2026: mínimo quebrado (piso em R$, ex.: 41,67%) entra exato, para a entrada cair no piso.
+  const loOpt = Math.abs(lo - Math.round(lo)) > 0.001 ? Math.round(lo * 100) / 100 : Math.round(lo);
+  if (!values.length || values[0] !== loOpt) values.unshift(loOpt);
   if (values[values.length - 1] !== Math.round(hi)) values.push(Math.round(hi));
   const uniq = [...new Set(values)].filter((v) => v + 0.001 >= lo && v - 0.001 <= hi).sort((a, b) => a - b);
   if (!uniq.length) uniq.push(Math.round(lo));
-  sel.innerHTML = uniq.map((v) => `<option value="${v}">${v}%</option>`).join("");
+  sel.innerHTML = uniq.map((v) => `<option value="${v}">${renegFmtPct(v)}%</option>`).join("");
   let pick = uniq.find((v) => v === cur);
   if (pick == null) pick = uniq.find((v) => v >= cur) || uniq[uniq.length - 1];
   sel.value = String(pick);
@@ -23675,15 +24887,34 @@ function renegSituacaoContrato(sale) {
   };
 }
 
+function renegContratoSemFuturas() {
+  const bills = typeof g_renegBills !== "undefined" ? g_renegBills : [];
+  return Array.isArray(bills) && bills.length > 0 && renegFuturasOrdenadas(bills).length === 0;
+}
+
 function renegAplicarFaixaModalidade() {
   const mods = window.renegModalidadesConfig();
   const parcelasContrato = renegParcelasDoContrato(g_renegSale);
   const pctPago = renegPctPagoContrato(g_renegSale);
   const pmp = window.currentCustomerStats ? (window.currentCustomerStats.pmp || 0) : 0;
   const acordos = window.renegContarAcordos(parcelasContrato.length ? { installments: parcelasContrato } : g_renegSale);
-  const perm = window.renegModalidadePermitida(mods, pctPago, pmp, acordos);
+  let perm = window.renegModalidadePermitida(mods, pctPago, pmp, acordos);
+  // 14/12/2026: contrato sem nenhuma parcela a vencer: não há onde somar, diluir ou deslocar. O saldo depois do sinal
+  // é parcelado num acordo separado, na taxa do contrato (Tabela Price), sem o teto da parcela atual. O sinal mínimo
+  // é o menor da alçada que o cliente já tinha.
+  const semFuturas = renegContratoSemFuturas();
+  if (semFuturas) {
+    const mins = ["somar", "diluir", "deslocar"].filter((k) => perm[k]).map((k) => Number(mods[k].sinalMin) || 0);
+    const pisosR = ["somar", "diluir", "deslocar"].filter((k) => perm[k]).map((k) => Number(mods[k].sinalMinValor) || 0);
+    mods.deslocar = Object.assign({}, mods.deslocar, { sinalMin: mins.length ? Math.min.apply(null, mins) : (Number(mods.deslocar.sinalMin) || 0),
+      sinalMinValor: pisosR.length ? Math.min.apply(null, pisosR) : (Number(mods.deslocar.sinalMinValor) || 0) });
+    perm = Object.assign({}, perm, { deslocar: true, somar: false, diluir: false });
+  }
   const sel = document.getElementById("reneg-payment-method");
   if (sel) {
+    Array.from(sel.options).forEach((opt) => { if (opt.value === "deslocar") opt.textContent = semFuturas ? "Acordo interno - parcelar" : "Acordo interno - deslocar"; });
+    const liDesl = document.querySelector('.rmod-lista li[data-value="deslocar"]');
+    if (liDesl && liDesl.firstChild && liDesl.firstChild.nodeType === 3) liDesl.firstChild.nodeValue = semFuturas ? "Acordo interno - parcelar" : "Acordo interno - deslocar";
     const motivo = {
       diluir: "Diluir exige nenhum acordo anterior, mais de " + mods.diluir.pctPagoMin + "% pago e PMP de até " + mods.diluir.pmpMax + " dias. Quem pagou mais de " + mods.deslocar.pctPagoMin + "% e tem no máximo " + mods.deslocar.maxAcordos + " acordo também pode diluir.",
       deslocar: "Deslocar exige mais de " + mods.deslocar.pctPagoMin + "% pago e no máximo " + mods.deslocar.maxAcordos + " acordo.",
@@ -23692,6 +24923,11 @@ function renegAplicarFaixaModalidade() {
     const adminEscolhe = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
     const sinalJaPago = !!window._renegSinalJaPago;
     Array.from(sel.options).forEach((opt) => {
+      if (semFuturas && (opt.value === "somar" || opt.value === "diluir")) {
+        opt.disabled = true;
+        opt.title = "O contrato não tem mais parcelas a vencer: o saldo é parcelado num acordo (Acordo interno - parcelar).";
+        return;
+      }
       if (opt.value === "cartao" || adminEscolhe || (sinalJaPago && opt.value === sel.value)) {
         opt.disabled = false;
         opt.title = adminEscolhe && opt.value !== "cartao" ? "O administrador pode escolher qualquer plano." : "";
@@ -23707,7 +24943,7 @@ function renegAplicarFaixaModalidade() {
     }
     if (typeof window.sincronizarSeletorModalidade === "function") window.sincronizarSeletorModalidade();
   }
-  const faixa = { mods: mods, pctPago: pctPago, pmp: pmp, acordos: acordos, perm: perm };
+  const faixa = { mods: mods, pctPago: pctPago, pmp: pmp, acordos: acordos, perm: perm, semFuturas: semFuturas };
   window._renegFaixa = faixa;
   if (typeof window.atualizarAlertaModalidadeReneg === "function") window.atualizarAlertaModalidadeReneg();
   return faixa;
@@ -24086,7 +25322,15 @@ function calculateRenegotiation() {
   const discountPct = Number(document.getElementById("reneg-discount-pct").value) || 0;
   const cenario = renegCenarioAtual();
   const faixaMod = modsReneg[cenario] || {};
-  const ruleSinalMin = cenario === "cartao" ? 0 : (Number(faixaMod.sinalMin) || 0);
+  const ruleSinalMinPct = cenario === "cartao" ? 0 : (Number(faixaMod.sinalMin) || 0);
+  // 15/12/2026: piso da entrada em R$ (Regras de negociação): vale o maior entre o percentual e o valor.
+  const ruleSinalMinValor = cenario === "cartao" ? 0 : Math.max(0, Number(faixaMod.sinalMinValor) || 0);
+  const grossPiso = (() => {
+    const pr = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
+    const co = selectedBills.reduce((acc, b) => acc + (b.computedCorrected || b.value || 0), 0);
+    return pr + (co - pr) * (1 - discountPct / 100);
+  })();
+  const ruleSinalMin = renegSinalMinEfetivo(grossPiso, ruleSinalMinPct, ruleSinalMinValor);
   // Sinal sem teto: acima do mínimo da alçada, qualquer valor é liberado.
   const ruleSinalMax = 100;
   const ruleMaxParcelas = cenario === "somar" ? Math.max(1, Number(faixaMod.maxParcelas) || 6) : 360;
@@ -24121,7 +25365,9 @@ function calculateRenegotiation() {
       ? "Depois do sinal, o saldo das parcelas marcadas é repartido nas que ainda vão vencer. Cada uma delas fica um pouco maior."
       : (cenario === "somar"
         ? "Depois do sinal, o saldo vira até 6 parcelas e cada uma é somada à próxima que vai vencer. O restante do contrato não muda."
-        : (cenario === "deslocar"
+        : (cenario === "deslocar" && faixaReneg.semFuturas
+          ? "O contrato não tem mais parcelas a vencer. Depois do sinal, o saldo é parcelado num acordo, na taxa do contrato (Tabela Price), a partir do 1º vencimento escolhido."
+          : cenario === "deslocar"
           ? "Depois do sinal, o saldo vira um acordo separado. As parcelas que ainda vão vencer passam para depois dele. Cada parcela nova fica em até " + (Number(faixaMod.tetoParcelaPct) || 110) + "% da parcela atual."
           : "O saldo vai para o cartão, na bandeira e no número de parcelas escolhidos."));
   }
@@ -24134,7 +25380,37 @@ function calculateRenegotiation() {
   const principalCedo = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
   const corrigidoCedo = selectedBills.reduce((acc, b) => acc + (b.computedCorrected || b.value || 0), 0);
   const grossCedo = principalCedo + (corrigidoCedo - principalCedo) * (1 - discountPct / 100);
-  const sinalLido = isCartao ? { pct: 0, valor: 0, ok: true } : renegLerSinal(grossCedo, ruleSinalMin, ruleSinalMax);
+  // 22/12/2026: sinal por boleto = parcelas vencidas inteiras (sem fracionar), sem o piso em R$.
+  const formaSinalEl = document.getElementById("reneg-sinal-forma");
+  const formaWrap = document.getElementById("reneg-sinal-forma-wrap");
+  const restauradaAtiva = !!(window._renegPropostaCongelada || window._renegSinalJaPago);
+  if (formaWrap) formaWrap.style.display = (isCartao || restauradaAtiva) ? "none" : "";
+  if (formaSinalEl && (isCartao || restauradaAtiva)) formaSinalEl.value = "pix";
+  const sinalPorBoleto = !isCartao && !restauradaAtiva && window.renegSinalFormaAtual() === "boleto";
+  const sinalBoleto = sinalPorBoleto ? renegSinalPorBoleto(selectedBills, ruleSinalMinPct, discountPct) : null;
+  const pctSelEl = document.getElementById("reneg-sinal-pct");
+  const valSinalEl = document.getElementById("reneg-sinal-valor");
+  if (pctSelEl) pctSelEl.disabled = sinalPorBoleto;
+  if (valSinalEl) valSinalEl.readOnly = sinalPorBoleto;
+  if (sinalPorBoleto) window._renegSinalModo = "pct";
+  let sinalLido;
+  if (isCartao) sinalLido = { pct: 0, valor: 0, ok: true };
+  else if (sinalBoleto) {
+    const pctB = grossCedo > 0.009 ? (sinalBoleto.valor / grossCedo) * 100 : 0;
+    sinalLido = { pct: pctB, valor: sinalBoleto.valor, ok: !sinalBoleto.semVencidas };
+    if (valSinalEl) valSinalEl.value = sinalBoleto.valor > 0.009 ? sinalBoleto.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+    if (pctSelEl) renegMostrarPctDigitado(pctSelEl, pctB);
+    const faixaB = document.getElementById("reneg-sinal-faixa");
+    if (faixaB) {
+      const nums = sinalBoleto.parcelas.map((p) => (p.numero ? "nº " + p.numero : "") + (p.vencimento ? " de " + renegIsoBr(p.vencimento) : "")).join(", ");
+      const contaTxt = (Math.round(sinalBoleto.calculo * 100) / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+      faixaB.textContent = sinalBoleto.semVencidas
+        ? "Sinal por boleto precisa de parcela vencida entre as marcadas."
+        : "Sinal por boleto: " + sinalBoleto.n + " parcela" + (sinalBoleto.n > 1 ? "s" : "") + " vencida" + (sinalBoleto.n > 1 ? "s" : "") + " inteira" + (sinalBoleto.n > 1 ? "s" : "")
+          + " (" + nums + "), sem fracionar. " + renegFmtPct(ruleSinalMinPct) + "% de " + selectedBills.length + " parcela" + (selectedBills.length > 1 ? "s" : "") + " = " + contaTxt + " → " + sinalBoleto.n + ". O Integra gera o boleto ao gravar a proposta.";
+      faixaB.style.color = sinalBoleto.semVencidas ? "#b91c1c" : "#92400e";
+    }
+  } else sinalLido = renegLerSinal(grossCedo, ruleSinalMin, ruleSinalMax, { pctAlcada: ruleSinalMinPct, valorMin: ruleSinalMinValor });
   let sinalPct = sinalLido.pct;
   const sinalValorInformado = isCartao ? 0 : sinalLido.valor;
   if (isCartao) {
@@ -24151,7 +25427,10 @@ function calculateRenegotiation() {
   let maxInstallments = Math.min(maxInstallmentsCalc, ruleMaxParcelas, isCartao ? 12 : 9999);
   if (cenario === "somar") maxInstallments = Math.min(ruleMaxParcelas, Math.max(1, futurasDestino.length));
   if (cenario === "diluir") maxInstallments = Math.max(1, futurasDestino.length);
-  if (cenario === "deslocar") {
+  if (cenario === "deslocar" && faixaReneg.semFuturas) {
+    minInstallments = 1;
+    maxInstallments = Math.max(1, Math.min(Number(faixaMod.parcelarMax) || 36, 360));
+  } else if (cenario === "deslocar") {
     const parcelaAtual = renegValorParcelaAtual(g_renegBills);
     const tetoPct = Number(faixaMod.tetoParcelaPct) || 110;
     const provPrincipal = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
@@ -24361,6 +25640,7 @@ function calculateRenegotiation() {
     }
   }
   if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
+  if (window._renegModoPedido && typeof window.renegModoPedidoUi === "function") window.renegModoPedidoUi();
 
   if (mathNoInterestEl && mathWithInterestEl) {
     if (instQty > 0 && selectedCount > 0) {
@@ -24724,6 +26004,8 @@ function calculateRenegotiation() {
     // Proposta restaurada: a data do sinal é a do pagamento (não um vencimento novo).
     sinalDueStr: (congAtiva && sinalPagoAchado) ? sinalPagoAchado.data : sinalDueStr,
     sinalJaPago: !!(abatimentoSinal || congAtiva),
+    sinalForma: sinalBoleto ? "boleto" : "pix",
+    sinalParcelas: sinalBoleto ? sinalBoleto.parcelas : null,
     newDebtBalance: grossDebt,
     instQty,
     installmentValue,
@@ -24781,7 +26063,22 @@ function onRenegPaymentMethodChange() {
   calculateRenegotiation();
 }
 
+window.renegRepintarAviso = function() {
+  try { const c = renegPropostaAtual(); renegMontarAvisoProposta(window.renegPropostaVale(c) ? c : null, !!c); window.atualizarBotaoReneg(); } catch (e) {}
+};
+
 function handleRenegGenerateAction() {
+  if (window._renegModoPedido) { window.enviarSimulacaoLiberacaoReneg(); return; }
+  // 14/12/2026: TCD já na Clicksign: o botão leva ao quadro da assinatura (gerar de novo fica no próprio quadro).
+  if (!window._renegGerarDeNovo && window._renegTcdAberto) {
+    const pAtual = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+    const cs = document.getElementById("rg-cs");
+    if (cs && pAtual && String(window._renegTcdAberto.id) === String(pAtual.id)) {
+      cs.scrollIntoView({ block: "center", behavior: "smooth" });
+      cs.classList.remove("rg-cs-pisca"); void cs.offsetWidth; cs.classList.add("rg-cs-pisca");
+      return;
+    }
+  }
   const selMod = document.getElementById("reneg-payment-method");
   const optMod = selMod && selMod.selectedOptions[0];
   if (optMod && optMod.disabled) {
@@ -25004,7 +26301,7 @@ window.renegDataBaseDaProposta = function(p) {
 };
 
 window.renegPropostaEstaAtiva = function(p) {
-  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "aguardando_aceite") return false;
+  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "cancelada" || p.status === "aguardando_aceite") return false;
   const limite = String(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2) || "");
   return !!limite && renegIsoHoje() <= limite;
 };
@@ -25041,7 +26338,7 @@ window.renegPropostaConcluidaRecente = function(p) {
 
 /** Proposta que vale na tela: ativa aguardando sinal, com sinal pago ou concluída há pouco (termo regerável). */
 window.renegPropostaVale = function(p) {
-  if (!p) return false;
+  if (!p || p.status === "cancelada") return false;
   if (window.renegPropostaConcluidaRecente(p)) return true;
   if (p.status === "aguardando_aceite") return window.renegPropostaGravadaVale(p);
   return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
@@ -25049,7 +26346,7 @@ window.renegPropostaVale = function(p) {
 
 window.renegPropostaProntaParaConfessao = function(p) {
   if (window.renegPropostaConcluidaRecente(p)) return true;
-  if (!p || p.status === "concluida" || p.status === "aguardando_aceite") return false;
+  if (!p || p.status === "concluida" || p.status === "cancelada" || p.status === "aguardando_aceite") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
   if (!window.renegPropostaEstaAtiva(p)) return false;
@@ -25196,7 +26493,7 @@ window.carregarRenegPropostas = function(force) {
       try { await window.renegMarcarSinaisPagos(map); } catch (e) {}
     }
     map.forEach(function(data, id) {
-      if (!data || data.sinalPago || data.status === "concluida" || data.status === "expirada") return;
+      if (!data || data.sinalPago || data.status === "concluida" || data.status === "expirada" || data.status === "cancelada") return;
       const limite = String(data.expiraEm || renegIsoMaisDias(data.sinalDue, 2) || "");
       if (limite && hoje > limite) {
         data.status = "expirada";
@@ -25378,6 +26675,7 @@ function renegPropostaAtual() {
 window.atualizarBotaoReneg = function() {
   const label = document.getElementById("reneg-generate-label");
   if (!label) return;
+  if (window._renegModoPedido) { window.renegModoPedidoUi(); return; }
   const method = typeof renegCenarioAtual === "function" ? renegCenarioAtual() : "deslocar";
   if (method === "cartao") {
     label.textContent = "Gerar link de pagamento";
@@ -25390,32 +26688,114 @@ window.atualizarBotaoReneg = function() {
     label.textContent = "Verificando proposta…";
     return;
   }
-  if (pago) label.textContent = "Gerar termo de confissão de dívida";
+  const tcdAberto = window._renegTcdAberto && p && String(window._renegTcdAberto.id) === String(p.id);
+  if (tcdAberto) label.textContent = window._renegTcdAberto.fechado ? "Lançar renegociação no Sienge (etapas 8 e 9)" : "Acompanhar a assinatura na Clicksign";
+  else if (pago) label.textContent = "Gerar termo de confissão de dívida";
   else if (window.renegPropostaGravadaVale(p)) label.textContent = "Cliente aceitou: gerar proposta com QR Code";
   else if (window.renegPropostaEstaAtiva(p)) label.textContent = "Gerar proposta de acordo";
   else label.textContent = "Gravar proposta";
 };
 
-/* 04/12/2026: descarta a proposta gravada (cliente recusou ou o operador quer gravar outra). */
-window.renegDescartarPropostaGravada = async function() {
-  const p = renegPropostaAtual();
-  if (!p || p.status !== "aguardando_aceite") return;
-  const ok = typeof window.mouraConfirm === "function"
-    ? await window.mouraConfirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "? A tela volta a calcular com os valores de hoje.")
-    : confirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "?");
-  if (!ok) return;
-  p.status = "expirada";
-  p.expiradaEm = new Date().toISOString();
-  p.descartadaEm = p.expiradaEm;
-  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
-  if (tabReneg) {
-    try { await tabReneg.gravar(p.id, { status: "expirada", expiradaEm: p.expiradaEm, descartadaEm: p.descartadaEm }, { merge: true }); }
-    catch (e) { alert("Não consegui descartar a proposta: " + ((e && e.message) || e)); return; }
-  }
-  renegRegistrarOcorrenciaProposta(p, "descartada");
-  window._renegPropostaAvisada = null;
-  if (g_renegCustomer && g_renegSale && window._renegBillsOrig) showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig);
+/* 14/12/2026: proposta gravada não se exclui nem se edita: só é CANCELADA, com motivo, e só pelo ADMINISTRADOR ou
+   ADMINISTRADOR PRINCIPAL (perfil do cadastro). Cancelada, fica no histórico (ocorrência) e a tela sai da renegociação. */
+window.renegPodeCancelarProposta = function() {
+  return typeof window.crmAdminCadastrado === "function" && window.crmAdminCadastrado();
 };
+// 23/12/2026: janela de 24 h. Quem gravou a proposta (sem sinal pago e sem baixa pedida) cancela sozinho,
+// com motivo, até 24 h da gravação. Depois disso, só pelo pedido de baixa ao ADMINISTRADOR PRINCIPAL.
+window.RENEG_JANELA_CANCELAR_MS = 24 * 60 * 60 * 1000;
+window.renegFimJanelaCancelar = function(p) {
+  const t = Date.parse(String((p && p.createdAt) || ""));
+  return Number.isFinite(t) ? t + window.RENEG_JANELA_CANCELAR_MS : 0;
+};
+window.renegCancelaNaJanela = function(p, agora) {
+  if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago || p.baixaPedida) return false;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const eu = String(u.email || "").trim().toLowerCase();
+  const quem = String(p.createdByEmail || "").trim().toLowerCase();
+  if (!eu || !quem || eu !== quem) return false;
+  const fim = window.renegFimJanelaCancelar(p);
+  return !!fim && (agora != null ? agora : Date.now()) < fim;
+};
+window.renegBotaoCancelarJanela = function(p) {
+  if (window.renegPodeCancelarProposta() || !window.renegCancelaNaJanela(p)) return "";
+  const fim = new Date(window.renegFimJanelaCancelar(p));
+  const ate = fim.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + fim.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return '<div style="margin-top:6px;"><span style="color:#64748b;font-size:0.85em;">Você gravou esta proposta: se encontrou algum erro, pode cancelar sozinho até ' + ate + '. Depois disso, só pedindo a baixa ao administrador.</span> '
+    + '<button type="button" class="btn btn-outline" id="reneg-cancelar-janela" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (até ' + ate + ')</button></div>';
+};
+window.renegCancelarPropostaGravada = async function() {
+  const p = renegPropostaAtual();
+  if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago) return;
+  const naJanela = !window.renegPodeCancelarProposta() && window.renegCancelaNaJanela(p);
+  if (!window.renegPodeCancelarProposta() && !naJanela) {
+    alert(String(p.createdByEmail || "").trim().toLowerCase() === String(((window.AppState && AppState.currentUser) || {}).email || "").trim().toLowerCase()
+      ? "Passou de 24 h desde a gravação: peça a baixa do acordo ao administrador."
+      : "Só quem gravou (em até 24 h) ou o administrador pode cancelar uma proposta gravada. Peça a baixa do acordo.");
+    try { renegMontarAvisoProposta(p); } catch (e) {}
+    return;
+  }
+  const motivo = typeof window.renegPedirMotivoCancelamento === "function"
+    ? await window.renegPedirMotivoCancelamento(p, { motivo: p.baixaPedida ? "Baixa pedida por " + (p.baixaPedida.por || "") + ": " + (p.baixaPedida.motivo || "") : "" })
+    : String(prompt("Motivo do cancelamento da proposta gravada em " + renegIsoBr(p.dataBase) + ":") || "").trim();
+  if (!motivo || motivo.length < 5) return;
+  // a janela pode ter fechado com o pop-up do motivo aberto
+  if (naJanela && !window.renegCancelaNaJanela(p)) { alert("Passou de 24 h desde a gravação: peça a baixa do acordo ao administrador."); try { renegMontarAvisoProposta(p); } catch (e) {} return; }
+  const u = (window.AppState && AppState.currentUser) || {};
+  const campos = { status: "cancelada", canceladaEm: new Date().toISOString(), canceladaPor: (u.name || u.nome || u.email || "") + (naJanela ? " (quem gravou, dentro de 24 h)" : ""), motivoCancelamento: motivo.slice(0, 300) };
+  if (naJanela) campos.canceladaNaJanela = true;
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  try {
+    if (!tabReneg) throw new Error("Supabase indisponível");
+    await tabReneg.gravar(p.id, campos, { merge: true });
+  } catch (e) { alert("Não consegui cancelar a proposta: " + ((e && e.message) || e)); return; }
+  Object.assign(p, campos);
+  try { renegGravarPropostasLocais(window._renegPropostasMap); } catch (e) {}
+  renegRegistrarOcorrenciaProposta(p, "cancelada");
+  window._renegPropostaAvisada = null;
+  alert("Proposta cancelada e registrada nas ocorrências.");
+  const voltar = document.getElementById("btn-back-to-details-reneg");
+  if (voltar) voltar.click();
+};
+// 22/12/2026: o operador pede a baixa da proposta gravada (sem sinal pago) para recomeçar; o administrador cancela.
+window.renegPedirBaixaAcordo = async function() {
+  const p = renegPropostaAtual();
+  if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago) { alert("Esta proposta não pode mais ter a baixa pedida (sinal já pago ou proposta encerrada)."); return; }
+  if (p.baixaPedida) { alert("A baixa já foi pedida e está com o administrador."); return; }
+  const motivo = typeof window.renegPedirMotivoCancelamento === "function"
+    ? await window.renegPedirMotivoCancelamento(p, { baixa: true })
+    : String(prompt("Motivo do pedido de baixa do acordo:") || "").trim();
+  if (!motivo || motivo.length < 5) return;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const baixaPedida = { em: new Date().toISOString(), por: u.name || u.nome || u.email || "", email: String(u.email || "").toLowerCase(), motivo: motivo.slice(0, 300) };
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  try {
+    if (!tabReneg) throw new Error("Supabase indisponível");
+    await tabReneg.gravar(p.id, { baixaPedida: baixaPedida }, { merge: true });
+  } catch (e) { alert("Não consegui pedir a baixa: " + ((e && e.message) || e)); return; }
+  p.baixaPedida = baixaPedida;
+  try { renegGravarPropostasLocais(window._renegPropostasMap); } catch (e) {}
+  window.renegRegistrarOcorrenciaBaixa(p, "pedida", baixaPedida.motivo);
+  alert("Pedido de baixa enviado ao administrador. Quando ele der a baixa, você pode gravar uma proposta nova.");
+  try { renegMontarAvisoProposta(p); } catch (e) {}
+};
+window.renegRegistrarOcorrenciaBaixa = function(p, etapa, motivo) {
+  try {
+    if (!p || !p.customerId || !window.AppState) return;
+    const cid = String(p.customerId);
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const user = AppState.currentUser || {};
+    const titulo = String(p.saleId || "").replace(/^B-/i, "").split("-")[0];
+    const texto = (etapa === "pedida" ? "Baixa do acordo pedida por " : "Pedido de baixa do acordo RECUSADO por ") + (user.name || user.nome || user.email || "—") + " - título " + (titulo || "—") + ".\nMotivo do pedido: " + (motivo || "—") + ".";
+    lista.unshift({ id: "reneg-baixa-" + p.id + "-" + etapa + "-" + Date.now(), date: new Date().toISOString(), author: user.name || user.nome || user.email || "",
+      canal: "Integra", iniciativa: "Ativo", text: texto, saleId: titulo || "", prazoAceite: "", promiseStatus: null });
+    if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  } catch (e) {}
+};
+// Nome antigo (botão de telas abertas antes da atualização): agora cancela, com as mesmas regras.
+window.renegDescartarPropostaGravada = window.renegCancelarPropostaGravada;
 
 function renegRegistrarOcorrenciaProposta(p, etapa) {
   try {
@@ -25438,6 +26818,8 @@ function renegRegistrarOcorrenciaProposta(p, etapa) {
         + "Prazo para o cliente dar o aceite: até " + renegIsoBr(p.aceiteAte) + " (2 dias úteis). Proposta válida até " + renegIsoBr(p.validaAte) + ".";
     } else if (etapa === "aceita") {
       texto = "Cliente aceitou a proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " - título " + (titulo || "—") + ". Proposta com QR Code gerada; sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + ".";
+    } else if (etapa === "cancelada") {
+      texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " CANCELADA por " + (p.canceladaPor || "—") + " - título " + (titulo || "—") + ".\nMotivo: " + (p.motivoCancelamento || "—") + ".";
     } else {
       texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " descartada - título " + (titulo || "—") + ".";
     }
@@ -25472,7 +26854,10 @@ async function renegGravarPropostaAceite(results) {
   const msg = "Gravar a proposta: sinal de " + fmtR(results.sinalValue) + " + " + (Number(results.instQty) || 0) + "× de " + fmtR(results.installmentValue) + "?\n\n"
     + "Os valores (inclusive multa e juros de hoje) ficam congelados. O cliente tem até " + renegIsoBr(aceiteAte) + " para dar o aceite; "
     + "a proposta vale até " + renegIsoBr(jan.fimDoMes) + ". Com o aceite, gere a proposta com o QR Code.";
-  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  // 14/12/2026 (Z89): pop-up da etapa 1 com a proposta, os prazos e a barra de etapas (reneg-etapas.js).
+  const ok = typeof window.renegModalGravar === "function"
+    ? await window.renegModalGravar(results, { aceiteAte: aceiteAte, validaAte: jan.fimDoMes, hoje: hoje })
+    : (typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg));
   if (!ok) return null;
   let salva;
   try {
@@ -25486,7 +26871,7 @@ async function renegGravarPropostaAceite(results) {
   renegRegistrarOcorrenciaProposta(salva, "gravada");
   renegMontarAvisoProposta(salva, false);
   window.atualizarBotaoReneg();
-  alert("Proposta gravada e registrada nas ocorrências. Prazo para o aceite do cliente: " + renegIsoBr(aceiteAte) + ".");
+  alert("Proposta gravada (etapa 1 de 9). Aceite do cliente até " + renegIsoBr(aceiteAte) + ".");
   return salva;
 }
 
@@ -25540,10 +26925,25 @@ function renegMontarAvisoProposta(p, pago) {
       + "Sinal de " + valor + " até " + prazo + " + " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + ". "
       + "Multa e juros estão congelados na data da gravação. A proposta vale até " + renegIsoBr(p.validaAte) + ". "
       + "Com o aceite, clique em \"Cliente aceitou: gerar proposta com QR Code\". "
-      + '<button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;" onclick="renegDescartarPropostaGravada()">Descartar proposta gravada</button>';
+      + (window.renegPodeCancelarProposta()
+        ? '<button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (administrador)</button>'
+        : '');
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
+    if (window.renegTituloEmTeste()) {
+      box.innerHTML += ' <button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="renegConfirmarSinalTeste()">🧪 Confirmar pagamento do sinal (teste)</button>';
+    }
+    if (window.renegPodeCancelarProposta()) box.innerHTML += ' <button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (administrador)</button>';
   }
+  // 22/12/2026: pedido de baixa do acordo (operador) → administrador cancela. Nada é apagado.
+  if (["aguardando_aceite", "ativa"].indexOf(p.status) >= 0 && !p.sinalPago) {
+    const bp = p.baixaPedida;
+    if (bp) box.innerHTML += '<div style="margin-top:6px;color:#9a3412;font-weight:600;">⏳ Baixa do acordo pedida por ' + escapeHtmlSafe(bp.por || bp.email || "—") + " em " + renegIsoBr(String(bp.em || "").slice(0, 10)) + ". Motivo: " + escapeHtmlSafe(bp.motivo || "—") + (window.renegPodeCancelarProposta() ? " Use Cancelar proposta para dar a baixa." : " Aguardando o administrador.") + "</div>";
+    else if (!window.renegPodeCancelarProposta() && window.renegCancelaNaJanela(p)) box.innerHTML += window.renegBotaoCancelarJanela(p);
+    else if (!window.renegPodeCancelarProposta()) box.innerHTML += '<div style="margin-top:6px;"><span style="color:#64748b;font-size:0.85em;">A proposta gravada não pode ser alterada.</span> <button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegPedirBaixaAcordo()">Pedir baixa do acordo</button></div>';
+  }
+  if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O lançamento no Sienge pede uma confirmação extra.</div>';
+  if (window.RenegEtapas) window.RenegEtapas.pintarNoAviso(box, p);
 };
 
 window.renegChecarPropostaAtiva = async function() {
@@ -25625,6 +27025,8 @@ async function renegSalvarProposta(results, extra) {
     paymentMethod: results.paymentMethod,
     sinalPct: results.sinalPct,
     sinalValue: Number(results.sinalValue) || 0,
+    sinalForma: results.sinalForma === "boleto" ? "boleto" : "pix",
+    sinalParcelas: results.sinalForma === "boleto" ? (results.sinalParcelas || []) : null,
     sinalDue: sinalDue,
     expiraEm: expiraEm,
     validaAte: validaAte,
@@ -25635,8 +27037,23 @@ async function renegSalvarProposta(results, extra) {
     selectedBillIds: selected,
     createdAt: new Date().toISOString(),
     createdBy: u.name || u.nome || "",
-    createdByEmail: u.email || ""
+    createdByEmail: u.email || "",
+    // 23/12/2026: título bloqueado (ex.: acordo quebrado) gravado direto pelo ADMINISTRADOR PRINCIPAL: fica registrado o motivo.
+    excecaoAdmPrincipal: (function() {
+      const c = window._renegBloqueioCtx;
+      if (!c || !c.bloqueado || String(c.saleId) !== saleId) return null;
+      if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return null;
+      return { motivo: String(c.msg || ""), por: String(u.email || "").toLowerCase(), em: new Date().toISOString() };
+    })()
   };
+  // 14/12/2026: gravar outra proposta no mesmo título guarda a anterior (cancelada ou expirada) em historico.
+  if (anteriorProp && ["cancelada", "expirada"].indexOf(anteriorProp.status) >= 0) {
+    const a = anteriorProp;
+    dados.historico = (Array.isArray(a.historico) ? a.historico : []).concat([{ status: a.status, dataBase: a.dataBase || "", gravadaEm: a.gravadaEm || a.createdAt || "",
+      sinalValue: a.sinalValue, instQty: a.instQty, installmentValue: a.installmentValue, canceladaEm: a.canceladaEm || "", canceladaPor: a.canceladaPor || "",
+      motivoCancelamento: a.motivoCancelamento || "", expiradaEm: a.expiradaEm || "" }]).slice(-20);
+    Object.assign(dados, { canceladaEm: null, canceladaPor: null, motivoCancelamento: null, expiradaEm: null, descartadaEm: null, codigoAuth: null });
+  }
   if (gravada) {
     dados.dataBase = extra.dataBase;
     dados.aceiteAte = extra.aceiteAte;
@@ -25702,6 +27119,38 @@ function fundoCssPdf(css) {
   return [+m[1], +m[2], +m[3]];
 }
 
+// Liberation Serif (licença OFL, mesmas medidas da Times New Roman) embutida no PDF: o documento sai igual em
+// qualquer leitor. Sem ela o leitor troca a Times do PDF por outra fonte mais larga e as palavras grudam.
+const FONTES_PDF_SERIF = { normal: "Regular", bold: "Bold", italic: "Italic", bolditalic: "BoldItalic" };
+let _fontesPdfSerif = null;
+function carregarFontesPdfSerif() {
+  if (_fontesPdfSerif) return _fontesPdfSerif;
+  _fontesPdfSerif = Promise.all(Object.keys(FONTES_PDF_SERIF).map(async (estilo) => {
+    const r = await fetch("assets/fontes/LiberationSerif-" + FONTES_PDF_SERIF[estilo] + ".ttf");
+    if (!r.ok) throw new Error("fonte " + r.status);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { estilo: estilo, base64: btoa(bin) };
+  })).catch((e) => { _fontesPdfSerif = null; throw e; });
+  return _fontesPdfSerif;
+}
+window.prepararFontesPdf = async function(pdf) {
+  try {
+    const fontes = await carregarFontesPdfSerif();
+    fontes.forEach((f) => {
+      const arq = "LiberationSerif-" + FONTES_PDF_SERIF[f.estilo] + ".ttf";
+      pdf.addFileToVFS(arq, f.base64);
+      pdf.addFont(arq, "LibSerif", f.estilo);
+    });
+    pdf.__serifEmbutida = true;
+    return true;
+  } catch (e) {
+    console.warn("Fonte do PDF não carregou; segue com a Times padrão.", e);
+    return false;
+  }
+};
+
 function fonteCssPdf(st) {
   const fam = String(st.fontFamily || "").toLowerCase();
   const serif = /times|georgia|serif/.test(fam) && !/sans-serif/.test(fam);
@@ -25712,6 +27161,16 @@ function fonteCssPdf(st) {
   else if (bold) estilo = "bold";
   else if (italic) estilo = "italic";
   return { nome: serif ? "times" : "helvetica", estilo: estilo };
+}
+
+let _canvasMedidaPdf = null;
+function medirArialPdf(texto, estilo, px) {
+  try {
+    if (!_canvasMedidaPdf) _canvasMedidaPdf = document.createElement("canvas").getContext("2d");
+    const ctx = _canvasMedidaPdf;
+    ctx.font = (/italic/.test(estilo) ? "italic " : "") + (/bold/.test(estilo) ? "bold " : "") + px + "px Arial, Helvetica, 'Liberation Sans', sans-serif";
+    return ctx.measureText(texto).width;
+  } catch (e) { return 0; }
 }
 
 function escalaCssPdf(el) {
@@ -25741,8 +27200,10 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const margem = opts.pagina ? 0 : (Number(opts.margem) || 0);
+  // 20/12/2026: margem de baixo própria, para deixar livre a faixa onde a Clicksign carimba a autenticação.
+  const margemBaixo = opts.pagina ? 0 : Math.max(margem, Number(opts.margemBaixo) || 0);
   const utilW = pageW - margem * 2;
-  const utilH = pageH - margem * 2;
+  const utilH = pageH - margem - margemBaixo;
   const escala = utilW / raiz.width;
   const fatiaPx = utilH / escala;
   const uma = !!opts.pagina || raiz.height <= fatiaPx + 2;
@@ -25828,6 +27289,109 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
     return "PNG";
   };
 
+  // 22/12/2026: cada palavra é medida na fonte do PDF e ajustada por LINHA. Antes o ajuste era por palavra:
+  // com o título numa fonte da tela mais estreita que a Helvetica do PDF, a palavra invadia a seguinte
+  // ("PARTICULARDE QUITAÇÃOE") e só a palavra que não cabia diminuía. Agora, se a linha não cabe do jeito
+  // medido na tela, a linha inteira diminui por igual e as palavras são recolocadas em sequência, com o
+  // espaço repartido (centralizado e justificado continuam iguais). Linha que cabe não muda.
+  const blocoDe = (n) => {
+    let b = n;
+    while (b && b !== el && /^inline/.test(getComputedStyle(b).display || "")) b = b.parentElement;
+    return b || el;
+  };
+  const blocos = new Map();
+  palavras.forEach((w) => {
+    const st = getComputedStyle(w.pai);
+    const fonte = fonteCssPdf(st);
+    if (fonte.nome === "times" && pdf.__serifEmbutida) fonte.nome = "LibSerif";
+    w.fonte = fonte;
+    w.px = (parseFloat(st.fontSize) || 14) * escalaCssPdf(w.pai);
+    w.tam = Math.max(4, w.px * escala * 72 / 25.4);
+    w.cor = rgbCssPdf(st.color);
+    pdf.setFont(fonte.nome, fonte.estilo);
+    pdf.setFontSize(w.tam);
+    w.natural = pdf.getTextWidth(w.t);
+    w.espacoBranco = pdf.getTextWidth(" ");
+    // 22/12/2026: na Helvetica, o getTextWidth do jsPDF usa a largura da normal também no negrito (o negrito é
+    // ~4% mais largo), e a palavra em negrito invadia o espaço da seguinte. Mede no navegador com a Arial
+    // (mesmas medidas da Helvetica).
+    if (fonte.nome === "helvetica") {
+      const larguraArial = medirArialPdf(w.t, fonte.estilo, w.px);
+      if (larguraArial > 0) {
+        w.natural = larguraArial * escala;
+        w.espacoBranco = medirArialPdf(" ", fonte.estilo, w.px) * escala;
+      }
+    }
+    const alvo = w.width * escala;
+    // A largura medida na tela já inclui o letter-spacing do CSS (15/12/2026); Times só aperta (AVERBAÇÃODE).
+    const ls = parseFloat(st.letterSpacing);
+    const lsPdf = isFinite(ls) && ls > 0 ? ls * escala : 0;
+    let espaco = 0;
+    if (w.t.length > 1 && w.natural > 0) {
+      let ajuste = (alvo - lsPdf - w.natural) / (w.t.length - 1);
+      if (fonte.nome === "LibSerif" || fonte.nome === "times") { if (ajuste > 0) ajuste = Math.min(ajuste, lsPdf); }
+      // Helvetica: não estica as letras (a fonte da tela é outra); a sobra vira espaço entre as palavras.
+      else if (ajuste > 0) ajuste = Math.min(ajuste, lsPdf);
+      espaco = ajuste;
+    }
+    if (espaco < -0.35) espaco = -0.35;
+    if (espaco > 0.8) espaco = 0.8;
+    if (Math.abs(espaco) < 0.01) espaco = 0;
+    w.espaco = espaco;
+    w.largPdf = w.natural + espaco * Math.max(0, w.t.length - 1);
+    const b = blocoDe(w.pai);
+    w.bloco = b;
+    if (!blocos.has(b)) blocos.set(b, []);
+    blocos.get(b).push(w);
+  });
+  const linhasPdf = [];
+  blocos.forEach((lista) => {
+    const ord = lista.slice().sort((a, b) => (a.top + a.height / 2) - (b.top + b.height / 2) || a.left - b.left);
+    let atual = null;
+    ord.forEach((w) => {
+      const meio = w.top + w.height / 2;
+      if (atual && Math.abs(meio - atual.meio) < Math.max(3, Math.min(w.height, atual.alt) * 0.5)) atual.itens.push(w);
+      else { atual = { meio: meio, alt: w.height, itens: [w] }; linhasPdf.push(atual); }
+    });
+  });
+  linhasPdf.forEach((l, i) => {
+    const itens = l.itens.sort((a, b) => a.left - b.left);
+    linhasPdf[i] = itens;
+    const ini = itens[0].left * escala;
+    const fim = Math.max.apply(null, itens.map((w) => (w.left + w.width) * escala));
+    const faixa = fim - ini;
+    // Colide se alguma palavra, na fonte do PDF, passa do início da seguinte (ou da faixa da linha).
+    let colide = false;
+    for (let k = 0; k < itens.length; k++) {
+      const limite = k + 1 < itens.length ? itens[k + 1].left * escala - itens[k + 1].espacoBranco * 0.8 : fim + 0.1;
+      // Helvetica (texto sans da tela): mede a palavra sem apertar as letras; apertar deixava o título irregular.
+      const larg = itens[k].fonte.nome === "helvetica" ? itens[k].natural : itens[k].largPdf;
+      if (itens[k].left * escala + larg > limite + 0.05) { colide = true; break; }
+    }
+    // Linha em Helvetica (fonte sans da tela) é sempre recolocada: o espaço entre as palavras é o da fonte do PDF,
+    // não o da tela, que é mais estreito e deixava o título com palavras grudadas.
+    const sans = itens.some((w) => w.fonte.nome === "helvetica");
+    if ((!colide && !sans) || !(faixa > 0)) return;
+    itens.forEach((w) => { w.espaco = 0; w.largPdf = w.natural; });
+    const soma = itens.reduce((a, w) => a + w.natural, 0);
+    const brancoMin = itens.slice(1).reduce((a, w) => a + w.espacoBranco, 0);
+    const fator = Math.min(1, Math.max(0.6, faixa / (soma + brancoMin)));
+    itens.forEach((w) => { w.tam *= fator; w.natural *= fator; w.espacoBranco *= fator; });
+    const somaF = soma * fator;
+    const alinhamento = String(getComputedStyle(itens[0].bloco).textAlign || "");
+    let x = ini;
+    let vaos = itens.slice(1).map((w) => w.espacoBranco * 1.15);
+    if (/justify/.test(alinhamento) && itens.length > 1) {
+      const vao = (faixa - somaF) / (itens.length - 1);
+      vaos = vaos.map(() => vao);
+    } else {
+      const total = somaF + vaos.reduce((a, v) => a + v, 0);
+      if (/center/.test(alinhamento)) x = ini + Math.max(0, (faixa - total) / 2);
+      else if (/right|end/.test(alinhamento)) x = ini + Math.max(0, faixa - total);
+    }
+    itens.forEach((w, k) => { w.xPdf = margem + x; x += w.natural + (vaos[k] || 0); });
+  });
+
   for (let p = 0; p < nPag; p++) {
     if (p > 0) pdf.addPage();
     caixas.forEach((c) => {
@@ -25865,29 +27429,18 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
         try { pdf.addImage(im.img.src, fmt, o[0], o[1], im.width * escala, im.height * escala); } catch (e2) {}
       }
     });
-    palavras.forEach((w) => {
-      if (paginaDe(w.top, w.height) !== p) return;
-      const st = getComputedStyle(w.pai);
-      const fonte = fonteCssPdf(st);
-      const px = (parseFloat(st.fontSize) || 14) * escalaCssPdf(w.pai);
-      pdf.setFont(fonte.nome, fonte.estilo);
-      pdf.setFontSize(Math.max(4, px * escala * 72 / 25.4));
-      const cor = rgbCssPdf(st.color);
-      pdf.setTextColor(cor[0], cor[1], cor[2]);
-      const natural = pdf.getTextWidth(w.t);
-      const alvo = w.width * escala;
-      let espaco = 0;
-      const ls = parseFloat(st.letterSpacing);
-      if (isFinite(ls)) espaco += ls * escala;
-      if (w.t.length > 1 && natural > 0) espaco += (alvo - natural) / (w.t.length - 1);
-      if (espaco < -0.35) espaco = -0.35;
-      if (espaco > 0.8) espaco = 0.8;
-      if (Math.abs(espaco) < 0.01) espaco = 0;
-      pdf.setCharSpace(espaco);
-      const meia = Math.max(0, (w.height - px) / 2);
-      const o = xy(w.left, w.top + meia + px * 0.8, p);
-      pdf.text(w.t, o[0], o[1]);
-      pdf.setCharSpace(0);
+    linhasPdf.forEach((linha) => {
+      linha.forEach((w) => {
+        if (paginaDe(w.top, w.height) !== p) return;
+        pdf.setFont(w.fonte.nome, w.fonte.estilo);
+        pdf.setFontSize(w.tam);
+        pdf.setTextColor(w.cor[0], w.cor[1], w.cor[2]);
+        pdf.setCharSpace(w.espaco);
+        const meia = Math.max(0, (w.height - w.px) / 2);
+        const o = xy(w.left, w.top + meia + w.px * 0.8, p);
+        pdf.text(w.t, w.xPdf != null ? w.xPdf : o[0], o[1]);
+        pdf.setCharSpace(0);
+      });
     });
   }
 }
@@ -25907,13 +27460,58 @@ async function baixarHtmlComoPdf(html, nomeArquivo, opts) {
     await Promise.all(Array.from(host.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
-    pintarElementoComoTextoPdf(pdf, host, { margem: 8 });
+    // Rodapé livre de 20 mm: a Clicksign carimba ali a autenticação, sem cobrir o texto.
+    pintarElementoComoTextoPdf(pdf, host, { margem: 8, margemBaixo: 20 });
     const bytes = new Uint8Array(pdf.output("arraybuffer"));
     if (!(opts && opts.devolver)) renegBaixarBytes(bytes, nomeArquivo);
     return bytes;
   } finally {
     host.remove();
   }
+}
+
+/** 22/12/2026: como o sinal é pago (texto da proposta). */
+function renegMeioSinalTexto(results) {
+  const ps = results && results.sinalForma === "boleto" && Array.isArray(results.sinalParcelas) ? results.sinalParcelas : null;
+  if (!ps || !ps.length) return "pelo QR Code PIX enviado em separado";
+  const nums = ps.map((p) => p.numero ? "nº " + p.numero : (p.vencimento ? "de " + renegIsoBr(p.vencimento) : "")).filter(Boolean);
+  return "pelo boleto " + (ps.length > 1 ? "das parcelas vencidas " : "da parcela vencida ") + nums.join(", ").replace(/, ([^,]*)$/, " e $1") + ", enviado em separado";
+}
+
+/** 22/12/2026: gera (ou reaproveita) no Sienge o boleto do sinal por boleto e registra a ocorrência. */
+async function renegGerarBoletoSinal(results) {
+  const titulo = String((g_renegSale && (g_renegSale.receivableBillId || g_renegSale.id)) || "").replace(/^B-/i, "").split("-")[0];
+  const unit = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
+  const cc = unit.costCenterId || (g_renegSale && (g_renegSale.costCenterId || g_renegSale.enterpriseId)) || "";
+  const venc = String(results.sinalDueStr || document.getElementById("reneg-sinal-due")?.value || "").slice(0, 10);
+  const ids = results.sinalParcelas.map((p) => p.installmentId).filter(Boolean);
+  if (!titulo || !cc) throw new Error("Título ou empreendimento do contrato não identificado.");
+  if (!ids.length) throw new Error("Parcelas do sinal sem identificação no Sienge.");
+  const r = await fetch("/api/reneg-final", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ acao: "boleto-sinal", titulo: titulo, costCenterId: cc, installmentIds: ids, vencimento: venc }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error((j && j.error) || ("Erro " + r.status));
+  const bin = atob(j.pdf || "");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  try {
+    const cid = String((window.AppState && AppState.selectedCustomerId) || (g_renegCustomer && (g_renegCustomer.id || g_renegCustomer.customerId)) || "");
+    if (cid) {
+      if (!AppState.notes) AppState.notes = {};
+      const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+      const user = AppState.currentUser || {};
+      const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      lista.unshift({ id: "reneg-boleto-sinal-" + titulo + "-" + Date.now(), date: new Date().toISOString(), author: user.name || user.email || "",
+        canal: "Integra", iniciativa: "Ativo", saleId: titulo, promiseStatus: "Pendente", promiseDate: venc,
+        text: "BOLETO DO SINAL da renegociação " + (j.gerado ? "gerado" : "reaproveitado") + " no Sienge - título " + titulo
+          + "\nParcelas vencidas inteiras: " + results.sinalParcelas.map((p) => (p.numero ? "nº " + p.numero : p.installmentId) + (p.vencimento ? " (" + renegIsoBr(p.vencimento) + ")" : "")).join(", ")
+          + "\nValor do sinal (Integra): " + brl(results.sinalValue) + " · vencimento " + renegIsoBr(venc)
+          + (j.linha ? "\nLinha digitável: " + j.linha : "") });
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+      if (typeof renderCustomerOccurrences === "function") renderCustomerOccurrences();
+    }
+  } catch (e) { console.warn("[Reneg] ocorrência do boleto do sinal", e); }
+  return { bytes: bytes, linha: j.linha || "", vencimento: j.vencimento || venc, gerado: !!j.gerado };
 }
 
 function renegBaixarBytes(bytes, nomeArquivo) {
@@ -26046,16 +27644,20 @@ async function renegCarimbarAcordo(bytes, results, codigoPronto, opts) {
     const png = await pdf.embedPng(cru);
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const semAcento = function(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7E]/g, ""); };
-    const page = pdf.addPage([595.28, 841.89]);
     pdf.setSubject("INTEGRA|" + codigo);
     pdf.setKeywords(["INTEGRA", codigo]);
-    page.drawText("Autenticacao do documento", { x: 48, y: 760, size: 16, font: font, color: rgb(0.06, 0.2, 0.13) });
-    page.drawText("Codigo " + codigo, { x: 48, y: 732, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
-    page.drawText("Acordo", { x: 48, y: 708, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
-    page.drawText("Titulo: " + semAcento(info.titulo || "-").slice(0, 70), { x: 48, y: 686, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
-    page.drawText("Unidade: " + semAcento(info.unidade || "-").slice(0, 70), { x: 48, y: 668, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
-    page.drawText("Cliente: " + semAcento(info.cliente || "-").slice(0, 70), { x: 48, y: 650, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
-    page.drawImage(png, { x: 48, y: 460, width: 168, height: 168 });
+    if (typeof window.IntegraAutenticacaoPagina === "function") {
+      await window.IntegraAutenticacaoPagina(pdf, PDFLib, { codigo: codigo, tipo: "Acordo (termo de confissão de dívida)", titulo: info.titulo, unidade: info.unidade, cliente: info.cliente, qrPng: cru });
+    } else {
+      const page = pdf.addPage([595.28, 841.89]);
+      page.drawText("Autenticacao do documento", { x: 48, y: 760, size: 16, font: font, color: rgb(0.06, 0.2, 0.13) });
+      page.drawText("Codigo " + codigo, { x: 48, y: 732, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
+      page.drawText("Acordo", { x: 48, y: 708, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
+      page.drawText("Titulo: " + semAcento(info.titulo || "-").slice(0, 70), { x: 48, y: 686, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
+      page.drawText("Unidade: " + semAcento(info.unidade || "-").slice(0, 70), { x: 48, y: 668, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
+      page.drawText("Cliente: " + semAcento(info.cliente || "-").slice(0, 70), { x: 48, y: 650, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
+      page.drawImage(png, { x: 48, y: 460, width: 168, height: 168 });
+    }
     const out = new Uint8Array(await pdf.save());
     let aviso = "";
     try {
@@ -26214,7 +27816,9 @@ function renegPedirTestemunhas() {
       return !!(atual.name && u.name && String(u.name).toUpperCase() === String(atual.name).toUpperCase());
     }) || atual;
     const w1 = renegTestemunhaDaPessoa(eu);
-    const outras = lista.filter(function(u) { return !w1.id || String(u.id) !== w1.id; });
+    // 14/12/2026: no título de teste, as duas testemunhas podem ser quem gera (todos assinam pelo e-mail de quem testa).
+    const emTeste = typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste();
+    const outras = emTeste ? [eu].concat(lista.filter(function(u) { return u !== eu; })) : lista.filter(function(u) { return !w1.id || String(u.id) !== w1.id; });
     t1.value = w1.nome ? (w1.nome + (w1.rg ? " — RG " + w1.rg : "")) : "Quem está gerando o termo";
     t2.innerHTML = ['<option value="">Selecione a segunda testemunha...</option>'].concat(outras.map(function(u) {
       const pessoa = renegTestemunhaDaPessoa(u);
@@ -26239,7 +27843,7 @@ function renegPedirTestemunhas() {
       const u2 = outras.find(function(u) { return String(u.id) === String(id); });
       if (!u2) return;
       const w2 = renegTestemunhaDaPessoa(u2);
-      if ((w1.id && w2.id && w1.id === w2.id) || (w1.nome && w2.nome && w1.nome.toUpperCase() === w2.nome.toUpperCase())) {
+      if (!emTeste && ((w1.id && w2.id && w1.id === w2.id) || (w1.nome && w2.nome && w1.nome.toUpperCase() === w2.nome.toUpperCase()))) {
         alert("As duas testemunhas não podem ser a mesma pessoa. Escolha testemunhas diferentes.");
         return;
       }
@@ -26338,6 +27942,8 @@ window.conferirReparcelamentoPorCodigo = async function(codigo) {
     if (window.DadosCobranca) {
       const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
       const p = lista && lista[0];
+      // 14/12/2026: acordo de teste não é mais bloqueado; o lançamento pede uma confirmação extra (subir…).
+      var ehTeste = !!(p && p.sinalSimulado);
       if (p && !p.sinalPago && p.status !== "concluida") {
         return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
       }
@@ -26355,7 +27961,7 @@ window.conferirReparcelamentoPorCodigo = async function(codigo) {
     "Título " + corpo.billReceivableId + (prova.unidade ? " · " + prova.unidade : ""),
     "Parcelas reparceladas: " + String(corpo.installments).split(",").length + " (" + corpo.installments + ")"
   ].concat(linhas).join("\n");
-  return { ok: true, resumo: resumo, corpo: corpo, prova: prova };
+  return { ok: true, resumo: (typeof ehTeste !== "undefined" && ehTeste ? "🧪 TÍTULO DE TESTE: o lançamento é REAL no Sienge.\n" : "") + resumo, corpo: corpo, prova: prova };
 };
 
 window.subirReparcelamentoPorCodigo = async function(codigo) {
@@ -26365,6 +27971,14 @@ window.subirReparcelamentoPorCodigo = async function(codigo) {
   const prova = await docsAuth.obter(codigo);
   if (!prova) return vazio;
   if (prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
+  // 14/12/2026: acordo de teste (sinal confirmado à mão) só vai ao Sienge com uma confirmação extra, em vermelho.
+  try {
+    const lt = window.DadosCobranca ? await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 }) : [];
+    if (lt && lt[0] && lt[0].sinalSimulado) {
+      const ok = typeof window.renegConfirmarLancamentoTeste === "function" ? await window.renegConfirmarLancamentoTeste() : false;
+      if (!ok) return { ok: false, motivo: "teste", detalhe: "Lançamento do título de teste cancelado." };
+    }
+  } catch (e) {}
   if (prova.substituido) return { ok: false, motivo: "substituido" };
   if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };
   const corpo = prova.reparcelamento;
@@ -26846,8 +28460,8 @@ function baixarPropostaAcordoPdf(results, nomeArquivo) {
     abatido
       ? abatido.texto
       : (temSinal
-        ? "A proposta só tem validade com o pagamento do sinal de " + brl(results.sinalValue) + " até " + (sinalData || "a data combinada") + ", pelo QR Code PIX enviado em separado. Sem esse pagamento, a proposta não vale e fica sem efeito em " + (expira || "dois dias depois") + "."
-        : "A proposta só tem validade com o pagamento do sinal, pelo QR Code PIX enviado em separado. Sem esse pagamento, a proposta não vale."),
+        ? "A proposta só tem validade com o pagamento do sinal de " + brl(results.sinalValue) + " até " + (sinalData || "a data combinada") + ", " + renegMeioSinalTexto(results) + ". Sem esse pagamento, a proposta não vale e fica sem efeito em " + (expira || "dois dias depois") + "."
+        : "A proposta só tem validade com o pagamento do sinal, " + renegMeioSinalTexto(results) + ". Sem esse pagamento, a proposta não vale."),
     abatido
       ? "O pagamento do sinal em " + abatido.dataBr + " é o aceite do cliente. Não há assinatura nesta proposta."
       : "O pagamento do sinal é o aceite do cliente. Não há assinatura nesta proposta.",
@@ -27229,13 +28843,29 @@ function generateAgreementPDF() {
       const difs = renegDiferencasDaGravada(results, proposta);
       if (difs.length) {
         alert("A tela está diferente da proposta gravada em " + renegIsoBr(proposta.dataBase) + ": " + difs.join("; ") + ".\n\n"
-          + "Os valores gravados foram restaurados. Confira e clique de novo. Para propor outra condição, descarte a proposta gravada.");
+          + "Os valores gravados foram restaurados. Confira e clique de novo. A proposta gravada não pode ser alterada: para outra condição, o administrador cancela a gravada.");
         renegAplicarPropostaNaTela(proposta, { silencioso: true });
         return;
       }
     }
-    const pix = await renegPedirPdfPix();
-    if (!pix) return;
+    // 14/12/2026: no título de teste a proposta sai sem o PDF do PIX.
+    const emTeste = window.renegTituloEmTeste();
+    // 22/12/2026: sinal por boleto: sem PDF do PIX; o Integra gera no Sienge o boleto das parcelas vencidas inteiras.
+    const porBoleto = results.sinalForma === "boleto" && Array.isArray(results.sinalParcelas) && results.sinalParcelas.length > 0;
+    if (results.sinalForma === "boleto" && !porBoleto) { alert("Sinal por boleto precisa de parcela vencida entre as marcadas."); return; }
+    let boletoSinal = null;
+    if (porBoleto) {
+      if (typeof window.boletoBloqueadoSubJudice === "function" && window.boletoBloqueadoSubJudice()) {
+        alert("Cliente sub judice. O Integra não gera boleto. A emissão fica com o advogado da Moura Leite.");
+        return;
+      }
+      if (!emTeste) {
+        try { boletoSinal = await renegGerarBoletoSinal(results); }
+        catch (e) { alert("O Sienge não gerou o boleto do sinal: " + ((e && e.message) || e) + "\n\nA proposta não foi gravada."); return; }
+      }
+    }
+    const pix = (emTeste || porBoleto) ? null : await renegPedirPdfPix();
+    if (!pix && !emTeste && !porBoleto) return;
     const unitProp = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
     const unitNameProp = unitProp.name || unitProp.unitName || (g_renegSale && g_renegSale.unitName) || "";
     const nomeProp = typeof window.buildFichaPdfFilename === "function"
@@ -27248,6 +28878,7 @@ function generateAgreementPDF() {
       : "Proposta de acordo.pdf";
     const pack = await renegMontarPdfAcordo(results, nomeProp, pix);
     renegBaixarBytes(pack.bytes, nomeProp);
+    if (boletoSinal && boletoSinal.bytes) renegBaixarBytes(boletoSinal.bytes, nomeProp.replace(/\.pdf$/i, "") + " - boleto do sinal.pdf");
     if (pack.aviso) alert(pack.aviso);
     let salva = null;
     try { salva = await renegSalvarProposta(results, { codigo: pack.codigo, reparcelamento: pack.reparcelamento }); }
@@ -27313,6 +28944,12 @@ function generateAgreementPDF() {
     ? window.buildLegalDocVarMap(renegCustomerDoc, g_renegSale, unit, { preambleText, map: extraMap })
     : extraMap;
   textTemplate = applyDistratoTemplateVars(textTemplate, legalMap);
+  // 14/12/2026: contrato sem parcela a vencer (todas já venceram): a alínea do saldo vincendo sai sem "R$ 0,00"
+  // e sem a data em branco.
+  if (String(extraMap.QTD_PARCELAS_VINCENDAS) === "0") {
+    textTemplate = textTemplate.replace(/o saldo contratual vincendo importa em R\$\s*0,00[\s\S]*?(;|\.(?=\s|<|$))/i,
+      "não há saldo contratual vincendo, pois todas as parcelas do contrato já se encontram vencidas e estão incluídas no montante acima$1");
+  }
   if (modo === "proposta") {
     textTemplate = textTemplate
       .replace(/termo de confiss[aã]o de d[ií]vida/gi, "proposta de acordo")
@@ -27342,10 +28979,35 @@ function generateAgreementPDF() {
     let salva = null;
     try { salva = await renegSalvarProposta(results); }
     catch (e) { alert("O PDF da proposta foi baixado, mas não consegui gravar no banco: " + ((e && e.message) || e)); return; }
+    // 14/12/2026: o PDF da proposta com QR fica guardado para abrir depois em "Documentos das etapas".
+    try {
+      const fc = window.firebaseCollections;
+      if (salva && salva.id && fc && fc.ref && fc.uploadBytes) {
+        const caminho = "reneg/" + String(salva.id).replace(/[^\w\-]+/g, "_") + "/proposta-" + String(pack.codigo || Date.now()).replace(/[^\w\-]+/g, "_") + ".pdf";
+        const r = fc.ref(window.firebaseStorage, caminho);
+        await fc.uploadBytes(r, new Blob([pack.bytes], { type: "application/pdf" }), { contentType: "application/pdf" });
+        const url = await fc.getDownloadURL(r);
+        await window.DadosCobranca.tabela("reneg_propostas").gravar(salva.id, { propostaPdf: url }, { merge: true });
+        salva.propostaPdf = url;
+      }
+    } catch (e) { console.warn("[reneg] PDF da proposta não guardado", e && e.message); }
     renegMontarAvisoProposta(salva, false);
     window.atualizarBotaoReneg();
   } else {
     await renegConcluirProposta();
+    // 14/12/2026 (Z85): com a assinatura digital ligada no modelo, o termo segue para a Clicksign.
+    if (window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("reneg")) {
+      const ts = window._renegTestemunhasDoc || {};
+      window.DocAssinaturaEnvio.abrir({
+        tipo: "reneg", bytes: pack.bytes, nomeArquivo: nomeArq, nome: "Confissão de dívida",
+        cliente: (g_renegCustomer && g_renegCustomer.name) || "", titulo: String(g_renegSale.receivableBillId || g_renegSale.id || ""),
+        unidade: unitName, centroId: String(unit.costCenterId || g_renegSale.costCenterId || g_renegSale.enterpriseId || ""), centroNome: unit.enterpriseName || "",
+        titularId: String((g_renegCustomer && g_renegCustomer.id) || ""),
+        pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(renegCustomerDoc) : [],
+        testemunhas: [ts.w1, ts.w2],
+        teste: typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste()
+      });
+    }
     const concluida = renegPropostaAtual();
     renegMontarAvisoProposta(window.renegPropostaVale(concluida) ? concluida : null, !!concluida);
     window.atualizarBotaoReneg();
@@ -27373,14 +29035,182 @@ function closePdfModal() {
   overlay.classList.remove("no-print-logo");
   // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
   window._pdfOverlayAcao = null;
+  if (typeof window.pdfOverlayDefinirDownload === "function") window.pdfOverlayDefinirDownload(null);
   const aviso = document.getElementById("pdf-overlay-status");
   if (aviso) aviso.textContent = "";
   const imprimir = document.getElementById("pdf-overlay-imprimir");
   if (imprimir) imprimir.disabled = false;
+  if (typeof window.pdfOverlayModoConferir === "function") window.pdfOverlayModoConferir(false, false);
   if (window.FinanciamentoApp && typeof window.FinanciamentoApp.aoFecharPrevia === "function") {
     window.FinanciamentoApp.aoFecharPrevia();
   }
 }
+
+/* 15/12/2026: modo "Conferido" da pré-visualização (distrato). Com a Clicksign ligada, o rodapé fica só com
+   "Conferido"; sem ela, "Conferido" grava a ocorrência e o "Imprimir / Salvar PDF" continua. */
+window.pdfOverlayModoConferir = function(ligado, semImprimir) {
+  const conf = document.getElementById("pdf-overlay-conferido");
+  const fechar = document.getElementById("pdf-overlay-fechar");
+  const imprimir = document.getElementById("pdf-overlay-imprimir");
+  if (conf) { conf.style.display = ligado ? "" : "none"; conf.disabled = false; }
+  if (fechar) fechar.style.display = ligado && semImprimir ? "none" : "";
+  if (imprimir) imprimir.style.display = ligado && semImprimir ? "none" : "";
+  if (!ligado) window._distratoConferir = null;
+};
+
+/** Grava em Ocorrências e promessas o documento gerado (PDF anexo). Devolve a ocorrência criada. */
+window.registrarOcorrenciaDocumentoGerado = async function(o) {
+  const cid = String(o.customerId || "");
+  if (!cid || !window.AppState) return null;
+  if (!AppState.notes) AppState.notes = {};
+  const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+  const user = AppState.currentUser || {};
+  const agora = new Date().toISOString();
+  const occ = {
+    id: String(o.prefixo || "doc-") + String(o.titulo || "x").replace(/[^\w-]+/g, "") + "-" + Date.now().toString(36),
+    date: agora, updatedAt: agora,
+    author: user.name || user.email || "",
+    canal: "Integra", iniciativa: "Ativo",
+    text: o.texto,
+    saleId: String(o.titulo || "") || null,
+    promiseStatus: null, promiseDate: null,
+    attachments: [], replies: []
+  };
+  if (o.bytes && typeof window.uploadOccurrenceAnexosToFirebase === "function") {
+    try {
+      const arq = new File([o.bytes], o.nomeArquivo || "documento.pdf", { type: "application/pdf" });
+      occ.attachments = await window.uploadOccurrenceAnexosToFirebase(cid, occ.id, [arq]);
+    } catch (e) {
+      console.warn("[documento] anexo da ocorrência", e);
+      occ.text += "\n(O PDF não foi anexado: " + ((e && e.message) || e) + ")";
+    }
+  }
+  lista.unshift(occ);
+  if (window.saveNotesToFirebase) await Promise.resolve(window.saveNotesToFirebase(cid)).catch(() => {});
+  if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  return occ;
+};
+
+/** Acrescenta uma resposta numa ocorrência já gravada (ex.: envio para a Clicksign). */
+window.responderOcorrenciaDocumento = function(cid, occId, texto, extra) {
+  const lista = (window.AppState && AppState.notes && AppState.notes[String(cid)]) || [];
+  const occ = lista.find((n) => n && n.id === occId);
+  if (!occ) return;
+  const user = AppState.currentUser || {};
+  const agora = new Date().toISOString();
+  occ.replies = (occ.replies || []).concat([{ text: texto, author: user.name || user.email || "", date: agora, tipo: "resposta" }]);
+  if (extra) Object.assign(occ, extra);
+  occ.updatedAt = agora;
+  if (window.saveNotesToFirebase) window.saveNotesToFirebase(String(cid));
+  if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === String(cid)) renderCustomerOccurrences();
+};
+
+/** 15/12/2026: distrato permuta com transferência de valores: o que o ADM vai baixar depois que os clientes assinarem.
+    Vai junto com o envio para a Clicksign (extra.permuta da linha em Documentos em assinatura). */
+window.distratoPermutaResumo = function() {
+  const r = (window.AppState && AppState.currentDistratoResult) || {};
+  const sel = r.isPermuta && (r.permutaAbatimento || (window._distPermutaState && window._distPermutaState.selection));
+  const lista = (sel && Array.isArray(sel.installments)) ? sel.installments.filter((i) => (Number(i.abatidoVp) || 0) > 0.009) : [];
+  if (!lista.length) return null;
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const cli = (typeof g_distCustomer !== "undefined" && g_distCustomer) || {};
+  const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
+  return {
+    customerId: String(cli.id || ""),
+    tituloDistratado: String(sale.receivableBillId || sale.id || ""),
+    titulos: [...new Set(lista.map((i) => String(i.billId || "")).filter(Boolean))],
+    unidade: String(sel.unit || ""),
+    valorTotal: r2(sel.selectedVp),
+    sobraDinheiro: r2(sel.cash),
+    parcelas: lista.map((i) => {
+      const resto = i.parcial ? Math.max(0, r2((Number(i.original || i.balance) || 0) - (Number(i.abatidoVp) || 0))) : 0;
+      return { titulo: String(i.billId || ""), unidade: String(i.unit || ""), parcela: String(i.number || ""), vencimento: String(i.due || "").slice(0, 10),
+        valorOriginal: r2(i.original || i.balance), abatido: r2(i.abatidoVp), parcial: !!i.parcial, novoValor: resto };
+    })
+  };
+};
+
+window.distratoConferido = async function() {
+  const c = window._distratoConferir;
+  if (!c) return;
+  const btn = document.getElementById("pdf-overlay-conferido");
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando…"; }
+  const a = c.args || {};
+  const user = (window.AppState && AppState.currentUser) || {};
+  let occ = null;
+  try {
+    occ = await window.registrarOcorrenciaDocumentoGerado({
+      customerId: c.customerId, titulo: a.titulo, prefixo: "distrato-doc-", bytes: c.bytes, nomeArquivo: a.nomeArquivo,
+      texto: "Distrato gerado e conferido por " + (user.name || user.email || "—") + " - título " + (a.titulo || "—") + (a.unidade ? ", unidade " + a.unidade : "") + "."
+        + (c.cnd ? (c.cnd.dispensada ? "\nCND dispensada: " + (c.cnd.motivo || "obra em andamento") + "." : "\nCND anexada na unidade: " + (c.cnd.cnd || "arquivo") + (c.cnd.associacao ? "; CND da associação: " + c.cnd.associacao : "") + ".") : "")
+        + (c.csLigada ? "\nSegue para assinatura na Clicksign." : "")
+    });
+  } catch (e) { console.warn("[distrato] ocorrência", e); }
+  if (btn) btn.innerHTML = "✓ Conferido";
+  if (!c.csLigada) {
+    if (window.showToast) window.showToast("Distrato conferido e gravado nas ocorrências.", "success");
+    window.pdfOverlayModoConferir(false, false);
+    return;
+  }
+  const cid = c.customerId, occId = occ && occ.id;
+  window._distratoConferir = null;
+  closePdfModal();
+  window.DocAssinaturaEnvio.abrir(Object.assign({}, a, {
+    ocorrencia: occId ? { customerId: cid, id: occId } : null,
+    aoEnviar: (cs) => {
+      if (!occId) return;
+      const porEtapa = {};
+      (cs.assinantes || []).forEach((x) => { (porEtapa[x.etapa] = porEtapa[x.etapa] || []).push((x.papel ? x.papel + ": " : "") + x.nome + (x.email ? " <" + x.email + ">" : "")); });
+      const linhas = Object.keys(porEtapa).sort((x, y) => x - y).map((k) => k + ") " + porEtapa[k].join("; "));
+      window.responderOcorrenciaDocumento(cid, occId, "Enviado para assinatura na Clicksign" + (cs.prazo ? " (prazo " + new Date(cs.prazo).toLocaleDateString("pt-BR") + ")" : "") + ":\n" + linhas.join("\n"),
+        { clicksign: { envelopeId: cs.envelopeId || "", enviadoEm: cs.enviadoEm, por: cs.por || "" } });
+    }
+  }));
+};
+
+/* 21/12/2026: "Baixar PDF" na janela de documento. Quem abre a janela informa o nome padrão (texto ou função async);
+   o botão gera o PDF do que está na tela e baixa com esse nome. Sem nome informado, o botão fica escondido. */
+window.pdfOverlayDefinirDownload = function(nome) {
+  window._pdfOverlayNome = nome || null;
+  const b = document.getElementById("pdf-overlay-baixar");
+  if (b) { b.style.display = nome ? "" : "none"; b.disabled = false; }
+};
+window.pdfOverlayBaixar = async function() {
+  const b = document.getElementById("pdf-overlay-baixar");
+  const content = document.getElementById("pdf-document-content");
+  if (!content) return;
+  const old = b ? b.innerHTML : "";
+  try {
+    if (b) { b.disabled = true; b.textContent = "Gerando…"; }
+    let nome = window._pdfOverlayNome;
+    if (typeof nome === "function") nome = await nome();
+    nome = String(nome || "documento.pdf");
+    if (!/\.pdf$/i.test(nome)) nome += ".pdf";
+    const file = await window.nexHtmlToPdfFile(content.innerHTML, nome);
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (e) {
+    alert("Não consegui gerar o PDF para baixar: " + ((e && e.message) || e));
+  } finally {
+    if (b) { b.disabled = false; b.innerHTML = old; if (window.lucide) lucide.createIcons(); }
+  }
+};
+
+/* Nome padrão de uma carta do cliente (NEX, CEC, AR), igual ao arquivo que vai para a unidade no Sienge. */
+window.nexNomePadraoPdf = async function(customerId, saleId, tagHints, item, dateIso) {
+  let tag = Array.isArray(tagHints) ? tagHints[0] : tagHints;
+  try { if (typeof window.anexosResolveTagName === "function") tag = await window.anexosResolveTagName(tagHints) || tag; } catch (e) {}
+  let cc = "", un = "";
+  try { const ctx = window.nexSiengeUnitContext(customerId, saleId, item); cc = ctx.costCenterId; un = ctx.unitName; } catch (e) {}
+  const iso = (typeof window.nexParseIso === "function" && dateIso) ? window.nexParseIso(dateIso) : "";
+  if (typeof window.anexosNomePadraoArquivo === "function") return window.anexosNomePadraoArquivo({ costCenterId: cc, unitName: un, tag: tag, dateIso: iso });
+  return String(tag || "DOCUMENTO") + " - " + String(saleId || "") + ".pdf";
+};
+window.CEC_TAGS = ["CEC", "CARTA DE EFETIVACAO DE CANCELAMENTO", "COMUNICACAO DE EFETIVACAO DE CANCELAMENTO", "CARTA DE EFETIVAÇÃO DE CANCELAMENTO"];
+window.NEX_TAGS = ["NOTIFICACAO EXTRAJUDICIAL", "NOTIFICAÇÃO EXTRAJUDICIAL", "NEX"];
 
 function pdfOverlayImprimir() {
   if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
@@ -27437,6 +29267,7 @@ let g_distBills = [];
 async function showDistratoView(customer, sale, bills) {
   g_distCustomer = customer;
   g_distSale = sale;
+  window.__distValDigitado = null;
   g_distBills = bills;
 
   if (sale && sale.id) {
@@ -28164,6 +29995,7 @@ function calculateDistrato() {
   const restituicaoLiquida = Math.max(0, restituicaoTotal - outrasDeducoes);
 
 window.handleCustomPctInput = function() {
+  window.__distValDigitado = null;
   const totalPaid = g_distSale.calculatedTotalPaid || 0;
   let pct = Number(document.getElementById("dist-restitution-pct").value) || 0;
   if (pct > 100) {
@@ -28200,6 +30032,7 @@ window.handleCustomValInput = function() {
   if (totalPaid > 0 && valNum > totalPaid) {
     valNum = totalPaid;
   }
+  window.__distValDigitado = valNum;
 
   valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   
@@ -28224,6 +30057,29 @@ window.selectDistratoOption = function(id, val) {
 };
 
 window.handleDistratoChoiceChange = function() {
+  window.__distValDigitado = null;
+  calculateDistrato();
+};
+
+// Ao sair do campo Valor (R$): aplica piso (Lei) e teto e reescreve o campo.
+(function() {
+  const ligar = () => {
+    const v = document.getElementById("dist-restitution-val");
+    if (!v || v._colarOk) return;
+    v._colarOk = true;
+    v.addEventListener("paste", function(e) {
+      const n = window.parseValorColado((e.clipboardData || window.clipboardData).getData("text"));
+      e.preventDefault();
+      if (n == null) return;
+      this.value = Math.max(0, n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      window.handleCustomValInput();
+    });
+    v.addEventListener("focus", function() { try { this.select(); } catch (_) {} });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
+})();
+
+window.handleCustomValBlur = function() {
   calculateDistrato();
 };
 
@@ -28248,9 +30104,13 @@ window.handleDistratoChoiceChange = function() {
   const leiRefundPct = totalPaid > 0 ? ((leiRefund / totalPaid) * 100).toFixed(1).replace('.0', '') : 0;
   const negotiationEnabled = !!distAlcada.enabled && !isPermuta;
   const pisoLeiPct = totalPaid > 0 ? ((leiRefund + despesasInformadas) / totalPaid) * 100 : 0;
-  const tetoPersonalizado = (negotiationEnabled && maxPctCfg > 0 && maxRefund + 0.009 >= leiRefund)
+  // ADMINISTRADOR PRINCIPAL pode negociar acima da alçada (até 100% do valor pago).
+  const adminPrincDist = !isPermuta && typeof window.crmAdminPrincipal === "function" && !!window.crmAdminPrincipal();
+  const negociaLivre = negotiationEnabled || adminPrincDist;
+  const tetoAlcadaPct = (negotiationEnabled && maxPctCfg > 0 && maxRefund + 0.009 >= leiRefund)
     ? Math.max(maxPctCfg, pisoLeiPct)
     : pisoLeiPct;
+  const tetoPersonalizado = adminPrincDist ? 100 : tetoAlcadaPct;
 
   const minDisabled = !negotiationEnabled || minRefund < leiRefund;
   const maxDisabled = !negotiationEnabled || maxRefund < leiRefund;
@@ -28303,7 +30163,7 @@ window.handleDistratoChoiceChange = function() {
     permutaOption.hidden = !isPermuta;
     permutaOption.disabled = !isPermuta;
   }
-  if (customOption) customOption.disabled = !negotiationEnabled;
+  if (customOption) customOption.disabled = !negociaLivre;
   if (minOption) minOption.textContent = `Mínima (${minPctCfg}%)`;
   if (maxOption) maxOption.textContent = `Máxima (${maxPctCfg}%)`;
 
@@ -28312,7 +30172,7 @@ window.handleDistratoChoiceChange = function() {
   if (!isPermuta && choiceEl && choiceEl.value === "permuta") choiceEl.value = "lei";
   let choice = choiceEl ? choiceEl.value : "custom";
   if (isPermuta) choice = "permuta";
-  if (!negotiationEnabled && choice !== "lei" && choice !== "permuta") {
+  if (!negotiationEnabled && choice !== "lei" && choice !== "permuta" && !(adminPrincDist && choice === "custom")) {
     choice = "lei";
     if (choiceEl) choiceEl.value = "lei";
   }
@@ -28352,14 +30212,28 @@ window.handleDistratoChoiceChange = function() {
     if (pctContainer) pctContainer.style.display = "none";
   } else {
     // Abaixo de 35% ou 55% não pede aprovação. O piso é a Lei do Distrato e o teto é o máximo configurado.
-    restitutionPct = Number(pctEl && pctEl.value) || 0;
-    if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
-    if (restitutionPct > 100) restitutionPct = 100;
-    if (tetoPersonalizado > 0 && restitutionPct > tetoPersonalizado) restitutionPct = tetoPersonalizado;
-    if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
-    let valNum = window.distratoAlcadaLiquida(totalPaid * (restitutionPct / 100));
-    if (valNum + 0.009 < leiRefund) valNum = leiRefund;
-    if (valEl) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const valDigitado = window.__distValDigitado;
+    const digitandoValor = !!valEl && document.activeElement === valEl;
+    let valNum;
+    if (valDigitado != null && Number.isFinite(valDigitado) && totalPaid > 0) {
+      // Valor (R$) digitado: o % sai do valor.
+      const tetoVal = Math.max(leiRefund, totalPaid * ((tetoPersonalizado > 0 ? Math.min(tetoPersonalizado, 100) : 100) / 100) - despesasInformadas);
+      valNum = Math.min(Math.max(valDigitado, leiRefund), tetoVal);
+      restitutionPct = ((valNum + despesasInformadas) / totalPaid) * 100;
+      if (!digitandoValor) {
+        window.__distValDigitado = valNum;
+        if (valEl) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+    } else {
+      restitutionPct = Number(pctEl && pctEl.value) || 0;
+      if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
+      if (restitutionPct > 100) restitutionPct = 100;
+      if (tetoPersonalizado > 0 && restitutionPct > tetoPersonalizado) restitutionPct = tetoPersonalizado;
+      if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
+      valNum = window.distratoAlcadaLiquida(totalPaid * (restitutionPct / 100));
+      if (valNum + 0.009 < leiRefund) valNum = leiRefund;
+      if (valEl && !digitandoValor) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
     negotiatedRefund = valNum;
     if (pctEl) pctEl.value = Number(restitutionPct).toFixed(1);
     if (rangeEl) rangeEl.value = Number(restitutionPct).toFixed(1);
@@ -28381,6 +30255,8 @@ window.handleDistratoChoiceChange = function() {
 
   const penaltyLabel = document.getElementById("dist-penalty-label");
   if (penaltyLabel) penaltyLabel.textContent = isPermuta ? "Multa por permuta (10% do recebido)" : "Multa por Rescisão (10% do contrato)";
+  const basePermutaNota = document.getElementById("dist-base-permuta-nota");
+  if (basePermutaNota) basePermutaNota.style.display = isPermuta ? "block" : "none";
   const liquidaLabel = document.getElementById("dist-liquida-label");
   if (liquidaLabel) {
     liquidaLabel.textContent = isPermuta
@@ -28397,18 +30273,23 @@ window.handleDistratoChoiceChange = function() {
     const parent = choiceWrap.parentElement;
     if (parent) parent.style.display = isPermuta ? "none" : "";
   }
-  if (pctContainer) pctContainer.style.display = (!isPermuta && negotiationEnabled && choice === "custom") ? "flex" : "none";
+  if (pctContainer) pctContainer.style.display = (!isPermuta && negociaLivre && choice === "custom") ? "flex" : "none";
   if (rangeEl) {
-    rangeEl.min = String(negotiationEnabled ? pisoLeiPct : 0);
-    rangeEl.max = String(negotiationEnabled && tetoPersonalizado > 0 ? tetoPersonalizado : 100);
-    rangeEl.value = String(Number.isFinite(restitutionPct) ? restitutionPct : (negotiationEnabled ? minPctCfg : 0));
-    rangeEl.disabled = !negotiationEnabled || choice !== "custom";
+    rangeEl.min = String(negociaLivre ? pisoLeiPct : 0);
+    rangeEl.max = String(negociaLivre && tetoPersonalizado > 0 ? tetoPersonalizado : 100);
+    rangeEl.value = String(Number.isFinite(restitutionPct) ? restitutionPct : (negociaLivre ? minPctCfg : 0));
+    rangeEl.disabled = !negociaLivre || choice !== "custom";
   }
-  if (pctEl) pctEl.readOnly = !negotiationEnabled;
-  if (valEl) valEl.readOnly = !negotiationEnabled;
+  if (pctEl) pctEl.readOnly = !negociaLivre;
+  if (valEl) valEl.readOnly = !negociaLivre;
+  const acimaAlcadaAdm = adminPrincDist && choice === "custom" && restitutionPct > tetoAlcadaPct + 0.009;
   const approvalText = document.querySelector("#dist-approval-alert span");
   if (approvalText) {
-    approvalText.textContent = negotiationEnabled
+    approvalText.textContent = acimaAlcadaAdm
+      ? (negotiationEnabled
+        ? `Acima da alçada (${minPctCfg}% a ${maxPctCfg}%): liberado pelo ADMINISTRADOR PRINCIPAL.`
+        : `Negociação desabilitada para ${distAlcada.label}: valor acima da Lei liberado pelo ADMINISTRADOR PRINCIPAL.`)
+      : negotiationEnabled
       ? `Atenção: A devolução negociada está fora da alçada (${minPctCfg}% a ${maxPctCfg}% / ${instMin} a ${instMax} parcelas). Será necessária a aprovação do gestor.`
       : `Negociação desabilitada para ${distAlcada.label}. Neste caso, o distrato segue apenas pela Lei do Distrato.`;
   }
@@ -28438,7 +30319,9 @@ window.handleDistratoChoiceChange = function() {
     const isExactlyLei = Math.abs(negotiatedRefund - leiRefund) < 0.01;
     const pctOutside = negotiationEnabled && tetoPersonalizado > pisoLeiPct + 0.009 && restitutionPct > tetoPersonalizado + 0.009;
     const instOutside = negotiationEnabled && (instQty < instMin || instQty > instMax);
-    if (!negotiationEnabled && !isPermuta) {
+    if (acimaAlcadaAdm) {
+      approvalAlert.style.display = "flex";
+    } else if (!negotiationEnabled && !isPermuta) {
       approvalAlert.style.display = choice === "lei" ? "none" : "flex";
     } else if (choice !== "lei" && !isExactlyLei && (pctOutside || instOutside)) {
       approvalAlert.style.display = "flex";
@@ -28464,10 +30347,13 @@ window.handleDistratoChoiceChange = function() {
     instQty,
     refundInstallment,
     distratoAlcada: distAlcada,
+    acimaAlcadaAdmPrincipal: !!acimaAlcadaAdm,
     extraDebits: { homolog, comissao, taxaAssoc, taxaAplicavel: !!(window.isDistratoLoteamentoFechado && window.isDistratoLoteamentoFechado()) && !obraAndamento, iptu, iptuDispensado, agua, luz, utilidadesDispensadas: obraAndamento, outros },
     isPermuta,
     permutaAbatimento: (window._distPermutaState && window._distPermutaState.selection) || null
   };
+  AppState.currentDistratoResult.permutaNovoLote = isPermuta ? distPermutaNovoLoteCalc() : null;
+  if (AppState.currentDistratoResult.permutaNovoLote) distPermutaNovoLoteAtualizarConta();
   if (typeof window.syncDistratoExpenseDocs === "function") window.syncDistratoExpenseDocs();
   if (typeof window.syncDistratoPermutaAbatimentoUi === "function") window.syncDistratoPermutaAbatimentoUi();
   if (document.querySelector(".dist-permuta-inst-check") && typeof window.onDistratoPermutaInstToggle === "function") {
@@ -28644,6 +30530,8 @@ function distPermutaRemainingCash() {
   const isPermuta = !!(document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked);
   const target = distPermutaTargetRefund();
   if (!isPermuta) return target;
+  const novoLote = distPermutaNovoLoteCalc();
+  if (novoLote) return novoLote.restituir;
   const books = Object.keys((window._distPermutaState && window._distPermutaState.books) || {}).map(function(id) {
     return window._distPermutaState.books[id];
   }).filter(function(b) { return b && !b.loading && (Number(b.saldoPresente) || 0) > 0.009; });
@@ -28955,7 +30843,7 @@ function quitacaoEscolherTaxa(candidates) {
   const pool = reais.length ? reais : list;
   const priceLike = pool.filter((r) => r >= 0.005 && r <= 0.0095);
   if (priceLike.length) return quitacaoRateMode(priceLike);
-  const notMora = pool.filter((r) => Math.abs(r - 0.01) > 0.0004);
+  const notMora = pool.filter((r) => Math.abs(r - 0.01) > 0.000001);
   if (notMora.length) return quitacaoRateMode(notMora);
   return 0;
 }
@@ -28984,7 +30872,8 @@ function quitacaoGetMonthlyInterestRate(sale) {
     if (c.interestPercentage != null && c.interestPercentage !== "") {
       condicaoDisse = true;
       const n = Number(c.interestPercentage);
-      if (Number.isFinite(n) && n > 0 && Math.abs(n - 1) >= 0.051 && Math.abs(n - 0.01) >= 0.0004) push(c.interestPercentage);
+      // 11/12/2026: só o 1% exato é mora; 0,95%P (Price) é juros do contrato (antes caía na faixa 0,949–1,051 e sumia).
+      if (Number.isFinite(n) && n > 0 && Math.abs(n - 1) >= 0.0001 && Math.abs(n - 0.01) >= 0.000001) push(c.interestPercentage);
     } else if (c.interestRate != null && Number(c.interestRate) > 0 && Number(c.interestRate) <= 0.05) {
       condicaoDisse = true;
       candidates.push(Number(c.interestRate));
@@ -29128,6 +31017,20 @@ function contractInstallmentOverdueUpdated(inst, todayIso) {
   if (days >= 1) return cb + (cb * 0.02) + (cb * 0.01 * (days / 30));
   return cb;
 }
+
+/** Multa 2% + juros 1% a.m. pro rata numa vencida que veio sem acréscimo. */
+function quitacaoEncargosVencida(r) {
+  if (!r || !(Number(r.daysOverdue) >= 1)) return r;
+  const base = Number(r.corrected) > 0.009 ? Number(r.corrected) : Number(r.original) || 0;
+  if (!(base > 0.009) || Number(r.additions) > 0.009 || Number(r.vp) > base + 0.009) return r;
+  const add = Math.round((base * 0.02 + base * 0.01 * (Number(r.daysOverdue) / 30)) * 100) / 100;
+  r.additions = add;
+  r.vp = Math.round((base + add) * 100) / 100;
+  r.valorComDesconto = r.vp;
+  r.corrected = base;
+  return r;
+}
+window.quitacaoEncargosVencida = quitacaoEncargosVencida;
 
 /**
  * Parcela vencida no mesmo critério da Simulação de Vencidas:
@@ -29457,6 +31360,9 @@ window.loadQuitacaoDebtReport = async function(force) {
     // Fallback: se o extrato não trouxe vencidas, usa debt-balance só para as atrasadas
     if (!vencidas.length) {
       vencidas = debtRows.filter((r) => r.overdue).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+      // 11/12/2026: o saldo devedor traz a vencida sem encargos (acréscimo 0). Aplica a regra do Sienge e da
+      // Simulação de Vencidas: multa 2% + juros simples 1% a.m. pro rata sobre o valor corrigido.
+      vencidas.forEach((r) => quitacaoEncargosVencida(r));
     }
     const overdueKeys = new Set(vencidas.map((r) => r.key));
     const aVencer = debtRows
@@ -29631,12 +31537,12 @@ window.quitacaoSelectionIsValid = function(selectedKeys, sortedRows) {
 window.quitacaoSelectionViolatesOverdue = function(selectedKeys, sortedRows) {
   const rows = sortedRows || window.quitacaoSelectableRows();
   const set = selectedKeys instanceof Set ? selectedKeys : new Set(selectedKeys || []);
-  const overdue = rows.filter((r) => r.overdue);
-  if (!overdue.length) return false;
-  const hasUpcoming = rows.some((r) => !r.overdue && set.has(r.key));
-  if (!hasUpcoming) return false;
-  return overdue.some((r) => !set.has(r.key));
+  if (!rows.some((r) => r.overdue)) return false;
+  // 11/12/2026: com parcela vencida, o cliente liquida primeiro as vencidas (boleto das vencidas, com multa e juros).
+  // A antecipação/quitação das a vencer só depois do pagamento: o boleto de antecipação do Sienge é só das a vencer.
+  return rows.some((r) => !r.overdue && set.has(r.key));
 };
+window.QUITACAO_MSG_VENCIDAS = "Cliente com parcela vencida: liquide primeiro as vencidas (Gerar boleto das vencidas). A antecipação/quitação das parcelas a vencer só depois que esse boleto for pago.";
 
 window.quitacaoToggleInstallment = function(key, wantOn) {
   const st = window.quitacaoEnsureSelectionState();
@@ -29645,13 +31551,18 @@ window.quitacaoToggleInstallment = function(key, wantOn) {
   if (wantOn) next.add(key);
   else next.delete(key);
 
+  if (wantOn && window.quitacaoSelectionViolatesOverdue(next, rows)) {
+    alert(window.QUITACAO_MSG_VENCIDAS);
+    window.renderQuitacaoDebtReport();
+    return;
+  }
   if (!window.quitacaoSelectionIsValid(next, rows)) {
     alert("Seleção inválida: as parcelas precisam ser sequenciais a partir do início e/ou do fim (sem pular).");
     window.renderQuitacaoDebtReport();
     return;
   }
   if (window.quitacaoSelectionViolatesOverdue(next, rows)) {
-    alert("Há parcelas vencidas em aberto. Inclua todas as vencidas antes de marcar parcelas a vencer, ou limpe a seleção.");
+    alert(window.QUITACAO_MSG_VENCIDAS);
     window.renderQuitacaoDebtReport();
     return;
   }
@@ -29677,16 +31588,16 @@ window.quitacaoSelectSection = function(section) {
   if (section === "vencidas") {
     vencidas.forEach((r) => next.add(r.key));
   } else if (section === "avencer") {
-    const allOverdueOn = !vencidas.length || vencidas.every((r) => next.has(r.key));
-    if (!allOverdueOn) {
-      alert("Há parcelas vencidas em aberto. Marque todas as vencidas antes de marcar as a vencer.");
+    if (vencidas.length) {
+      alert(window.QUITACAO_MSG_VENCIDAS);
       window.renderQuitacaoDebtReport();
       return;
     }
     aVencer.forEach((r) => next.add(r.key));
   } else if (section === "all") {
-    vencidas.forEach((r) => next.add(r.key));
-    aVencer.forEach((r) => next.add(r.key));
+    // Com vencidas, "Marcar todos" marca só as vencidas (elas são liquidadas antes).
+    if (vencidas.length) vencidas.forEach((r) => next.add(r.key));
+    else aVencer.forEach((r) => next.add(r.key));
   }
   if (!window.quitacaoSelectionIsValid(next)) {
     alert("Seleção inválida: as parcelas precisam ser sequenciais a partir do início e/ou do fim (sem pular).");
@@ -29703,14 +31614,10 @@ window.quitacaoToggleSection = function(section, wantOn) {
   const next = new Set(st.selectedKeys);
   const list = section === "vencidas" ? (st.vencidas || []) : (st.aVencer || []);
   if (wantOn) {
-    if (section === "avencer") {
-      const vencidas = st.vencidas || [];
-      const allOverdueOn = !vencidas.length || vencidas.every((r) => next.has(r.key));
-      if (!allOverdueOn) {
-        alert("Há parcelas vencidas em aberto. Marque todas as vencidas antes de marcar as a vencer.");
-        window.renderQuitacaoDebtReport();
-        return;
-      }
+    if (section === "avencer" && (st.vencidas || []).length) {
+      alert(window.QUITACAO_MSG_VENCIDAS);
+      window.renderQuitacaoDebtReport();
+      return;
     }
     list.forEach((r) => next.add(r.key));
   } else {
@@ -29768,14 +31675,18 @@ window.quitacaoSetSimPct = function(pct) {
 window.quitacaoBuildPrepaymentPayload = function() {
   const st = window.quitacaoEnsureSelectionState();
   const rows = window.quitacaoSelectableRows().filter((r) => st.selectedKeys.has(r.key));
-  if (!rows.length) throw new Error("Selecione ao menos uma parcela.");
-  if (window.quitacaoSelectionViolatesOverdue(st.selectedKeys)) {
-    throw new Error("Inclua todas as parcelas vencidas antes de antecipar a vencer.");
-  }
+  if (!rows.length) throw new Error("Selecione ao menos uma parcela a vencer.");
+  if ((st.vencidas || []).length) throw new Error(window.QUITACAO_MSG_VENCIDAS);
+  if (rows.some((r) => r.overdue)) throw new Error("O boleto de antecipação é só das parcelas a vencer.");
+  if (!window.quitacaoSelectionIsValid(st.selectedKeys)) throw new Error("As parcelas precisam ser sequenciais a partir do início e/ou do fim (sem pular).");
   const account = String((document.getElementById("quitacao-prepay-account") || {}).value || "").trim();
   const newDueDate = String((document.getElementById("quitacao-prepay-duedate") || {}).value || "").slice(0, 10);
   if (!account) throw new Error("Selecione a conta corrente para o boleto.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(newDueDate)) throw new Error("Informe a nova data de vencimento.");
+  const hojeQ = quitacaoTodayIso();
+  if (newDueDate < hojeQ) throw new Error("O vencimento do boleto não pode ser no passado.");
+  const primeiraFut = rows.map((r) => String(r.due || "").slice(0, 10)).filter(Boolean).sort()[0];
+  if (primeiraFut && newDueDate > primeiraFut) throw new Error("O vencimento do boleto precisa ser até " + quitacaoFmtDate(primeiraFut) + " (a parcela marcada que vence primeiro); depois disso não é antecipação.");
   const pct = Number(st.simPct) || 0;
   const max = window.quitacaoAlcadaMaxPct();
   if (pct > max + 0.009) throw new Error("Desconto acima da alçada (" + max + "%).");
@@ -29789,6 +31700,9 @@ window.quitacaoBuildPrepaymentPayload = function() {
     })),
     accountNumber: account,
     newDueDate,
+    // 11/12/2026: UM boleto para todas as parcelas marcadas (agrupado por cliente), todas no mesmo vencimento.
+    // groupBy "INSTALLMENT" gera um boleto por parcela (é o que a remessa avulsa usa); por isso a Dommus via só
+    // um boleto por parcela/uma parcela por vez. As parcelas vão juntas na MESMA chamada.
     groupBy: "CUSTOMER",
     matchDueDate: "ALL",
     percentPresentValue: pct,
@@ -29838,11 +31752,95 @@ window.quitacaoSimulateSelected = async function() {
 };
 
 window.quitacaoRegisterSelected = async function() {
+  const st = window.quitacaoEnsureSelectionState();
   const statusEl = document.getElementById("quitacao-prepay-status");
-  const msg = "Geração de boleto de antecipação temporariamente desabilitada até validarmos as funções desta tela.";
-  if (statusEl) statusEl.textContent = msg;
-  alert(msg);
-  return;
+  const btn = document.getElementById("quitacao-prepay-gerar");
+  if (st.gerando) return;
+  let payload;
+  try {
+    const pctInput = document.getElementById("quitacao-sim-pct");
+    if (pctInput) window.quitacaoSetSimPct(pctInput.value);
+    payload = window.quitacaoBuildPrepaymentPayload();
+  } catch (e) { alert(e.message); return; }
+  if (typeof window.boletoBloqueadoSubJudice === "function" && window.boletoBloqueadoSubJudice()) {
+    alert("Cliente sub judice. O Integra não gera boleto. A emissão fica com o advogado da Moura Leite.");
+    return;
+  }
+  const rows = window.quitacaoSelectableRows().filter((r) => st.selectedKeys.has(r.key));
+  const vp = rows.reduce((s, r) => s + (Number(r.vp) || 0), 0);
+  const todas = (st.aVencer || []).length === rows.length;
+  const resumo = (todas ? "QUITAÇÃO do contrato" : "Antecipação de " + rows.length + " parcela(s)")
+    + "\nParcelas: " + rows.map((r) => r.number != null ? r.number : r.installmentId).join(", ")
+    + "\nValor presente (Integra): " + quitacaoFmtMoney(vp)
+    + (payload.percentPresentValue ? "\nDesconto: " + String(payload.percentPresentValue).replace(".", ",") + "%" : "")
+    + "\nVencimento: " + quitacaoFmtDate(payload.newDueDate)
+    + "\nConta: " + payload.accountNumber
+    + "\n\nO Sienge gera UM boleto só com todas essas parcelas. Confirma?";
+  if (!confirm(resumo)) return;
+  st.gerando = true;
+  if (btn) { btn.disabled = true; btn.textContent = "Gerando no Sienge..."; }
+  try {
+    if (statusEl) statusEl.textContent = "Conferindo o valor no Sienge...";
+    let sim = null;
+    try { sim = await SiengeApiService.simulatePrepaymentSlip(payload); st.simResult = sim; } catch (e) { console.warn("[Quitação] simulação", e); }
+    if (statusEl) statusEl.textContent = "Gerando o boleto único no Sienge...";
+    const res = await SiengeApiService.registerPrepaymentSlip(payload);
+    // A 2ª via sai pela primeira parcela do boleto (o registro no banco pode levar alguns segundos).
+    const p0 = rows[0];
+    let link = "", linha = "";
+    for (let k = 0; k < 5 && !link; k++) {
+      await new Promise((ok) => setTimeout(ok, k ? 3000 : 1500));
+      const sv = await SiengeApiService.getPaymentSlipNotification(p0.billId, p0.installmentId).catch(() => null);
+      const it = sv && Array.isArray(sv.results) && sv.results[0];
+      if (it) { link = String(it.urlReport || it.url || ""); linha = String(it.digitableLine || it.digitableNumber || ""); }
+    }
+    const valorSienge = sim ? (sim.finalValue != null ? sim.finalValue : (sim.presentValue != null ? sim.presentValue : sim.netValue)) : null;
+    const texto = (todas ? "BOLETO DE QUITAÇÃO" : "BOLETO DE ANTECIPAÇÃO") + " gerado no Sienge (um boleto único) - título " + p0.billId
+      + "\nParcelas: " + rows.map((r) => r.number != null ? r.number : r.installmentId).join(", ")
+      + "\nValor: " + quitacaoFmtMoney(valorSienge != null && Number.isFinite(Number(valorSienge)) ? valorSienge : vp)
+      + (payload.percentPresentValue ? " (desconto " + String(payload.percentPresentValue).replace(".", ",") + "%)" : "")
+      + " · vencimento " + quitacaoFmtDate(payload.newDueDate)
+      + (linha ? "\nLinha digitável: " + linha : "");
+    try {
+      const cid = String((window.AppState && AppState.selectedCustomerId) || "");
+      if (cid) {
+        if (!AppState.notes) AppState.notes = {};
+        const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+        const user = AppState.currentUser || {};
+        lista.unshift({ id: "quitacao-boleto-" + p0.billId + "-" + Date.now(), date: new Date().toISOString(), author: user.name || user.email || "",
+          canal: "Integra", iniciativa: "Ativo", text: texto, saleId: String(p0.billId), promiseStatus: "Pendente", promiseDate: payload.newDueDate });
+        if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+        if (typeof renderCustomerOccurrences === "function") renderCustomerOccurrences();
+      }
+    } catch (e) { console.warn("[Quitação] ocorrência", e); }
+    st.ultimoBoleto = { link, linha, res, em: new Date().toISOString() };
+    if (statusEl) {
+      statusEl.innerHTML = "✅ Boleto único gerado no Sienge." + (linha ? " Linha digitável: <b>" + linha.replace(/[<>&]/g, "") + "</b>." : "")
+        + (link && /^https:\/\//i.test(link) ? ' <a href="' + link.replace(/"/g, "%22") + '" target="_blank" rel="noopener">Abrir o boleto (PDF)</a>' : " A 2ª via aparece em Boletos em alguns minutos.");
+    }
+  } catch (e) {
+    console.error(e);
+    const m = (e && (e.clientMessage || e.message)) || "Falha ao gerar o boleto.";
+    if (statusEl) statusEl.textContent = "O Sienge não gerou o boleto: " + m;
+    alert("O Sienge não gerou o boleto: " + m);
+  } finally {
+    st.gerando = false;
+    if (btn) { btn.disabled = false; btn.textContent = "Gerar boleto único"; }
+  }
+};
+
+/** Cliente com vencidas: boleto das vencidas (multa e juros) pelo mesmo fluxo do "Gerar boleto" da ficha. */
+window.quitacaoGerarBoletoVencidas = function() {
+  const st = window.quitacaoEnsureSelectionState();
+  const venc = st.vencidas || [];
+  if (!venc.length) return;
+  const marcadas = venc.filter((r) => st.selectedKeys.has(r.key));
+  const usar = marcadas.length ? marcadas : venc;
+  const billId = String(usar[0].billId || (window.getQuitacaoCurrentBillId && window.getQuitacaoCurrentBillId()) || "");
+  const ids = usar.map((r) => String(r.installmentId)).filter(Boolean);
+  if (!billId || !ids.length) { alert("Não identifiquei o título/parcelas vencidas."); return; }
+  if (typeof window.reprocessBoleto !== "function") { alert("Use Simulação de cobrança > Gerar boleto."); return; }
+  window.reprocessBoleto(billId, ids, AppState.currentCostCenterId || null, "simulacao");
 };
 
 window.quitacaoLoadPrepayAccounts = async function() {
@@ -29949,9 +31947,9 @@ window.renderQuitacaoDebtReport = function() {
       <td class="quitacao-val quitacao-val--late quitacao-val--strong">${quitacaoFmtMoney(r.vp)}</td>
     </tr>`;
   const rowFut = (r) => {
-    const blockUpcoming = hasOverdue && !allOverdueSelected && !selected.has(r.key);
+    const blockUpcoming = hasOverdue && !selected.has(r.key);
     const title = blockUpcoming
-      ? "Há vencidas em aberto — selecione todas as vencidas antes de marcar a vencer"
+      ? "Liquide primeiro as vencidas; a antecipação/quitação vem depois do pagamento"
       : "Marcar para antecipação / quitação";
     return `
     <tr class="${selected.has(r.key) ? "quitacao-row--sel" : ""} ${blockUpcoming ? "quitacao-row--blocked" : ""}">
@@ -29992,13 +31990,28 @@ window.renderQuitacaoDebtReport = function() {
 
   const allVencSelected = vencidas.length > 0 && vencidas.every((r) => selected.has(r.key));
   const allFutSelected = aVencer.length > 0 && aVencer.every((r) => selected.has(r.key));
-  const futSelectDisabled = hasOverdue && !allOverdueSelected;
+  const futSelectDisabled = hasOverdue;
 
-  const toolbar = (vencidas.length || aVencer.length) ? `
+  const sumVencSel = vencidas.reduce((s, r) => s + (Number(r.vp) || 0), 0);
+  // 11/12/2026: duas etapas. Com vencida: 1º liquida as vencidas (boleto com multa e juros). Sem vencida: antecipação/quitação
+  // das a vencer num boleto ÚNICO do Sienge (prepayment-slip-register agrupado por cliente).
+  const toolbar = hasOverdue ? `
+    <section class="quitacao-prepay-bar" style="border-color:#fca5a5;background:#fef2f2">
+      <div class="quitacao-prepay-title">
+        <strong>1º passo: liquidar as vencidas</strong>
+        <span>${vencidas.length} parcela(s) vencida(s) · atualizado ${quitacaoFmtMoney(sumVencSel)}</span>
+      </div>
+      <div class="quitacao-prepay-status" style="color:#991b1b">${window.QUITACAO_MSG_VENCIDAS}</div>
+      <div class="quitacao-prepay-actions">
+        <button type="button" class="btn btn-primary" style="background:var(--color-danger);border-color:var(--color-danger)" onclick="window.quitacaoGerarBoletoVencidas()">Gerar boleto das vencidas</button>
+        <button type="button" class="btn btn-cancel" onclick="window.quitacaoClearSelection()">Limpar</button>
+      </div>
+      <div id="quitacao-prepay-status" class="quitacao-prepay-status">2º passo (depois do pagamento): a antecipação/quitação das ${aVencer.length} parcela(s) a vencer, valor presente ${quitacaoFmtMoney(sumFut)}, num boleto único.</div>
+    </section>` : (aVencer.length ? `
     <section class="quitacao-prepay-bar">
       <div class="quitacao-prepay-title">
-        <strong>Antecipação / quitação</strong>
-        <span>Selecione sequencialmente do início e/ou do fim · ${selCount} marcada(s) · VP ${quitacaoFmtMoney(selVp)}</span>
+        <strong>Antecipação / quitação (boleto único)</strong>
+        <span>Marque do início e/ou do fim, sem pular · ${selCount} marcada(s) · VP ${quitacaoFmtMoney(selVp)}</span>
       </div>
       <div class="quitacao-prepay-grid">
         <label class="quitacao-prepay-field">
@@ -30006,8 +32019,8 @@ window.renderQuitacaoDebtReport = function() {
           <select id="quitacao-prepay-account"><option value="">Carregar...</option></select>
         </label>
         <label class="quitacao-prepay-field">
-          <span>Novo vencimento</span>
-          <input type="date" id="quitacao-prepay-duedate" value="${dueVal}"
+          <span>Vencimento do boleto</span>
+          <input type="date" id="quitacao-prepay-duedate" value="${dueVal}" min="${todayIso}"
             onchange="window._quitacaoState.prepayDueDate=this.value">
         </label>
         <label class="quitacao-prepay-field">
@@ -30023,32 +32036,23 @@ window.renderQuitacaoDebtReport = function() {
         </label>
       </div>
       <div class="quitacao-prepay-actions">
-        <button type="button" class="btn btn-primary" onclick="window.quitacaoSelectSection('all')">Marcar todos</button>
-        ${vencidas.length ? `<button type="button" class="btn btn-secondary" onclick="window.quitacaoSelectSection('vencidas')">Marcar vencidas</button>` : ""}
-        ${aVencer.length ? `<button type="button" class="btn btn-secondary" onclick="window.quitacaoSelectSection('avencer')" ${futSelectDisabled ? "disabled title=\"Marque todas as vencidas primeiro\"" : ""}>Marcar a vencer</button>` : ""}
+        <button type="button" class="btn btn-primary" onclick="window.quitacaoSelectSection('all')">Quitar tudo (marcar todas)</button>
         <button type="button" class="btn btn-cancel" onclick="window.quitacaoClearSelection()">Limpar</button>
-        <button type="button" class="btn btn-secondary" onclick="window.quitacaoSimulateSelected()" ${selCount ? "" : "disabled"}>
-          Simular desconto
-        </button>
-        <button type="button" class="btn btn-primary" disabled
-          title="Disponível após validação das funções desta tela"
-          onclick="window.quitacaoRegisterSelected()">
-          Gerar boleto antecipação
-        </button>
+        <button type="button" class="btn btn-secondary" onclick="window.quitacaoSimulateSelected()" ${selCount ? "" : "disabled"}>Simular no Sienge</button>
+        <button type="button" id="quitacao-prepay-gerar" class="btn btn-primary" ${selCount ? "" : "disabled"}
+          onclick="window.quitacaoRegisterSelected()">Gerar boleto único</button>
       </div>
       <div id="quitacao-prepay-status" class="quitacao-prepay-status">${
         st.simResult ? window.quitacaoFormatSimResult(st.simResult, simPct)
-          : (hasOverdue
-            ? "Há parcelas vencidas: marque-as (ou todas) antes de antecipar a vencer."
-            : "Marque do início (próximas) e/ou do fim (últimas), sem pular parcelas.")
+          : "Todas as parcelas marcadas saem num boleto só, com o vencimento escolhido (até o vencimento da primeira parcela marcada)."
       }</div>
-    </section>` : "";
+    </section>` : "");
 
   bodyEl.innerHTML = `
     ${toolbar}
     ${paidRows.length ? `
-    <section class="quitacao-block">
-      <div class="quitacao-sec-head">Valores pagos</div>
+    <section class="quitacao-block quitacao-block--pago">
+      <div class="quitacao-sec-head quitacao-sec-head--pago"><span class="qsh-t">✓ Valores pagos<small>${paidRows.length} parcela(s) · ${quitacaoFmtMoney(sumPago)}</small></span></div>
       <table class="quitacao-table">
         <thead>
           <tr>
@@ -30074,9 +32078,9 @@ window.renderQuitacaoDebtReport = function() {
       </table>
     </section>` : ""}
     ${vencidas.length ? `
-    <section class="quitacao-block">
-      <div class="quitacao-sec-head quitacao-sec-head--late" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <span>Parcelas vencidas</span>
+    <section class="quitacao-block quitacao-block--venc">
+      <div class="quitacao-sec-head quitacao-sec-head--venc">
+        <span class="qsh-t">⚠ Parcelas vencidas<small>${vencidas.length} parcela(s) · ${quitacaoFmtMoney(sumVenc)}</small></span>
         <button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:0.72rem;"
           onclick="window.quitacaoSelectSection('vencidas')">Marcar todos</button>
       </div>
@@ -30108,9 +32112,9 @@ window.renderQuitacaoDebtReport = function() {
       </table>
     </section>` : ""}
     ${aVencer.length ? `
-    <section class="quitacao-block">
-      <div class="quitacao-sec-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <span>Parcelas a vencer</span>
+    <section class="quitacao-block quitacao-block--fut">
+      <div class="quitacao-sec-head quitacao-sec-head--fut">
+        <span class="qsh-t">◷ Parcelas a vencer<small>${aVencer.length} parcela(s) · VP ${quitacaoFmtMoney(sumFut)}</small></span>
         <button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:0.72rem;"
           onclick="window.quitacaoSelectSection('avencer')" ${futSelectDisabled ? "disabled" : ""}>Marcar todos</button>
       </div>
@@ -30150,7 +32154,7 @@ window.renderQuitacaoDebtReport = function() {
       <span>${quitacaoFmtMoney(st.saldoPresente || (sumVenc + sumFut))}</span>
     </div>`;
   if (window.lucide) lucide.createIcons();
-  window.quitacaoLoadPrepayAccounts();
+  if (document.getElementById("quitacao-prepay-account")) window.quitacaoLoadPrepayAccounts();
 };
 
 window.syncQuitacaoAbateUi = function() {
@@ -30558,10 +32562,14 @@ window.loadDistratoPermutaContracts = async function() {
         selectEl.innerHTML = `<option value="">Nenhum outro contrato CT ativo</option>`;
         selectEl.disabled = true;
       }
-      if (box) box.innerHTML = `<div style="font-size:0.85rem;color:#9a3412;">Este cliente não possui outro contrato ativo para abatimento.</div>`;
-      const body = document.getElementById("dist-permuta-parcelas-body");
-      if (body) body.innerHTML = `<div style="padding:16px;text-align:center;color:#9a3412;font-size:0.85rem;">Este cliente não possui outro contrato ativo para abatimento.</div>`;
+      // Sem outro contrato: a restituição pode ser usada como parte do pagamento de um lote disponível do empreendimento.
+      window.distPermutaNovoLoteCarregar();
+      if (typeof window.distPermutaMostrarProposta === "function") window.distPermutaMostrarProposta();
       return;
+    }
+    if (window._distPermutaState.novoLote) {
+      window._distPermutaState.novoLote = null;
+      if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaNovoLote = null;
     }
     if (selectEl) selectEl.disabled = false;
     if (box) {
@@ -30571,12 +32579,295 @@ window.loadDistratoPermutaContracts = async function() {
           <span>${distPermutaEsc(o.label)}</span>
         </label>`).join("");
     }
+    if (typeof window.distPermutaMostrarProposta === "function") window.distPermutaMostrarProposta();
   } catch (e) {
     console.error("Erro ao listar contratos para permuta:", e);
     selectEl.innerHTML = `<option value="">Erro ao buscar contratos</option>`;
     selectEl.disabled = false;
   }
 };
+
+/* ---------- Distrato com permuta para um lote disponível (15/12/2026) ----------
+   Quando o cliente não tem outro contrato ativo para abater, ele pode escolher um lote disponível (estoque comercial "D")
+   do mesmo empreendimento. A restituição vira crédito no preço do lote novo (até o valor do lote); o saldo do lote vira
+   novo contrato e, se a restituição passar do valor do lote, a sobra é devolvida ao cliente.
+   Mesma fonte da Permuta de lote (PermutaLote.carregarUnidades em js/cobranca/permuta-lote.js). */
+function distPermutaRound2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+function distPermutaUnidadeAtual() {
+  return (AppState.units && g_distSale && g_distSale.unitId && AppState.units[g_distSale.unitId]) || {};
+}
+
+function distPermutaEnterpriseId() {
+  const unit = distPermutaUnidadeAtual();
+  const limpo = (v) => {
+    const s = String(v == null ? "" : v).split(",")[0].trim();
+    return (s && s !== "N/D" && s !== "undefined" && s !== "null") ? s : "";
+  };
+  const ccDe = (raw) => {
+    const parts = String(raw || "").split("-").filter(Boolean);
+    if (!parts.length) return "";
+    const cc = parts[/^u$/i.test(parts[0]) ? 1 : 0] || "";
+    return /^\d{1,6}$/.test(cc) ? cc : "";
+  };
+  return limpo(unit.enterpriseId) || limpo(unit.costCenterId)
+    || limpo(g_distSale && g_distSale.enterpriseId) || limpo(g_distSale && g_distSale.costCenterId)
+    || ccDe(g_distSale && g_distSale.unitId) || ccDe(unit.id)
+    || limpo(AppState.currentCostCenterId);
+}
+
+function distPermutaNomeEmpreendimento() {
+  const unit = distPermutaUnidadeAtual();
+  try {
+    if (typeof window.resolveLoteamentoName === "function") {
+      const n = window.resolveLoteamentoName(unit, g_distSale);
+      if (n) return String(n).trim();
+    }
+  } catch (e) {}
+  const cab = typeof window.cabecalhoCalculoDistrato === "function" ? window.cabecalhoCalculoDistrato(g_distSale, unit) : {};
+  return String((cab && cab.enterpriseName) || (g_distSale && g_distSale.enterpriseName) || "").trim();
+}
+
+function distPermutaParseValor(v) {
+  if (typeof v === "number") return v;
+  let s = String(v == null ? "" : v).replace(/R\$\s*/i, "").replace(/\s/g, "");
+  if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function distPermutaFold(v) {
+  return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Lote novo escolhido + conta (crédito, saldo, a restituir) com a restituição atual. null se nada escolhido. */
+function distPermutaNovoLoteCalc() {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl || nl.selId == null) return null;
+  const u = (nl.unidades || []).find((x) => String(x.id) === String(nl.selId));
+  if (!u) return null;
+  const refund = distPermutaRound2(distPermutaTargetRefund());
+  const valorLote = distPermutaRound2(nl.valorLote);
+  return {
+    unidadeId: u.id,
+    nome: u.nome,
+    area: u.area || 0,
+    empreendimento: nl.empreendimento || "",
+    enterpriseId: nl.enterpriseId || "",
+    valorTabela: distPermutaRound2(u.valor),
+    valorLote: valorLote,
+    credito: distPermutaRound2(Math.min(refund, valorLote)),
+    saldo: distPermutaRound2(Math.max(0, valorLote - refund)),
+    restituir: distPermutaRound2(Math.max(0, refund - valorLote))
+  };
+}
+
+window.distPermutaNovoLoteCarregar = function() {
+  const st = window._distPermutaState || (window._distPermutaState = {});
+  const enterpriseId = distPermutaEnterpriseId();
+  const nl = st.novoLote = {
+    unidades: [], carregando: true, erro: "", busca: "", selId: null, valorLote: 0,
+    enterpriseId: enterpriseId, empreendimento: distPermutaNomeEmpreendimento()
+  };
+  if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaNovoLote = null;
+  distPermutaNovoLoteMontar();
+  nl.promise = (async () => {
+    const fetchFn = window.siengeFetchWithRetry;
+    if (!enterpriseId || typeof fetchFn !== "function") {
+      nl.erro = "Não identifiquei o empreendimento deste contrato para listar os lotes disponíveis.";
+      nl.carregando = false;
+      distPermutaNovoLotePintarLista();
+      return;
+    }
+    const todas = [];
+    const limit = 200;
+    try {
+      for (let offset = 0; offset < 5000; offset += limit) {
+        const data = await fetchFn("/units?limit=" + limit + "&offset=" + offset + "&enterpriseId=" + encodeURIComponent(enterpriseId) + "&additionalData=NONE");
+        const rows = (data && (data.results || data.availables)) || [];
+        if (!rows.length) break;
+        todas.push.apply(todas, rows);
+        if (rows.length < limit) break;
+      }
+    } catch (e) {
+      console.error("[Distrato permuta] Erro ao listar lotes disponíveis", e);
+      if (!window._distPermutaState || window._distPermutaState.novoLote !== nl) return;
+      nl.erro = "Não foi possível listar os lotes disponíveis do empreendimento.";
+      nl.carregando = false;
+      distPermutaNovoLotePintarLista();
+      return;
+    }
+    if (!window._distPermutaState || window._distPermutaState.novoLote !== nl) return;
+    const unit = distPermutaUnidadeAtual();
+    const atualNomes = new Set([g_distSale && g_distSale.unitName, unit.name, unit.unitName]
+      .map((v) => String(v || "").replace(/^U-/i, "").trim().toUpperCase()).filter(Boolean));
+    const atualIds = new Set();
+    [g_distSale && g_distSale.unitId, unit.id, unit.unitId].forEach((v) => {
+      const s = String(v == null ? "" : v).trim();
+      if (!s) return;
+      atualIds.add(s);
+      const ult = s.split("-").filter(Boolean).pop();
+      if (ult && /^\d+$/.test(ult)) atualIds.add(ult);
+    });
+    nl.unidades = todas.filter((u) => String(u.commercialStock || "").toUpperCase() === "D").filter((u) => {
+      const nome = String(u.name || "").trim().toUpperCase();
+      return nome && !atualNomes.has(nome) && !atualIds.has(String(u.id));
+    }).map((u) => ({
+      id: u.id,
+      nome: String(u.name || "").trim(),
+      area: Number(u.totalArea || u.privateArea || u.indexedPrivateArea || u.landArea || u.terrainArea) || 0,
+      valor: Number(u.totalSellingValue || u.indexedValue || u.value || u.terrainValue) || 0
+    })).sort((a, b) => a.nome.localeCompare(b.nome, "pt", { numeric: true }));
+    nl.carregando = false;
+    distPermutaNovoLotePintarLista();
+  })();
+  return nl.promise;
+};
+
+function distPermutaNovoLoteMontar() {
+  const box = document.getElementById("dist-permuta-contracts");
+  const body = document.getElementById("dist-permuta-parcelas-body");
+  const abas = document.getElementById("dist-permuta-abas");
+  if (abas) { abas.hidden = true; abas.innerHTML = ""; }
+  const nl = (window._distPermutaState && window._distPermutaState.novoLote) || {};
+  if (box) {
+    box.innerHTML = `
+      <div style="font-size:0.8rem;color:#9a3412;">Este cliente não possui outro contrato ativo para abatimento.</div>
+      <div style="padding:8px;border:1px solid #fdba74;border-radius:6px;background:#fff;">
+        <div style="font-weight:800;color:#9a3412;margin-bottom:2px;">Abater num lote disponível do empreendimento</div>
+        <div style="font-size:0.75rem;color:#9a3412;margin-bottom:6px;">${nl.empreendimento ? distPermutaEsc(nl.empreendimento) + " · " : ""}A restituição entra como parte do pagamento do lote escolhido; o saldo do lote vira novo contrato.</div>
+        <input type="search" id="dist-permuta-nl-busca" class="form-control" placeholder="Buscar quadra/lote" autocomplete="off" oninput="distPermutaNovoLoteBuscar(this.value)" style="width:100%;margin-bottom:6px;">
+        <div id="dist-permuta-nl-lista" style="max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:4px;"></div>
+      </div>`;
+  }
+  if (body) body.innerHTML = `<div id="dist-permuta-nl-resumo"></div>`;
+  distPermutaNovoLotePintarLista();
+  distPermutaNovoLotePintarResumo();
+}
+
+function distPermutaNovoLotePintarLista() {
+  const el = document.getElementById("dist-permuta-nl-lista");
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!el || !nl) return;
+  if (nl.carregando) {
+    el.innerHTML = `<div class="dist-permuta-nl-loading" style="padding:12px;text-align:center;color:#64748b;font-size:0.85rem;display:flex;align-items:center;justify-content:center;gap:8px;">
+      <span style="width:14px;height:14px;border:2px solid #fdba74;border-top-color:#ea580c;border-radius:50%;display:inline-block;animation:spin 0.8s linear infinite;"></span>
+      Carregando lotes disponíveis…</div>`;
+    return;
+  }
+  if (nl.erro) {
+    el.innerHTML = `<div class="dist-permuta-nl-erro" style="padding:10px;color:#b91c1c;font-size:0.85rem;">${distPermutaEsc(nl.erro)}
+      <button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px;" onclick="distPermutaNovoLoteCarregar()">Tentar de novo</button></div>`;
+    return;
+  }
+  const termos = distPermutaFold(nl.busca).split(/[^a-z0-9]+/).filter(Boolean);
+  const lista = (nl.unidades || []).filter((u) => {
+    if (!termos.length) return true;
+    const nome = distPermutaFold(u.nome);
+    return termos.every((t) => nome.indexOf(t) >= 0);
+  });
+  if (!(nl.unidades || []).length) {
+    el.innerHTML = `<div style="padding:10px;color:#9a3412;font-size:0.85rem;">Não há lote disponível neste empreendimento.</div>`;
+    return;
+  }
+  if (!lista.length) {
+    el.innerHTML = `<div style="padding:10px;color:#64748b;font-size:0.85rem;">Nenhum lote disponível com esse filtro.</div>`;
+    return;
+  }
+  el.innerHTML = lista.slice(0, 300).map((u) => {
+    const sel = String(u.id) === String(nl.selId);
+    return `<label class="dist-permuta-nl-item" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid ${sel ? "#ea580c" : "#fed7aa"};border-radius:6px;background:${sel ? "#fff7ed" : "#fff"};cursor:pointer;font-size:0.85rem;">
+      <input type="radio" name="dist-permuta-nl" value="${distPermutaEsc(u.id)}" ${sel ? "checked" : ""} onchange="distPermutaNovoLoteEscolher(this.value)">
+      <span style="flex:1;font-weight:700;color:#9a3412;">${distPermutaEsc(u.nome)}</span>
+      <span style="color:#475569;">${u.area ? u.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²" : "área n/d"}</span>
+      <span style="min-width:110px;text-align:right;font-weight:700;color:#0f172a;">${u.valor ? distPermutaFmt(u.valor) : "sem tabela"}</span>
+    </label>`;
+  }).join("") + (lista.length > 300 ? `<div style="font-size:0.75rem;color:#64748b;padding:4px;">Mostrando 300 de ${lista.length}. Refine a busca.</div>` : "");
+}
+
+window.distPermutaNovoLoteBuscar = function(v) {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl) return;
+  nl.busca = String(v || "");
+  distPermutaNovoLotePintarLista();
+};
+
+window.distPermutaNovoLoteEscolher = function(id) {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl) return;
+  const u = (nl.unidades || []).find((x) => String(x.id) === String(id));
+  if (!u) return;
+  nl.selId = u.id;
+  nl.valorLote = distPermutaRound2(u.valor);
+  distPermutaNovoLotePintarLista();
+  distPermutaNovoLotePintarResumo();
+  distPermutaNovoLoteAplicar();
+};
+
+window.distPermutaNovoLoteValor = function(v) {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl) return;
+  nl.valorLote = distPermutaRound2(Math.max(0, distPermutaParseValor(v)));
+  distPermutaNovoLoteAplicar();
+};
+
+/** Monta o campo "Valor do lote" do lote escolhido (uma vez por escolha, para não perder o foco ao digitar). */
+function distPermutaNovoLotePintarResumo() {
+  const el = document.getElementById("dist-permuta-nl-resumo");
+  if (!el) return;
+  const r = distPermutaNovoLoteCalc();
+  if (!r) {
+    el.innerHTML = `<div style="padding:16px;color:#94a3b8;text-align:center;font-size:0.85rem;">Escolha um lote disponível para usar a restituição como parte do pagamento.</div>`;
+    return;
+  }
+  el.innerHTML = `<div style="padding:12px;display:flex;flex-direction:column;gap:10px;">
+    <div style="font-weight:800;color:#9a3412;">Lote ${distPermutaEsc(r.nome)}${r.area ? " · " + r.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²" : ""}</div>
+    <div>
+      <label for="dist-permuta-nl-valor" style="font-size:0.8rem;font-weight:600;color:#334155;display:block;margin-bottom:4px;">Valor do lote (R$)</label>
+      <input type="text" id="dist-permuta-nl-valor" class="form-control" inputmode="decimal" style="width:180px;font-weight:700;" value="${r.valorLote ? r.valorLote.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}" placeholder="0,00" oninput="distPermutaNovoLoteValor(this.value)">
+      <div style="font-size:0.72rem;color:#64748b;margin-top:2px;">${r.valorTabela ? "Preço de tabela: " + distPermutaFmt(r.valorTabela) + ". Pode ajustar." : "Sem preço de tabela: informe o valor negociado."}</div>
+    </div>
+    <div id="dist-permuta-nl-conta"></div>
+  </div>`;
+  distPermutaNovoLoteAtualizarConta();
+}
+
+function distPermutaNovoLoteAtualizarConta() {
+  const el = document.getElementById("dist-permuta-nl-conta");
+  if (!el) return;
+  const r = distPermutaNovoLoteCalc();
+  if (!r) { el.innerHTML = ""; return; }
+  const linha = (rot, val, cor, id) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed #fed7aa;"><span>${rot}</span><strong id="${id}" style="${cor ? "color:" + cor + ";" : ""}">${val}</strong></div>`;
+  el.innerHTML = `<div style="font-size:0.85rem;color:#334155;">
+    ${linha("Restituição do distrato", distPermutaFmt(distPermutaTargetRefund()), "", "dist-permuta-nl-refund")}
+    ${linha("Crédito da restituição no lote novo", distPermutaFmt(r.credito), "#166534", "dist-permuta-nl-credito")}
+    ${linha("Saldo a pagar no lote novo (novo contrato)", distPermutaFmt(r.saldo), "#9a3412", "dist-permuta-nl-saldo")}
+    ${r.restituir > 0.009 ? linha("A restituir ao cliente (restituição maior que o lote)", distPermutaFmt(r.restituir), "#1d4ed8", "dist-permuta-nl-restituir") : ""}
+    ${!(r.valorLote > 0.009) ? `<div style="color:#b91c1c;font-weight:700;margin-top:4px;">Informe o valor do lote.</div>` : ""}
+  </div>`;
+}
+
+/** Grava o lote novo no resultado do distrato e atualiza devolução/agenda. */
+function distPermutaNovoLoteAplicar() {
+  const r = distPermutaNovoLoteCalc();
+  if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaNovoLote = r;
+  distPermutaNovoLoteAtualizarConta();
+  if (typeof window.syncDistratoPermutaAbatimentoUi === "function") window.syncDistratoPermutaAbatimentoUi();
+}
+
+/** Frase do termo: restituição usada como parte do pagamento do lote novo. */
+function distPermutaNovoLoteTextoTermo(r, empreendimento) {
+  if (!r) return "";
+  const emp = String(empreendimento || r.empreendimento || "").trim();
+  let txt = "O valor da restituição, " + distPermutaValorComExtenso(r.credito) + ", será utilizado como parte do pagamento do lote "
+    + r.nome + (emp ? " do empreendimento " + emp : "");
+  if (r.saldo > 0.009) txt += ", cujo saldo de " + distPermutaValorComExtenso(r.saldo) + " será objeto de novo contrato.";
+  else txt += ", que fica integralmente pago com esse valor.";
+  if (r.restituir > 0.009) txt += " O saldo de " + distPermutaValorComExtenso(r.restituir) + " será restituído ao(à) PROMITENTE COMPRADOR(A).";
+  return txt;
+}
 
 function distPermutaEsc(v) {
   return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -30723,11 +33014,11 @@ window.distPermutaRenderBooks = function() {
     const rowHtml = (r, i) => `
       <tr style="border-bottom:1px solid #fed7aa;background:${i % 2 ? "#fff7ed" : "#fff"};">
         <td style="padding:6px;text-align:center;">
-          <input type="checkbox" class="dist-permuta-inst-check" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" ${r.checked ? "checked" : ""} onchange="onDistratoPermutaInstToggle()">
+          <input type="checkbox" class="dist-permuta-inst-check" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" ${r.checked ? "checked" : ""} onchange="onDistratoPermutaInstCheck(this)">
         </td>
         <td style="padding:6px;font-weight:700;">
           ${distPermutaEsc(r.number)}
-          <div class="dist-permuta-parcial-note" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" style="font-size:0.68rem;font-weight:700;color:#9a3412;">${r.parcial && r.checked ? distPermutaEsc("Abatimento parcial de " + distPermutaFmt(r.abatidoVp) + " (" + ((Number(r.ratio) || 0) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente) para fechar a restituição.") : ""}</div>
+          <div class="dist-permuta-parcial-note" data-bill="${distPermutaEsc(book.billId)}" data-idx="${i}" style="font-size:0.68rem;font-weight:700;color:#9a3412;">${r.parcial && r.checked ? distPermutaEsc(distPermutaNotaParcial(r)) : ""}</div>
         </td>
         <td style="padding:6px;text-align:center;">${distPermutaFmtDate(r.due)}</td>
         <td style="padding:6px;text-align:right;">${distPermutaFmt(r.original || r.balance)}</td>
@@ -30753,16 +33044,20 @@ window.distPermutaRenderBooks = function() {
             <div style="font-size:1.05rem;font-weight:800;color:#0f172a;">${distPermutaFmt(book.saldoPresente)}</div>
             <div style="font-size:0.72rem;color:#9a3412;margin-top:2px;">Vencidas atualizadas ${distPermutaFmt(book.vencidasAtualizado)} + a vencer a VP ${distPermutaFmt(book.aVencerVp)}</div>
           </div>
-          <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaAteRestituicao(this.getAttribute('data-bill'))" style="background:#ea580c;border:none;color:#fff;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar o restante neste título</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="desmarcarParcelasPermuta(this.getAttribute('data-bill'))" style="background:#fff;border:1px solid #ea580c;color:#c2410c;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Desmarcar todos</button>
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaDoFim(this.getAttribute('data-bill'))" title="Vencidas e as a vencer da última para as anteriores" style="background:#fff;border:1px solid #ea580c;color:#c2410c;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar as últimas</button>
+            <button type="button" data-bill="${distPermutaEsc(book.billId)}" onclick="marcarParcelasPermutaAteRestituicao(this.getAttribute('data-bill'))" title="Da primeira para as próximas" style="background:#ea580c;border:none;color:#fff;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">Marcar as primeiras</button>
+          </div>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
           <thead>
             <tr style="background:#9a3412;color:#fff;">
-              <th style="padding:8px;width:36px;"></th>
-              <th style="padding:8px;text-align:left;">Parcela</th>
-              <th style="padding:8px;text-align:center;">Vencimento</th>
-              <th style="padding:8px;text-align:right;">Valor original</th>
-              <th style="padding:8px;text-align:right;">Valor presente</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;width:36px;"></th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:left;">Parcela</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:center;">Vencimento</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:right;">Valor original</th>
+              <th style="position:sticky;top:0;z-index:2;background:#9a3412;padding:8px;text-align:right;">Valor presente</th>
             </tr>
           </thead>
           <tbody>
@@ -30836,13 +33131,13 @@ window.onDistratoPermutaInstToggle = function() {
   const books = distPermutaBookList();
   const groups = books.map((book) => ({
     billId: book.billId,
-    items: (book.installments || []).map((inst, idx) => {
+    items: distPermutaOrdemAbate((book.installments || []).map((inst, idx) => {
       const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
       inst.checked = chk ? !!chk.checked : !!inst.checked;
       inst.billId = book.billId;
       inst.unit = book.unit;
       return inst;
-    })
+    }))
   }));
   const applied = window.distPermutaAplicarTeto(groups, distPermutaTargetRefund());
   books.forEach((book) => {
@@ -30853,8 +33148,7 @@ window.onDistratoPermutaInstToggle = function() {
       const note = document.querySelector('.dist-permuta-parcial-note[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
       if (note) {
         if (inst.parcial && inst.checked) {
-          const pct = (Number(inst.ratio) || 0) * 100;
-          note.textContent = "Abatimento parcial de " + distPermutaFmt(inst.abatidoVp) + " (" + pct.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "% do valor presente) para fechar a restituição.";
+          note.textContent = distPermutaNotaParcial(inst);
         } else {
           note.textContent = "";
         }
@@ -30879,6 +33173,13 @@ window.onDistratoPermutaInstToggle = function() {
   if (sdEl) sdEl.textContent = distPermutaFmt(saldoPresente);
   if (metaEl) metaEl.textContent = distPermutaFmt(target);
   if (selEl) selEl.textContent = distPermutaFmt(sum);
+  const parcEl = document.getElementById("dist-permuta-parcial-resumo");
+  if (parcEl) {
+    parcEl.textContent = applied.selected.filter((p) => p.parcial).map((p) => {
+      const r = distPermutaRestoParcial(p);
+      return "Parcela de resíduo " + p.number + " do título " + p.billId + ": " + distPermutaFmt(r.original) + " − " + distPermutaFmt(p.abatidoVp) + " abatido = " + distPermutaFmt(r.restoOriginal) + " (novo valor da parcela)";
+    }).join(" | ");
+  }
   if (saldoEl) {
     if (!books.length) {
       saldoEl.style.color = "#9a3412";
@@ -30908,6 +33209,136 @@ window.onDistratoPermutaInstToggle = function() {
   if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaAbatimento = st.selection;
   if (typeof updateDistratoRefundScheduleAmounts === "function") updateDistratoRefundScheduleAmounts();
   if (typeof window.syncDistratoPermutaAbatimentoUi === "function") window.syncDistratoPermutaAbatimentoUi();
+};
+
+// Nota da parcela abatida em parte: quanto abate e quanto dela fica em aberto (mesma proporção do abatimento).
+function distPermutaRestoParcial(inst) {
+  const ratio = Math.min(1, Math.max(0, Number(inst.ratio) || 0));
+  const original = Number(inst.original || inst.balance) || 0;
+  return {
+    ratio: ratio,
+    original: original,
+    // Resíduo: valor da parcela (original) menos o que foi abatido. Esse passa a ser o valor da parcela.
+    restoOriginal: Math.max(0, Math.round((original - (Number(inst.abatidoVp) || 0)) * 100) / 100),
+    restoVp: Math.max(0, Math.round(((Number(inst.vp) || 0) - (Number(inst.abatidoVp) || 0)) * 100) / 100)
+  };
+}
+
+function distPermutaNotaParcial(inst) {
+  const r = distPermutaRestoParcial(inst);
+  return "Abate " + distPermutaFmt(inst.abatidoVp) + ". Parcela de resíduo: " + distPermutaFmt(r.original) + " − " + distPermutaFmt(inst.abatidoVp)
+    + " = " + distPermutaFmt(r.restoOriginal) + " (novo valor da parcela).";
+}
+
+/* Parcelas da permuta: como na quitação, só sequenciais a partir da primeira e/ou da última, sem pular,
+   e parcela a vencer só com todas as vencidas marcadas. flags/overdue na ordem de vencimento. */
+function distPermutaSelecaoErro(flags, overdue) {
+  const blocos = [];
+  for (let i = 0; i < flags.length; i++) {
+    if (!flags[i]) continue;
+    let j = i;
+    while (j < flags.length && flags[j]) j++;
+    blocos.push([i, j - 1]);
+    i = j - 1;
+  }
+  const n = flags.length;
+  const ok = !blocos.length
+    || (blocos.length === 1 && (blocos[0][0] === 0 || blocos[0][1] === n - 1))
+    || (blocos.length === 2 && blocos[0][0] === 0 && blocos[1][1] === n - 1);
+  if (!ok) return "As parcelas precisam ser sequenciais: da primeira para as próximas e/ou da última para as anteriores, sem pular.";
+  const temAVencer = flags.some((f, i) => f && !overdue[i]);
+  if (temAVencer && overdue.some((o, i) => o && !flags[i])) return "Há parcelas vencidas em aberto. Marque todas as vencidas antes das parcelas a vencer.";
+  return "";
+}
+
+// Ordem de abatimento: o bloco do início, da primeira para as próximas; depois o do fim, da última para as anteriores.
+// Assim a parcela abatida em parte fica sempre na ponta de dentro do bloco e a seleção continua sequencial.
+function distPermutaOrdemAbate(lista) {
+  let k = 0;
+  while (k < lista.length && lista[k].checked) k++;
+  return lista.slice(0, k).concat(lista.slice(k).reverse());
+}
+
+// Clique numa parcela completa a sequência: marcar estende o bloco do início (até ela) ou o do fim (dela até a última),
+// o que estiver mais perto, e marca as vencidas junto; desmarcar tira ela e as que vêm depois dela no mesmo bloco.
+window.onDistratoPermutaInstCheck = function(el) {
+  const billId = el.getAttribute("data-bill");
+  const idx = Number(el.getAttribute("data-idx"));
+  const book = distPermutaBookList().find((b) => String(b.billId) === String(billId));
+  if (!book) { window.onDistratoPermutaInstToggle(); return; }
+  const rows = book.installments || [];
+  const n = rows.length;
+  const chkDe = (i) => document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + i + '"]');
+  const flags = rows.map((r, i) => (i === idx ? !el.checked : (chkDe(i) ? !!chkDe(i).checked : !!r.checked)));
+  let p = 0;
+  while (p < n && flags[p]) p++;
+  let q = n;
+  while (q > p && flags[q - 1]) q--;
+  if (el.checked) {
+    if (idx - p <= (q - 1) - idx || rows[idx].overdue) { for (let i = 0; i <= idx; i++) flags[i] = true; }
+    else { for (let i = idx; i < n; i++) flags[i] = true; rows.forEach((r, i) => { if (r.overdue) flags[i] = true; }); }
+  } else {
+    const aVencerMarcada = flags.some((f, i) => f && !rows[i].overdue);
+    if (rows[idx].overdue && aVencerMarcada) {
+      el.checked = true;
+      alert("Para tirar uma parcela vencida, desmarque antes as parcelas a vencer.");
+      return;
+    }
+    if (idx < p) { for (let i = idx; i < p; i++) flags[i] = false; }
+    else { for (let i = q; i <= idx; i++) flags[i] = false; }
+  }
+  const erro = distPermutaSelecaoErro(flags, rows.map((r) => !!r.overdue));
+  if (erro) {
+    el.checked = !el.checked;
+    alert(erro);
+    return;
+  }
+  rows.forEach((r, i) => { r.checked = flags[i]; const c = chkDe(i); if (c) c.checked = flags[i]; });
+  window.onDistratoPermutaInstToggle();
+};
+
+// Marca do fim: todas as vencidas e as a vencer da última para as anteriores até cobrir a restituição.
+window.marcarParcelasPermutaDoFim = function(billId) {
+  const books = distPermutaBookList();
+  const target = distPermutaTargetRefund();
+  let usadoOutros = 0;
+  books.forEach((book) => {
+    if (String(book.billId) === String(billId)) return;
+    (book.installments || []).forEach((inst) => { if (inst.checked) usadoOutros += Number(inst.abatidoVp || inst.vp) || 0; });
+  });
+  let budget = Math.max(0, Math.round((target - usadoOutros) * 100) / 100);
+  const book = books.find((b) => String(b.billId) === String(billId));
+  if (!book) return;
+  const rows = book.installments || [];
+  const marcar = new Set();
+  rows.forEach((r, idx) => {
+    if (!r.overdue) return;
+    marcar.add(idx);
+    budget = Math.round((budget - (Number(r.vp) || 0)) * 100) / 100;
+  });
+  for (let idx = rows.length - 1; idx >= 0; idx--) {
+    if (rows[idx].overdue || budget <= 0.009) continue;
+    marcar.add(idx);
+    budget = Math.round((budget - (Number(rows[idx].vp) || 0)) * 100) / 100;
+  }
+  rows.forEach((inst, idx) => {
+    inst.checked = marcar.has(idx);
+    const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+    if (chk) chk.checked = inst.checked;
+  });
+  window.onDistratoPermutaInstToggle();
+};
+
+window.desmarcarParcelasPermuta = function(billId) {
+  distPermutaBookList().forEach((book) => {
+    if (billId && String(book.billId) !== String(billId)) return;
+    (book.installments || []).forEach((inst, idx) => {
+      const chk = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+      if (chk) chk.checked = false;
+      inst.checked = false;
+    });
+  });
+  window.onDistratoPermutaInstToggle();
 };
 
 window.marcarParcelasPermutaAteRestituicao = function(billId) {
@@ -30941,6 +33372,375 @@ window.marcarParcelasPermutaAteRestituicao = function(billId) {
     });
   });
   window.onDistratoPermutaInstToggle();
+};
+
+/* ---------- Proposta de distrato com permuta (10/12/2026) ----------
+   "Gravar proposta" gera a memória de cálculo em PDF, grava a proposta numa ocorrência do cliente (com o PDF anexado)
+   e ela vale por 3 dias úteis: nesse prazo a tela do distrato oferece restaurar a seleção e a fila mostra a tag
+   "Negociação Distrato Permuta". A proposta fica no campo permutaProposta da ocorrência (vai para extra no banco). */
+const PERMUTA_PROP_DIAS_UTEIS = 3;
+
+function distPermutaTituloAtual() {
+  return String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || "").replace(/^B-/i, "").split("-")[0];
+}
+
+function distPermutaTituloDe(saleId) {
+  return String(saleId || "").replace(/^B-/i, "").split("-")[0];
+}
+
+/** Proposta de permuta ainda no prazo para o título: { nota, p } ou null. */
+window.distPermutaPropostaVigente = function(customerId, titulo) {
+  const notas = (window.AppState && AppState.notes && AppState.notes[String(customerId)]) || [];
+  const hoje = renegIsoHoje();
+  const t = distPermutaTituloDe(titulo);
+  let melhor = null;
+  notas.forEach((n) => {
+    const p = n && n.permutaProposta;
+    if (!p || p.descartada || distPermutaTituloDe(p.titulo) !== t) return;
+    if (!p.validaAte || String(p.validaAte) < hoje) return;
+    if (!melhor || String(n.date || "") > String(melhor.nota.date || "")) melhor = { nota: n, p: p };
+  });
+  return melhor;
+};
+
+window.clientTemPropostaPermuta = function(client) {
+  if (!client) return false;
+  return !!window.distPermutaPropostaVigente(client.customerId, client.saleId);
+};
+
+window.getPropostaPermutaAgingHtml = function(client) {
+  const v = window.distPermutaPropostaVigente(client.customerId, client.saleId);
+  const ate = v ? renegIsoBr(v.p.validaAte) : "";
+  return `<span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #ea580c; background-color: #fff7ed; color: #9a3412; font-weight: 700;" title="Proposta de distrato com permuta gravada${v ? " em " + renegIsoBr(String(v.nota.date || "").slice(0, 10)) : ""}. Vale até ${ate}.">
+    <i data-lucide="repeat" style="width: 14px; height: 14px;"></i> Negociação Distrato Permuta${ate ? " · até " + ate : ""}
+  </span>`;
+};
+
+function distPermutaPropostaDados() {
+  const st = window._distPermutaState || {};
+  const sel = st.selection || {};
+  const books = distPermutaBookList();
+  const res = AppState.currentDistratoResult || {};
+  const livros = books.map((b) => {
+    const marcadas = (b.installments || []).filter((i) => i.checked);
+    return {
+      billId: String(b.billId),
+      unit: b.unit || "",
+      saldoPresente: Math.round((Number(b.saldoPresente) || 0) * 100) / 100,
+      parcelas: marcadas.map((i) => {
+        const r = i.parcial ? distPermutaRestoParcial(i) : null;
+        return {
+          number: String(i.number), due: String(i.due || "").slice(0, 10), overdue: !!i.overdue,
+          original: Math.round((Number(i.original || i.balance) || 0) * 100) / 100,
+          vp: Math.round((Number(i.vp) || 0) * 100) / 100,
+          abatido: Math.round((Number(i.abatidoVp) || 0) * 100) / 100,
+          parcial: !!i.parcial,
+          novoValor: r ? r.restoOriginal : 0
+        };
+      })
+    };
+  }).filter((l) => l.parcelas.length);
+  const novoLote = livros.length ? null : distPermutaNovoLoteCalc();
+  if (novoLote) {
+    return {
+      titulo: distPermutaTituloAtual(),
+      customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
+      restituicao: Math.round((Number(distPermutaTargetRefund()) || 0) * 100) / 100,
+      selecionadoVp: novoLote.credito,
+      falta: 0,
+      sobraDinheiro: novoLote.restituir,
+      calculo: {
+        totalPaid: Number(res.totalPaid) || 0,
+        totalMulta: Number(res.totalMulta) || 0,
+        outrasDeducoes: Number(res.outrasDeducoes) || 0,
+        restituicaoTotal: Number(res.restituicaoTotal) || 0,
+        refundNet: Number(res.refundNet) || 0
+      },
+      livros: [],
+      novoLote: novoLote
+    };
+  }
+  return {
+    titulo: distPermutaTituloAtual(),
+    customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
+    restituicao: Math.round((Number(distPermutaTargetRefund()) || 0) * 100) / 100,
+    selecionadoVp: Math.round((Number(sel.selectedVp) || 0) * 100) / 100,
+    falta: Math.max(0, Math.round((Number(sel.falta) || 0) * 100) / 100),
+    sobraDinheiro: Math.round((Number(sel.cash) || 0) * 100) / 100,
+    calculo: {
+      totalPaid: Number(res.totalPaid) || 0,
+      totalMulta: Number(res.totalMulta) || 0,
+      outrasDeducoes: Number(res.outrasDeducoes) || 0,
+      restituicaoTotal: Number(res.restituicaoTotal) || 0,
+      refundNet: Number(res.refundNet) || 0
+    },
+    livros: livros
+  };
+}
+
+function distPermutaMemoriaHtml(d, validaAte) {
+  const f = (v) => distPermutaFmt(v);
+  const esc = distPermutaEsc;
+  const unit = (AppState.units && g_distSale && g_distSale.unitId && AppState.units[g_distSale.unitId]) || {};
+  const cab = typeof window.cabecalhoCalculoDistrato === "function" ? window.cabecalhoCalculoDistrato(g_distSale, unit) : {};
+  const unidade = String((g_distSale && (g_distSale.unitName || g_distSale.unitId)) || unit.name || "").replace(/^U-/i, "");
+  const linha = (rot, val, cor) => `<tr><td style="padding:4px 6px;border-bottom:1px solid #ddd;">${rot}</td><td style="padding:4px 6px;border-bottom:1px solid #ddd;text-align:right;${cor ? "color:" + cor + ";" : ""}">${val}</td></tr>`;
+  const c = d.calculo || {};
+  const calc = [
+    c.totalPaid ? linha("Valor total pago pelo cliente (valor original, sem os juros e multas pagos por atraso)", f(c.totalPaid)) : "",
+    c.totalMulta ? linha("Multa e fruição (Lei do Distrato)", "- " + f(c.totalMulta), "#b91c1c") : "",
+    c.outrasDeducoes ? linha("Outras deduções (IPTU, água, luz, comissão, taxas)", "- " + f(c.outrasDeducoes), "#b91c1c") : "",
+    c.restituicaoTotal ? linha("Restituição pela Lei do Distrato", f(c.restituicaoTotal)) : ""
+  ].join("");
+  let resumoResiduo = [];
+  const tabelas = d.livros.map((l) => {
+    const totAbat = l.parcelas.reduce((s, p) => s + p.abatido, 0);
+    const linhas = l.parcelas.map((p) => {
+      if (p.parcial) resumoResiduo.push({ titulo: l.billId, p: p });
+      return `<tr>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;">${esc(p.number)}${p.overdue ? " (vencida)" : ""}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:center;">${distPermutaFmtDate(p.due)}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:right;">${f(p.original)}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:right;">${f(p.vp)}</td>
+        <td style="padding:3px 6px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:bold;">${f(p.abatido)}${p.parcial ? "*" : ""}</td>
+      </tr>`;
+    }).join("");
+    return `<div style="margin:14px 0 4px;font-weight:bold;">Título ${esc(l.billId)}${l.unit ? " · unidade " + esc(l.unit) : ""} · saldo presente ${f(l.saldoPresente)}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:9.5pt;">
+        <tr style="background:#f1f5f9;font-weight:bold;"><td style="padding:4px 6px;border-bottom:1px solid #000;">Parcela</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:center;">Vencimento</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:right;">Valor original</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:right;">Valor presente</td><td style="padding:4px 6px;border-bottom:1px solid #000;text-align:right;">Abatido</td></tr>
+        ${linhas}
+        <tr style="font-weight:bold;"><td colspan="4" style="padding:4px 6px;text-align:right;">Total abatido no título</td><td style="padding:4px 6px;text-align:right;">${f(totAbat)}</td></tr>
+      </table>`;
+  }).join("");
+  const residuo = resumoResiduo.map((r) => `<p style="margin:6px 0;">* Parcela de resíduo ${esc(r.p.number)} do título ${esc(r.titulo)}: valor original ${f(r.p.original)} − abatido ${f(r.p.abatido)} = <strong>${f(r.p.novoValor)}</strong>, que passa a ser o valor da parcela.</p>`).join("");
+  const nlm = d.novoLote || null;
+  const secaoNovoLote = nlm ? `<div style="font-weight:bold;font-size:11pt;margin:16px 0 4px;">2. Permuta para lote disponível do empreendimento</div>
+    <table style="width:100%;border-collapse:collapse;">
+      ${linha("Lote escolhido", esc(nlm.nome) + (nlm.empreendimento ? " · " + esc(nlm.empreendimento) : "") + (nlm.area ? " · " + Number(nlm.area).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²" : ""))}
+      ${linha("Valor do lote", f(nlm.valorLote))}
+      ${linha("Crédito da restituição no lote", f(nlm.credito))}
+      ${linha("Saldo a pagar no lote (novo contrato)", f(nlm.saldo))}
+      ${nlm.restituir > 0.009 ? linha("A restituir ao cliente", f(nlm.restituir)) : ""}
+    </table>` : "";
+  const fecho = nlm
+    ? esc(distPermutaNovoLoteTextoTermo(nlm))
+    : d.sobraDinheiro > 0.009
+    ? `A restituição quita os títulos da permuta e sobra ${f(d.sobraDinheiro)}, devolvidos em dinheiro.`
+    : (d.falta > 0.009 ? `Falta alocar ${f(d.falta)} da restituição.` : "A restituição foi integralmente abatida nas parcelas acima, sem excedente.");
+  return `<div style="font-family:'Times New Roman',serif;color:#111;font-size:10.5pt;line-height:1.4;">
+    <div style="text-align:center;margin-bottom:14px;">
+      <div style="font-size:14pt;font-weight:bold;">MEMÓRIA DE CÁLCULO · PROPOSTA DE DISTRATO COM PERMUTA</div>
+      ${cab.companyName ? `<div style="font-size:11pt;margin-top:3px;">${esc(cab.companyName)}</div>` : ""}
+      ${cab.enterpriseName ? `<div style="font-size:10.5pt;font-weight:bold;margin-top:2px;">${esc(cab.enterpriseName)}</div>` : ""}
+      <div style="font-size:9.5pt;color:#444;margin-top:3px;">Gerada em ${new Date().toLocaleString("pt-BR")} · válida até ${renegIsoBr(validaAte)} (${PERMUTA_PROP_DIAS_UTEIS} dias úteis)</div>
+    </div>
+    <div style="padding:6px 0;border-top:1px solid #000;border-bottom:1px solid #000;margin-bottom:12px;">
+      <strong>Cliente:</strong> ${esc((g_distCustomer && g_distCustomer.name) || "")}<br>
+      <strong>Título do distrato:</strong> ${esc(d.titulo)}${unidade ? " · <strong>Unidade:</strong> " + esc(unidade) : ""}
+    </div>
+    <div style="font-weight:bold;font-size:11pt;margin-bottom:4px;">1. Cálculo do distrato</div>
+    <table style="width:100%;border-collapse:collapse;">${calc}
+      <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px;border-top:1px solid #000;border-bottom:1px solid #000;">Restituição negociada (usada na permuta)</td><td style="padding:6px;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;">${f(d.restituicao)}</td></tr>
+    </table>
+    ${nlm ? secaoNovoLote : `<div style="font-weight:bold;font-size:11pt;margin:16px 0 2px;">2. Parcelas abatidas na permuta (a valor presente)</div>
+    <div style="font-size:9.5pt;color:#333;">Vencidas pelo valor atualizado e a vencer com o desconto comercial. Parcelas em sequência, da primeira e/ou da última.</div>
+    ${tabelas}
+    ${residuo}`}
+    <div style="font-weight:bold;font-size:11pt;margin:16px 0 4px;">3. Resumo</div>
+    <table style="width:100%;border-collapse:collapse;">
+      ${linha("Restituição negociada", f(d.restituicao))}
+      ${linha(nlm ? "Crédito no lote " + esc(nlm.nome) : "Total abatido a valor presente", f(d.selecionadoVp))}
+      ${nlm ? linha("Saldo do lote (novo contrato)", f(nlm.saldo)) : ""}
+      ${d.sobraDinheiro > 0.009 ? linha("Devolução em dinheiro", f(d.sobraDinheiro)) : ""}
+      ${d.falta > 0.009 ? linha("Falta alocar", f(d.falta), "#b91c1c") : ""}
+    </table>
+    <p style="margin:10px 0 0;">${fecho}</p>
+    <p style="margin:18px 0 0;font-size:9pt;color:#444;font-style:italic;text-align:center;">Proposta válida até ${renegIsoBr(validaAte)}. Depois dessa data os valores presentes e atualizados precisam ser recalculados. Este documento é uma memória de cálculo e não substitui o termo de distrato.</p>
+  </div>`;
+}
+
+async function distPermutaGerarPdf(html) {
+  if (!window.jspdf || typeof window.pintarElementoComoTextoPdf !== "function") throw new Error("Gerador de PDF indisponível.");
+  const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
+  if (typeof window.prepararFontesPdf === "function") await window.prepararFontesPdf(pdf);
+  const el = document.createElement("div");
+  el.style.cssText = "position:fixed;left:-13000px;top:0;width:794px;background:#fff;box-sizing:border-box;padding:4px 20px;color:#111;";
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  try {
+    window.pintarElementoComoTextoPdf(pdf, el, { margem: 12, margemBaixo: 20 });
+  } finally {
+    el.remove();
+  }
+  return pdf;
+}
+
+window.gravarPropostaPermuta = async function(btn) {
+  const isPermuta = !!(document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked);
+  if (!isPermuta || !g_distSale || !g_distCustomer) { alert("Abra o distrato com permuta a partir de um contrato."); return; }
+  const d = distPermutaPropostaDados();
+  if (!d.livros.length && !d.novoLote) { alert("Marque as parcelas da permuta (ou escolha um lote disponível) antes de gravar a proposta."); return; }
+  if (d.novoLote && !(d.novoLote.valorLote > 0.009)) { alert("Informe o valor do lote escolhido para a permuta."); return; }
+  if (!d.customerId) { alert("Cliente não identificado."); return; }
+  const hoje = renegIsoHoje();
+  const validaAte = renegMaisDiasUteis(hoje, PERMUTA_PROP_DIAS_UTEIS);
+  const nlp = d.novoLote;
+  const msg = "Gravar a proposta de distrato com permuta do título " + d.titulo + "?\n\n"
+    + (nlp
+      ? "Permuta para o lote " + nlp.nome + ": restituição " + distPermutaFmt(d.restituicao) + ", crédito " + distPermutaFmt(nlp.credito) + " no lote de " + distPermutaFmt(nlp.valorLote) + ", saldo " + distPermutaFmt(nlp.saldo) + " em novo contrato" + (nlp.restituir > 0.009 ? ", a restituir " + distPermutaFmt(nlp.restituir) : "")
+      : "Restituição " + distPermutaFmt(d.restituicao) + " abatida em " + d.livros.reduce((s, l) => s + l.parcelas.length, 0) + " parcela(s)"
+        + (d.falta > 0.009 ? " (falta alocar " + distPermutaFmt(d.falta) + ")" : "")) + ".\n"
+    + "A proposta vale até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis), fica registrada nas ocorrências com a memória de cálculo em PDF e aparece na fila como Negociação Distrato Permuta.";
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  if (!ok) return;
+  const btnHtml = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando…"; }
+  try {
+    const pdf = await distPermutaGerarPdf(distPermutaMemoriaHtml(d, validaAte));
+    const nome = "Proposta de permuta | Título " + d.titulo + " | " + renegIsoBr(hoje).replace(/\//g, "-") + ".pdf";
+    const blob = pdf.output("blob");
+    const occId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+    let anexos = [];
+    try {
+      anexos = await window.uploadOccurrenceAnexosToFirebase(d.customerId, occId, [new File([blob], nome, { type: "application/pdf" })]);
+    } catch (e) {
+      console.warn("[Permuta] PDF da proposta não subiu", e);
+    }
+    const user = AppState.currentUser || {};
+    const parcelasTxt = d.livros.map((l) => {
+      const nums = l.parcelas.map((p) => p.number + (p.parcial ? " (resíduo: novo valor " + distPermutaFmt(p.novoValor) + ")" : "")).join(", ");
+      return "título " + l.billId + ": parcelas " + nums;
+    }).join("; ");
+    const texto = nlp
+      ? "Proposta de distrato com permuta gravada - título " + d.titulo + ", permuta para o lote " + nlp.nome + (nlp.empreendimento ? " (" + nlp.empreendimento + ")" : "") + ".\n"
+        + "Restituição negociada " + distPermutaFmt(d.restituicao) + "; valor do lote " + distPermutaFmt(nlp.valorLote) + "; crédito da restituição " + distPermutaFmt(nlp.credito)
+        + "; saldo a pagar no lote novo " + distPermutaFmt(nlp.saldo) + " (novo contrato)" + (nlp.restituir > 0.009 ? "; a restituir ao cliente " + distPermutaFmt(nlp.restituir) : "") + ".\n"
+        + "Proposta válida até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis)." + (anexos.length ? " Memória de cálculo anexada." : "")
+      : "Proposta de distrato com permuta gravada - título " + d.titulo + ".\n"
+      + "Restituição negociada " + distPermutaFmt(d.restituicao) + "; abatido a valor presente " + distPermutaFmt(d.selecionadoVp)
+      + (d.falta > 0.009 ? "; falta alocar " + distPermutaFmt(d.falta) : "") + (d.sobraDinheiro > 0.009 ? "; devolução em dinheiro " + distPermutaFmt(d.sobraDinheiro) : "") + ".\n"
+      + "Parcelas: " + parcelasTxt + ".\n"
+      + "Proposta válida até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis)." + (anexos.length ? " Memória de cálculo anexada." : "");
+    const cid = d.customerId;
+    if (!AppState.notes) AppState.notes = {};
+    const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+    const nota = {
+      id: occId,
+      date: new Date().toISOString(),
+      author: user.name || user.nome || user.email || "Operador",
+      canal: "Integra",
+      iniciativa: "Ativo",
+      text: texto,
+      saleId: d.titulo,
+      receivableBillId: d.titulo,
+      promiseStatus: null,
+      promiseDate: null,
+      attachments: anexos,
+      updatedAt: new Date().toISOString(),
+      permutaProposta: Object.assign({}, d, { criadaEm: new Date().toISOString(), validaAte: validaAte, criadaPor: user.email || user.name || "" })
+    };
+    lista.unshift(nota);
+    if (window.saveNotesToFirebase) await window.saveNotesToFirebase(cid);
+    if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.target = "_blank"; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    window.distPermutaMostrarProposta();
+    if (typeof window.renderFilaCobranca === "function") { try { window.renderFilaCobranca(); } catch (e) {} }
+    alert("Proposta gravada e registrada nas ocorrências" + (anexos.length ? " com a memória de cálculo em PDF" : " (o PDF não subiu: baixe pela aba aberta)") + ". Vale até " + renegIsoBr(validaAte) + ".");
+  } catch (e) {
+    console.error("Erro ao gravar a proposta de permuta", e);
+    alert("Não consegui gravar a proposta: " + ((e && e.message) || e));
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = btnHtml; }
+  }
+};
+
+/** Mostra a proposta gravada no prazo e oferece restaurar ou descartar. */
+window.distPermutaMostrarProposta = function() {
+  const box = document.getElementById("dist-permuta-proposta-box");
+  if (!box) return;
+  const cid = String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || "");
+  const v = cid ? window.distPermutaPropostaVigente(cid, distPermutaTituloAtual()) : null;
+  if (!v) { box.hidden = true; box.innerHTML = ""; return; }
+  const p = v.p;
+  const anexo = (v.nota.attachments || [])[0];
+  box.hidden = false;
+  box.innerHTML = `<strong>Proposta de permuta gravada em ${renegIsoBr(String(v.nota.date || "").slice(0, 10))}${p.criadaPor ? " por " + distPermutaEsc(p.criadaPor) : ""}, válida até ${renegIsoBr(p.validaAte)}.</strong>
+    Restituição ${distPermutaFmt(p.restituicao)} · ${p.novoLote
+      ? "permuta para o lote " + distPermutaEsc(p.novoLote.nome) + " (crédito " + distPermutaFmt(p.novoLote.credito) + ", saldo " + distPermutaFmt(p.novoLote.saldo) + " em novo contrato)"
+      : "abatido " + distPermutaFmt(p.selecionadoVp) + " em " + (p.livros || []).map((l) => "título " + distPermutaEsc(l.billId)).join(", ")}.
+    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="restaurarPropostaPermuta()">Restaurar proposta</button>
+      ${anexo && anexo.url ? `<a class="btn btn-secondary btn-sm" href="${String(anexo.url).replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Ver PDF da proposta</a>` : ""}
+      <button type="button" class="btn btn-secondary btn-sm" onclick="descartarPropostaPermuta()">Descartar proposta</button>
+    </div>`;
+  if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
+};
+
+window.restaurarPropostaPermuta = async function() {
+  const cid = String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || "");
+  const v = window.distPermutaPropostaVigente(cid, distPermutaTituloAtual());
+  if (!v) { alert("Não há proposta de permuta no prazo para este título."); return; }
+  const p = v.p;
+  const st = window._distPermutaState || (window._distPermutaState = {});
+  if (p.novoLote) {
+    if (!st.novoLote) window.distPermutaNovoLoteCarregar();
+    if (st.novoLote && st.novoLote.promise) { try { await st.novoLote.promise; } catch (e) {} }
+    const nlr = window._distPermutaState && window._distPermutaState.novoLote;
+    const achou = nlr && (nlr.unidades || []).find((u) => String(u.id) === String(p.novoLote.unidadeId));
+    if (!achou) { alert("O lote " + p.novoLote.nome + " da proposta não está mais disponível. Escolha outro lote."); return; }
+    window.distPermutaNovoLoteEscolher(achou.id);
+    nlr.valorLote = distPermutaRound2(p.novoLote.valorLote);
+    distPermutaNovoLotePintarResumo();
+    distPermutaNovoLoteAplicar();
+    const difR = Math.abs((Number(distPermutaTargetRefund()) || 0) - (Number(p.restituicao) || 0));
+    alert("Proposta restaurada: lote " + achou.nome + " com valor de " + distPermutaFmt(p.novoLote.valorLote) + "."
+      + (difR > 0.05 ? "\n\nA restituição na tela (" + distPermutaFmt(distPermutaTargetRefund()) + ") é diferente da gravada (" + distPermutaFmt(p.restituicao) + "). Confira o cálculo do distrato." : ""));
+    return;
+  }
+  for (const l of (p.livros || [])) {
+    const chk = document.querySelector('input[data-bill="' + l.billId + '"][onchange*="onDistratoPermutaBookToggle"]');
+    if (chk) chk.checked = true;
+    if (!st.books || !st.books[l.billId] || st.books[l.billId].error) await window.onDistratoPermutaBookToggle(l.billId, true);
+  }
+  const faltando = [];
+  (p.livros || []).forEach((l) => {
+    const book = st.books && st.books[l.billId];
+    if (!book) { faltando.push("título " + l.billId); return; }
+    const nums = new Set(l.parcelas.map((x) => String(x.number)));
+    (book.installments || []).forEach((inst, idx) => {
+      inst.checked = nums.has(String(inst.number));
+      const c = document.querySelector('.dist-permuta-inst-check[data-bill="' + book.billId + '"][data-idx="' + idx + '"]');
+      if (c) c.checked = inst.checked;
+    });
+    const achadas = (book.installments || []).filter((i) => nums.has(String(i.number))).length;
+    if (achadas < nums.size) faltando.push((nums.size - achadas) + " parcela(s) do título " + l.billId + " não estão mais em aberto");
+  });
+  window.distPermutaRenderBooks();
+  window.onDistratoPermutaInstToggle();
+  const difRest = Math.abs((Number(distPermutaTargetRefund()) || 0) - (Number(p.restituicao) || 0));
+  const avisos = [];
+  if (difRest > 0.05) avisos.push("A restituição na tela (" + distPermutaFmt(distPermutaTargetRefund()) + ") é diferente da gravada (" + distPermutaFmt(p.restituicao) + "). Confira o cálculo do distrato.");
+  if (faltando.length) avisos.push("Atenção: " + faltando.join("; ") + ".");
+  alert("Proposta restaurada: parcelas marcadas como gravadas em " + renegIsoBr(String(v.nota.date || "").slice(0, 10)) + "." + (avisos.length ? "\n\n" + avisos.join("\n") : ""));
+};
+
+window.descartarPropostaPermuta = async function() {
+  const cid = String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || "");
+  const v = window.distPermutaPropostaVigente(cid, distPermutaTituloAtual());
+  if (!v) return;
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Descartar a proposta de permuta gravada? A tag sai da fila.") : confirm("Descartar a proposta de permuta gravada? A tag sai da fila.");
+  if (!ok) return;
+  const user = AppState.currentUser || {};
+  v.nota.permutaProposta = Object.assign({}, v.p, { descartada: true, descartadaEm: new Date().toISOString(), descartadaPor: user.email || user.name || "" });
+  v.nota.updatedAt = new Date().toISOString();
+  v.nota.text = String(v.nota.text || "") + "\nProposta descartada em " + new Date().toLocaleDateString("pt-BR") + (user.name ? " por " + user.name : "") + ".";
+  if (window.saveNotesToFirebase) await window.saveNotesToFirebase(cid);
+  if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  window.distPermutaMostrarProposta();
 };
 
 window.toggleDistratoPermuta = function() {
@@ -31509,7 +34309,7 @@ window.enrichCustomerForLegalDocs = async function(customer) {
         ["name", "cpfCnpj", "cpf", "cnpj", "rg", "numberIdentityCard", "identity", "nationality",
           "profession", "occupation", "civilStatus", "maritalStatus", "matrimonialRegime",
           "sex", "gender", "personType", "spouseName", "spouseCpf", "addresses", "address",
-          "city", "state", "zipCode", "issuingBody"].forEach(k => {
+          "city", "state", "zipCode", "issuingBody", "email"].forEach(k => {
           if (detail[k] != null && detail[k] !== "" && (c[k] == null || isBlankLegalField(c[k]))) c[k] = detail[k];
         });
         if (Array.isArray(detail.addresses) && detail.addresses.length) c.addresses = detail.addresses;
@@ -31623,6 +34423,11 @@ window.expandirCompradoresNoModelo = function(text, pessoas) {
         if (idx) out.push("");
         out.push(ln, preencher(linhas[i + 1], p));
         if (temPapel) out.push(linhas[i + 2]);
+        // Cônjuge do comprador secundário assina logo abaixo dele (o do titular já sai no bloco {{#SE_CONJUGE}}).
+        if (idx && p._CONJUGE_NOME) {
+          out.push("", ln, linhas[i + 1].replace(/\{\{[^}]+\}\}/, String(p._CONJUGE_NOME)));
+          if (temPapel) out.push("Cônjuge");
+        }
       });
       i += temPapel ? 2 : 1;
       continue;
@@ -31793,9 +34598,25 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
   out._HAS_CONJUGE = !!spouse;
   const outrosCompradores = Array.isArray(cust._compradores) ? cust._compradores : [];
   if (outrosCompradores.length) {
+    /* 11/12/2026: comprador secundário casado sai com o cônjuge na qualificação ("casado(a) ..., com FULANA, ...")
+       e com a linha de assinatura do cônjuge (expandirCompradoresNoModelo, _CONJUGE_NOME). */
+    const conjugeDe = (p) => {
+      const sp = window.legalSpouseRecord ? window.legalSpouseRecord(p) : null;
+      if (!sp) return null;
+      const cpf = mask(sp.cpf || sp.cpfCnpj || p.spouseCpf || "");
+      const rg = window.pickCustomerRg(sp);
+      const partes = [String(sp.name).trim(), window.formatLegalNationality(sp.nationality), window.formatLegalProfession(sp.profession || sp.occupation)]
+        .filter((v) => !isBlankLegalField(v));
+      if (rg) partes.push("portador(a) do RG nº " + rg);
+      if (cpf) partes.push("inscrito(a) no CPF sob o nº " + cpf);
+      return { nome: String(sp.name).trim(), texto: partes.join(", ") };
+    };
     const pessoa = (p) => {
-      const civ = [p.maritalStatus || p.civilStatus, p.matrimonialRegime].filter(v => !isBlankLegalField(v)).join(" - ");
+      let civ = [p.maritalStatus || p.civilStatus, p.matrimonialRegime].filter(v => !isBlankLegalField(v)).join(" - ");
+      const cj = conjugeDe(p);
+      if (cj) civ = (civ || "casado(a)") + ", com " + cj.texto;
       return {
+        _CONJUGE_NOME: cj ? cj.nome : "",
         NOME_CLIENTE: p.name || "",
         CPF_CNPJ: mask(p.cpfCnpj || p.cpf || p.cnpj || ""),
         CPF_CLIENTE: mask(p.cpfCnpj || p.cpf || p.cnpj || ""),
@@ -31812,6 +34633,64 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
     out._COMPRADORES = [principal].concat(outrosCompradores.map(pessoa));
   }
   return out;
+};
+
+/* 11/12/2026: quem assina na Clicksign, na ordem do documento: titular, cônjuge, cada comprador secundário e o cônjuge dele.
+   Usa o mesmo cliente que gerou o termo (depois de legalDocAnexarCompradores), então sai exatamente quem está no PDF.
+   E-mail pode vir vazio: a tela de envio pede para digitar. */
+window.legalDocAssinantes = function(customer) {
+  const c = customer || {};
+  const em = (v) => { const t = String(v || "").trim().toLowerCase(); return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t) ? t : ""; };
+  const doc = (v) => String(v || "").replace(/\D/g, "");
+  const lista = [];
+  const add = (papel, p, de) => {
+    if (!p || !String(p.name || p.nome || "").trim()) return;
+    lista.push({ papel, nome: String(p.name || p.nome).trim(), email: em(p.email), cpf: doc(p.cpfCnpj || p.cpf), de: de || "" });
+  };
+  const comConjuge = (p, papel) => {
+    add(papel, p);
+    const sp = window.legalSpouseRecord ? window.legalSpouseRecord(p) : null;
+    if (sp) add("Cônjuge", { name: sp.name, email: sp.email, cpf: sp.cpf || sp.cpfCnpj || p.spouseCpf }, String(p.name || ""));
+  };
+  comConjuge(c, "Cliente");
+  (Array.isArray(c._compradores) ? c._compradores : []).forEach((p) => comConjuge(p, "Cliente"));
+  return lista;
+};
+
+/* 19/12/2026: abre o envio para a Clicksign de um documento gerado por cliente/título (NEX, CEC, carta de
+   suspensão), quando o modelo está com a assinatura digital ligada em Documentos padrões. Desligado: não faz nada.
+   Nunca trava a geração: qualquer falha só vai para o console. */
+window.docAssinaturaAbrirDoCliente = async function(o) {
+  try {
+    const E = window.DocAssinaturaEnvio;
+    if (!o || !E || typeof E.disponivel !== "function" || !E.disponivel(o.tipo)) return false;
+    let bytes = o.bytes || null;
+    if (!bytes && o.file && typeof o.file.arrayBuffer === "function") bytes = await o.file.arrayBuffer();
+    if (!bytes && o.html && typeof window.nexHtmlToPdfFile === "function") {
+      const f = await window.nexHtmlToPdfFile(o.html, o.nomeArquivo || "documento.pdf");
+      bytes = f && typeof f.arrayBuffer === "function" ? await f.arrayBuffer() : null;
+    }
+    if (!bytes) return false;
+    let cli = (typeof getCustomerFromState === "function" && getCustomerFromState(o.customerId)) || {};
+    cli = Object.assign({ id: o.customerId }, cli);
+    if (window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && !cli.email) {
+      try {
+        const d = await SiengeApiService.getCustomer(o.customerId);
+        if (d) cli = Object.assign({}, d, cli, { email: cli.email || d.email || (Array.isArray(d.emails) && d.emails[0] && (d.emails[0].email || d.emails[0])) || "" });
+      } catch (eCli) { /* segue com o que tem */ }
+    }
+    const ctxU = typeof window.nexSiengeUnitContext === "function" ? (window.nexSiengeUnitContext(o.customerId, o.saleId, null) || {}) : {};
+    E.abrir({
+      tipo: o.tipo, bytes, nomeArquivo: o.nomeArquivo || "documento.pdf", nome: o.nome || "Documento",
+      cliente: cli.name || "", titulo: String(o.saleId || ""), unidade: ctxU.unitName || "", centroId: String(ctxU.costCenterId || ""),
+      titularId: String(o.customerId || ""),
+      pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(cli) : []
+    });
+    return true;
+  } catch (e) {
+    console.warn("[" + ((o && o.tipo) || "doc") + "] envio Clicksign", e);
+    return false;
+  }
 };
 
 window.legalSpouseRecord = function(customer) {
@@ -32225,7 +35104,7 @@ function distPermutaTextoDocumento(extra) {
   const parcialTxt = insts.filter((p) => p.parcial).map((p) => {
     const pct = ((Number(p.ratio) || 0) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const valor = Number(p.abatidoVp) || 0;
-    return "Para fechar exatamente o valor da restituição, sem excedente, no título " + p.billId + (p.unit ? ", unidade " + p.unit : "") + ", a parcela " + p.number + ", com vencimento em " + distPermutaFmtDate(p.due) + ", será baixada parcialmente no valor presente de " + distPermutaValorComExtenso(valor) + ", correspondente a " + pct + "% do valor presente de " + distPermutaFmt(p.vp) + ".";
+    return "Para fechar exatamente o valor da restituição, sem excedente, no título " + p.billId + (p.unit ? ", unidade " + p.unit : "") + ", a parcela " + p.number + ", com vencimento em " + distPermutaFmtDate(p.due) + ", será baixada parcialmente no valor presente de " + distPermutaValorComExtenso(valor) + ", correspondente a " + pct + "% do valor presente de " + distPermutaFmt(p.vp) + ", passando a parcela a ter o valor de " + distPermutaValorComExtenso(distPermutaRestoParcial(p).restoOriginal) + ".";
   }).join(" ");
   const deducoesItens = [];
   const deb = extra || {};
@@ -32312,6 +35191,103 @@ function upgradeDistratoClauses(text) {
   return s;
 }
 
+/* 20/12/2026: CND exigida ao gerar o distrato. Mesma regra do Cancelar contrato (window.cancelamentoExigencias):
+   obra em andamento dispensa a CND (e, com a chave de Engenharia, também a da associação); loteamento fechado pede a
+   CND da associação. Extrato ou boleto de IPTU no lugar da CND: pede a certidão da prefeitura. Os arquivos sobem na
+   unidade com as tags do cancelamento antes do termo. Devolve o resumo para o registro, ou null se o operador fechar. */
+window.distratoPedirCnd = async function() {
+  const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
+  const unit = (sale.unitId && window.AppState && AppState.units && AppState.units[sale.unitId]) || {};
+  const cc = String((unit.costCenterId || unit.enterpriseId) || sale.costCenterId || sale.enterpriseId || "").split(",")[0].trim();
+  const unitName = String(unit.name || unit.unitName || sale.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim();
+  if (typeof window.cancelamentoExigencias !== "function") return { dispensada: true, motivo: "regra indisponível" };
+  try { if (typeof window.cancelamentoCarregarPrevisaoObras === "function") await window.cancelamentoCarregarPrevisaoObras(); } catch (e) {}
+  const exig = window.cancelamentoExigencias({ costCenterId: cc, unitName: unitName });
+  const precisaCnd = !exig.cndDispensada;
+  const precisaAssoc = !!(exig.loteamentoFechado && !exig.obraAndamento);
+  const motivoDisp = exig.obraAndamento ? "Obra em andamento (Engenharia)" : (exig.obraNaoTerminou ? "Obra em andamento até " + String(exig.fimObraCliente || "").split("-").reverse().join("/") : "");
+  if (!precisaCnd && !precisaAssoc) return { dispensada: true, motivo: motivoDisp };
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  return new Promise((resolve) => {
+    const antigo = document.getElementById("dist-cnd-pop");
+    if (antigo) antigo.remove();
+    const pop = document.createElement("div");
+    pop.id = "dist-cnd-pop";
+    pop.setAttribute("role", "dialog");
+    pop.style.cssText = "position:fixed;inset:0;z-index:2147482996;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    const campo = (id, rot, dica) => `<label style="display:flex;flex-direction:column;gap:4px;font-size:0.8rem;font-weight:700;color:#334155;">${rot}<input type="file" id="${id}" accept="application/pdf,image/*" class="form-control"><span style="font-weight:400;color:#64748b;font-size:0.76rem;">${dica}</span></label>`;
+    pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(560px,96vw);box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <h2 style="margin:0;font-size:1.05rem;color:#105436;">Documentos do lote para o distrato</h2>
+          <button type="button" class="btn btn-fechar" id="dist-cnd-fechar">Fechar</button>
+        </div>
+        <p style="margin:0;color:#64748b;font-size:0.82rem;">Unidade ${esc(unitName || "—")}${cc ? " · centro de custo " + esc(cc) : ""}. Os arquivos sobem no cadastro da unidade antes do termo.</p>
+        ${precisaCnd ? campo("dist-cnd-file", "CND da prefeitura", "Se o arquivo for extrato ou boleto de IPTU, o Integra pede também a certidão em PDF.") : `<p style="margin:0;font-size:0.82rem;color:#166534;background:#f0fdf4;border-radius:8px;padding:8px 10px;">CND dispensada: ${esc(motivoDisp)}.</p>`}
+        <div id="dist-cnd-cert"></div>
+        ${precisaAssoc ? campo("dist-assoc-file", "CND da associação", "Loteamento fechado: anexe a CND da associação.") : ""}
+        <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;">
+          <span id="dist-cnd-aviso" style="flex:1;font-size:0.8rem;color:#64748b;"></span>
+          <button type="button" class="btn btn-primary" id="dist-cnd-seguir">Continuar</button>
+        </div>
+      </div>`;
+    document.body.appendChild(pop);
+    const aviso = pop.querySelector("#dist-cnd-aviso");
+    const falha = (t) => { aviso.style.color = "#b91c1c"; aviso.textContent = t; };
+    const arq = (id) => { const el = pop.querySelector("#" + id); return el && el.files && el.files[0] ? el.files[0] : null; };
+    const classificar = async (file) => {
+      try { return window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function" ? await FollowupCndApp.classificarArquivo(file) : { certidao: true, rotulo: "documento" }; }
+      catch (e) { return { certidao: false, rotulo: "documento não lido" }; }
+    };
+    pop.querySelector("#dist-cnd-fechar").addEventListener("click", () => { pop.remove(); resolve(null); });
+    const btn = pop.querySelector("#dist-cnd-seguir");
+    btn.addEventListener("click", async () => {
+      const cnd = precisaCnd ? arq("dist-cnd-file") : null;
+      const assoc = precisaAssoc ? arq("dist-assoc-file") : null;
+      if (precisaCnd && !cnd) return falha("Anexe a CND do lote.");
+      if (precisaAssoc && !assoc) return falha("Anexe a CND da associação.");
+      btn.disabled = true;
+      aviso.style.color = "#475569";
+      let certidao = null, classeCnd = null;
+      if (cnd) {
+        aviso.textContent = "Lendo a CND…";
+        classeCnd = await classificar(cnd);
+        if (!classeCnd.certidao) {
+          const box = pop.querySelector("#dist-cnd-cert");
+          if (!pop.querySelector("#dist-cert-file")) {
+            box.innerHTML = campo("dist-cert-file", "Certidão da prefeitura (PDF)", "O arquivo anexado é " + esc(classeCnd.rotulo || "outro documento") + ". Anexe a certidão negativa da prefeitura.");
+            btn.disabled = false;
+            return falha("O arquivo não é a certidão da prefeitura. Anexe a certidão em PDF.");
+          }
+          certidao = arq("dist-cert-file");
+          if (!certidao) { btn.disabled = false; return falha("Anexe a certidão da prefeitura em PDF."); }
+          aviso.textContent = "Lendo a certidão…";
+          const cl = await classificar(certidao);
+          if (!cl.certidao) { btn.disabled = false; return falha("Não reconheci uma certidão de prefeitura neste PDF. Envie a certidão com texto selecionável."); }
+        }
+      }
+      try {
+        const subir = async (file, tags, ctx, rot) => {
+          aviso.textContent = "Enviando " + rot + " para a unidade…";
+          const tag = typeof window.anexosResolveTagName === "function" ? await window.anexosResolveTagName(tags) : tags[0];
+          await window.anexosUploadUnitAttachment({ file: file, tagLabel: tag, sale: sale, unitName: unitName, costCenterId: cc, context: ctx });
+        };
+        if (cnd && certidao) {
+          await subir(cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "distrato-iptu", "o extrato de IPTU");
+          await subir(certidao, await window.tagCndPrefeitura(certidao), "distrato-cnd", "a certidão");
+        } else if (cnd) {
+          await subir(cnd, await window.tagCndPrefeitura(cnd), "distrato-cnd", "a CND");
+        }
+        if (assoc) await subir(assoc, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "distrato-associacao", "a CND da associação");
+      } catch (e) {
+        btn.disabled = false;
+        return falha("Não consegui gravar na unidade: " + ((e && e.message) || e) + ". O distrato não foi gerado.");
+      }
+      pop.remove();
+      resolve({ dispensada: !precisaCnd, motivo: precisaCnd ? "" : motivoDisp, cnd: (certidao || cnd) ? (certidao || cnd).name : "", associacao: assoc ? assoc.name : "", em: new Date().toISOString() });
+    });
+  });
+};
+
 window.generateDistratoPDF = async function generateDistratoPDF() {
   try {
   const results = AppState.currentDistratoResult;
@@ -32348,6 +35324,22 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   }
 
   const isPermuta = !!(results.isPermuta || (document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked));
+  // 20/12/2026: distrato permuta só sai com as parcelas abatidas escolhidas na negociação (o resumo vai gravado no
+  // documento e o ADMINISTRADOR PRINCIPAL não precisa montar nada). Permuta para lote disponível não abate parcelas.
+  if (isPermuta && !(results.permutaNovoLote || (typeof distPermutaNovoLoteCalc === "function" && distPermutaNovoLoteCalc()))) {
+    let resPerm = null;
+    try { resPerm = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resPerm = null; }
+    if (!resPerm) {
+      alert("Escolha na negociação as parcelas que serão abatidas antes de gerar o distrato permuta.\n\nO resumo com o cálculo e as parcelas a baixar vai gravado junto com o distrato.");
+      return;
+    }
+  }
+  // 20/12/2026: CND do lote antes do termo (mesma regra do Cancelar contrato: obra em andamento dispensa).
+  let distCnd = null;
+  if (typeof window.distratoPedirCnd === "function") {
+    distCnd = await window.distratoPedirCnd();
+    if (!distCnd) return;
+  }
   const comissaoEl = document.getElementById("dist-comissao");
   const comissaoAplicavel = comissaoEl && !comissaoEl.disabled && !isPermuta;
 
@@ -32406,7 +35398,14 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   };
 
   const isPermutaNow = isPermuta;
-  if (isPermutaNow) {
+  const novoLoteSel = isPermutaNow ? distPermutaNovoLoteCalc() : null;
+  if (isPermutaNow && novoLoteSel) {
+    if (!(novoLoteSel.valorLote > 0.009)) {
+      window.setDistratoAba("negociacao");
+      alert("Na permuta para um lote disponível, informe o valor do lote escolhido.");
+      return;
+    }
+  } else if (isPermutaNow) {
     const loteSel = distVal("dist-permuta-contract") || distVal("dist-novo-lote");
     const sel = (window._distPermutaState && window._distPermutaState.selection) || {};
     const insts = (sel.installments && sel.installments.length) ? sel.installments : [];
@@ -32556,13 +35555,21 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
         })(g_distCustomer.cpfCnpj);
     const instQty = results.instQty || Number(document.getElementById('dist-restitution-installments')?.value) || 1;
     const instVal = results.refundInstallment || 0;
-    const valorAbatimento = Number((results.permutaAbatimento && results.permutaAbatimento.selectedVp) || (window._distPermutaState && window._distPermutaState.selection && window._distPermutaState.selection.selectedVp) || 0);
+    const nlDoc = isPermuta ? distPermutaNovoLoteCalc() : null;
+    const valorAbatimento = nlDoc ? nlDoc.credito : Number((results.permutaAbatimento && results.permutaAbatimento.selectedVp) || (window._distPermutaState && window._distPermutaState.selection && window._distPermutaState.selection.selectedVp) || 0);
     const valorSaldoRest = Number(results.refundCash != null ? results.refundCash : distPermutaRemainingCash());
     const hasRestituicao = !isPermuta && Number(valorLiq) > 0.009;
     const hasPermutaSaldo = isPermuta && valorSaldoRest > 0.009;
     const iniciativa = distVal("dist-iniciativa") || "cliente";
     const permDoc = distPermutaTextoDocumento(results.extraDebits);
-    const novoLoteRaw = distVal("dist-novo-lote") || permDoc.PERMUTA_CONTRATOS;
+    const nlTexto = nlDoc ? distPermutaNovoLoteTextoTermo(nlDoc, empName) : "";
+    if (nlDoc) {
+      // Permuta para lote disponível: sem parcelas abatidas; os campos de contratos/parcelas viram o texto do lote novo.
+      permDoc.PERMUTA_CONTRATOS = "o lote " + nlDoc.nome + (empName || nlDoc.empreendimento ? " do empreendimento " + (empName || nlDoc.empreendimento) : "");
+      permDoc.PERMUTA_PARCELAS = "parte do pagamento do lote " + nlDoc.nome;
+      permDoc.hasParcial = false;
+    }
+    const novoLoteRaw = nlDoc ? nlDoc.nome : (distVal("dist-novo-lote") || permDoc.PERMUTA_CONTRATOS);
     const hasNovoLote = !!(novoLoteRaw && novoLoteRaw !== '____');
     let clausesReady = applyDistratoConditionals(clauses, {
       hasPermuta: isPermuta,
@@ -32575,6 +35582,11 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       iniciativa,
       hasConjuge: !!(window.legalSpouseRecord && window.legalSpouseRecord(g_distCustomer))
     });
+    if (nlDoc) {
+      clausesReady = String(clausesReady || "")
+        .replace(/5\.2\. O valor apurado a título de restituição será utilizado[^\n]*/, "5.2. {{PERMUTA_NOVO_LOTE_TEXTO}}")
+        .replace(/(5\.3\.\s*)[^\n]*?o saldo remanescente de/i, "$1O saldo remanescente de");
+    }
     clausesReady = (typeof window.upgradeCredorPlaceholdersToPreamble === "function")
       ? window.upgradeCredorPlaceholdersToPreamble(clausesReady)
       : clausesReady;
@@ -32608,6 +35620,7 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       NOVO_LOTE: novoLoteRaw || '____',
       PERMUTA_CONTRATOS: permDoc.PERMUTA_CONTRATOS,
       PERMUTA_PARCELAS: permDoc.PERMUTA_PARCELAS,
+      PERMUTA_NOVO_LOTE_TEXTO: nlTexto,
       PERMUTA_PARCIAL_TEXTO: permDoc.PERMUTA_PARCIAL_TEXTO,
       TEXTO_DEDUCOES_PERMUTA: isPermuta ? permDoc.TEXTO_DEDUCOES_PERMUTA : '',
       TESTEMUNHA_1_NOME: w1.nome || t.test1Nome || '________________',
@@ -32628,14 +35641,14 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     }
     docHtml = `
       <div style="text-align: center; margin-bottom: 1.5rem;">
-        <h2 style="color: #105436; font-size: 13pt; font-weight: bold; margin-bottom: 5px;">${docTitle}</h2>
+        <h2 style="font-family:Arial,Helvetica,sans-serif; color: #105436; font-size: 13pt; font-weight: bold; margin-bottom: 5px;">${docTitle}</h2>
       </div>
       <div style="font-family: 'Times New Roman', serif; font-size: 11pt; line-height: 1.45; text-align: justify; white-space: pre-wrap;">${filled}</div>
     `;
   } else {
   const docHtmlOld = `
     <div style="text-align: center; margin-bottom: 2rem;">
-      <h2 style="color: #105436; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">TERMO DE DISTRATO E RESCISÃO DE CONTRATO IMOBILIÁRIO</h2>
+      <h2 style="font-family:Arial,Helvetica,sans-serif; color: #105436; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">TERMO DE DISTRATO E RESCISÃO DE CONTRATO IMOBILIÁRIO</h2>
       <h3 style="font-size: 12pt; color: #666; margin: 0;">Moura Leite Loteamentos</h3>
     </div>
 
@@ -32728,24 +35741,62 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     docHtml = docHtmlOld;
   }
 
+  let distRegistro = null;
+  let distBytes = null;
+  const distNomeArq = "Distrato " + String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || "titulo").replace(/[^\w.-]+/g, "") + ".pdf";
   if (window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function") {
     const sale = g_distSale || {};
     const cli = g_distCustomer || {};
     const ccDist = String((unit && (unit.costCenterId || unit.enterpriseId)) || (sale.costCenterId || sale.enterpriseId) || "").replace(/\D/g, "");
-    DocAssinaturaApp.registrar({
+    distRegistro = DocAssinaturaApp.registrar({
       tipo: "distrato",
       cliente: cli.name || "",
       titulo: sale.receivableBillId || sale.id || "",
       unidade: sale.unitId || "",
       arquivo: docTitle || "Distrato",
-      centroId: ccDist
+      centroId: ccDist,
+      titularId: cli.id || cli.customerId || "",
+      titularNome: cli.name || ""
     });
+    if (distCnd && distRegistro && window.DadosCobranca) {
+      Promise.resolve(distRegistro).then((row) => {
+        if (!row || !row.id || String(row.id).indexOf("local-") === 0) return;
+        row.cnd = distCnd;
+        return window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, { cnd: distCnd }, { merge: true });
+      }).catch((e) => console.warn("[distrato] cnd no registro", e));
+    }
+    // 18/12/2026: a permuta e o resumo das parcelas ficam gravados já no registro, com ou sem Clicksign:
+    // o pop-up do ADMINISTRADOR PRINCIPAL abre quando o distrato é efetivado no Sienge ou assinado.
+    const resDist = (window.AppState && AppState.currentDistratoResult) || {};
+    const ehPermuta = !!(resDist.isPermuta || (document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked));
+    if (ehPermuta && distRegistro && window.DadosCobranca) {
+      let resumoPermuta = null;
+      try { resumoPermuta = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resumoPermuta = null; }
+      // 20/12/2026: espera o registro e grava o resumo; se falhar, tenta mais uma vez e avisa o operador.
+      try {
+        const row = await Promise.resolve(distRegistro);
+        if (row && row.id && String(row.id).indexOf("local-") !== 0) {
+          const extra = resumoPermuta ? { isPermuta: true, permuta: resumoPermuta } : { isPermuta: true };
+          Object.assign(row, extra);
+          const T = window.DadosCobranca.tabela("relacionamento_docs_assinatura");
+          try { await T.gravar(row.id, extra, { merge: true }); }
+          catch (e1) {
+            await new Promise((r) => setTimeout(r, 1500));
+            try { await T.gravar(row.id, extra, { merge: true }); }
+            catch (e2) { alert("O distrato foi gerado, mas o resumo da permuta não foi gravado. Gere de novo ou avise o administrador. (" + ((e2 && e2.message) || e2) + ")"); }
+          }
+        }
+      } catch (e) { console.warn("[distrato] permuta no registro", e); }
+    }
   }
+  // 20/12/2026: com a assinatura digital ligada no distrato, a unidade no Sienge recebe só o PDF assinado por todos
+  // (DocAssinaturaApp.anexarAssinados, quando a Clicksign conclui). Sem a Clicksign, o PDF gerado vai como antes.
+  const distAnexoSoAssinado = !!(window.DocAssinaturaEnvio && typeof window.DocAssinaturaEnvio.disponivel === "function" && window.DocAssinaturaEnvio.disponivel("distrato"));
   try {
-    if (typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
-      const tituloArq = String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || "titulo").replace(/[^\w.-]+/g, "");
-      const nomeArq = "Distrato " + tituloArq + ".pdf";
+    if (!distAnexoSoAssinado && typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
+      const nomeArq = distNomeArq;
       const bytes = await baixarHtmlComoPdf(docHtml, nomeArq, { devolver: true });
+      distBytes = bytes;
       const arquivo = new File([bytes], nomeArq, { type: "application/pdf" });
       const ccDistUpload = String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim();
       const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
@@ -32766,10 +35817,36 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     console.error(eUp);
     alert("O termo foi gerado, mas não consegui gravar o distrato na unidade. " + ((eUp && eUp.message) || eUp));
   }
+  // 15/12/2026: a pré-visualização do distrato termina em "Conferido": grava a ocorrência com o PDF e, com a
+  // assinatura digital ligada no modelo, abre o envio para a Clicksign (cliente e cônjuge, representante, testemunhas).
+  try {
+    const csLigada = !!(window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("distrato"));
+    if (!distBytes && typeof baixarHtmlComoPdf === "function") distBytes = await baixarHtmlComoPdf(docHtml, distNomeArq, { devolver: true });
+    const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
+    const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
+    window._distratoConferir = {
+      cnd: distCnd,
+      csLigada,
+      bytes: distBytes,
+      customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
+      args: {
+        tipo: "distrato", bytes: distBytes, nomeArquivo: distNomeArq, nome: "Distrato",
+        cliente: (g_distCustomer && g_distCustomer.name) || "", titulo: String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || ""),
+        unidade: nomeUnidade, centroId: String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim(),
+        centroNome: (unit && unit.enterpriseName) || "",
+        titularId: String((g_distCustomer && g_distCustomer.id) || ""),
+        pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(distCustomerDoc) : [],
+        testemunhas: [sel("dist-testemunha-1"), sel("dist-testemunha-2")],
+        registro: distRegistro,
+        permuta: window.distratoPermutaResumo ? window.distratoPermutaResumo() : null
+      }
+    };
+  } catch (eCs) { console.warn("[distrato] conferência", eCs); window._distratoConferir = null; }
   document.getElementById("pdf-modal-title").textContent = "Termo de Rescisão e Distrato - PDF";
   document.getElementById("pdf-document-content").innerHTML = docHtml;
   if (typeof setPdfPrintLogo === "function") setPdfPrintLogo(false);
   document.getElementById("pdf-view-overlay").classList.add("active");
+  if (typeof window.pdfOverlayModoConferir === "function") window.pdfOverlayModoConferir(!!window._distratoConferir, !!(window._distratoConferir && window._distratoConferir.csLigada));
   try { if (window.lucide) lucide.createIcons(); } catch (e) {}
   } catch (err) {
     console.error("Erro ao gerar termo de distrato", err);
@@ -32930,7 +36007,7 @@ window.generateDemonstrativoDistratoPDF = function() {
   
   const docHtml = `
     <div style="text-align: center; margin-bottom: 2rem;">
-      <h2 style="color: #000; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">DEMONSTRATIVO DE C\u00C1LCULO DE DISTRATO</h2>
+      <h2 style="font-family:Arial,Helvetica,sans-serif; color: #000; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">DEMONSTRATIVO DE C\u00C1LCULO DE DISTRATO</h2>
       <h3 style="font-size: 12pt; color: #333; margin: 0;">${companyName}</h3>
       <div style="font-size: 11pt; color: #333; font-weight: bold; margin-top: 5px;">${enterpriseName}</div>
       <div style="font-size: 10pt; color: #666; margin-top: 5px;">Gerado em: ${dataGeracao}</div>
@@ -33099,6 +36176,10 @@ window.boletoBloqueadoSubJudice = function() {
     return true;
   }
   if (!cid) return false;
+  if (typeof window.fichaTituloSubjudiceSienge === "function") {
+    const titulo = window.fichaTituloSubjudiceSienge(cid, sid);
+    if (titulo !== null) return titulo;
+  }
   const lista = (window.rawClientList || []).concat(window.clientList || []);
   return lista.some((c) => c && String(c.customerId) === String(cid) && (
     typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : c.subjudice === "S"
@@ -34539,7 +37620,8 @@ async function loadAgendaTab(showLoader = false) {
       if (selectedOperator !== "Todos" && !window.occurrenceDoOperador(occ, selectedOperator)) return;
 
       // 1. Process Pending Promises for KPIs
-      if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada") {
+      // 11/12/2026: retorno sem boleto não acumula como atrasado (sem Pendente/Cumprido/Quebrado); o boleto do Integra sim.
+      if (window.retornoAberto(occ) && (window.promessaComBoleto(occ) || occ.promiseDate >= todayStr)) {
         totalPending++;
         
         const pParts = occ.promiseDate.split("-");
@@ -35119,6 +38201,7 @@ window.collectAgendaDueItems = function(dateStr, opts) {
           occIndex: index,
           agendaAlert: occ.agendaAlert,
           isResolved: handledLater || occ.promiseStatus === "Cumprido" || occ.promiseStatus === "Resolvido",
+          comBoleto: window.promessaComBoleto(occ),
           isFila: false,
           occId: occ.id || ""
         };
@@ -35264,7 +38347,7 @@ window.marcarResolvidoNaAgenda = function(item, operator, dateKey, todayStr) {
       ? window.notaDoMesmoTitulo(n, item)
       : (!n.saleId || String(n.saleId) === String(item.saleId));
     if (!mesmo) return;
-    if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") exclude = true;
+    if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) exclude = true;
     if (n.date && String(n.date).startsWith(todayStr) && window.occurrenceAuthorMatchesOperator(n.author, operator)) exclude = true;
     if (window.notaResolveFilaDoDia && window.notaResolveFilaDoDia(n, item, dateKey, todayStr)) exclude = true;
   });
@@ -35350,6 +38433,25 @@ window.agendaPendente = function(item) {
   if (!item || item.isResolved) return false;
   const st = item.promiseStatus || "";
   return st !== "Cumprido" && st !== "Resolvido" && st !== "Cancelada";
+};
+
+/** 11/12/2026: Pendente/Cumprido/Quebrado só existe na promessa com boleto gerado pelo Integra
+    (checar pagamento, boleto de quitação). Nas outras ocorrências a data é só o retorno na Agenda. */
+window.promessaComBoleto = function(occ) {
+  if (!occ) return false;
+  return !!(occ.checkPayment || occ.boletoDueDate || /^quitacao-boleto-/.test(String(occ.id || "")));
+};
+
+/** Pendência de promessa (conta nos atrasados e no badge): só a promessa com boleto do Integra ainda "Pendente". */
+window.promessaPendente = function(occ) {
+  return !!(occ && occ.promiseDate && occ.status !== "Cancelada" && occ.promiseStatus === "Pendente" && window.promessaComBoleto(occ));
+};
+
+/** Retorno marcado na ocorrência (com ou sem boleto) que ainda não foi fechado: aparece na Agenda no dia. */
+window.retornoAberto = function(occ) {
+  if (!occ || !occ.promiseDate || occ.status === "Cancelada") return false;
+  if (window.promessaComBoleto(occ)) return occ.promiseStatus === "Pendente";
+  return occ.promiseStatus !== "Cumprido" && occ.promiseStatus !== "Resolvido" && occ.promiseStatus !== "Quebrado";
 };
 
 /** Item ainda em aberto na agenda do dia: fila nova ou retorno agendado. */
@@ -35520,7 +38622,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
              ? window.notaDoMesmoTitulo(n, item)
              : (!n.saleId || String(n.saleId) === String(item.saleId));
            if (!mesmo) return;
-           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") {
+           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) {
               exclude = true;
            }
            if (n.date && n.date.startsWith(todayStr) && window.occurrenceAuthorMatchesOperator(n.author, selectedOperator)) {
@@ -35616,7 +38718,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
          let exclude = false;
          const notes = AppState.notes[item.customerId] || [];
          notes.forEach(n => {
-           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") {
+           if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) {
               if (!n.saleId || String(n.saleId) === String(item.saleId)) exclude = true;
            }
            if (n.date && n.date >= latestPrevDate && n.author && n.author.toLowerCase().includes(selectedOperator.toLowerCase())) {
@@ -35652,7 +38754,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
      let exclude = false;
      const notes = AppState.notes[item.customerId] || [];
      notes.forEach(n => {
-       if ((window.promiseDateKey(n.promiseDate) >= dateKey) && n.promiseStatus === "Pendente" && n.status !== "Cancelada") {
+       if ((window.promiseDateKey(n.promiseDate) >= dateKey) && window.retornoAberto(n)) {
           if (!n.saleId || String(n.saleId) === String(item.saleId)) {
               exclude = true;
           }
@@ -35967,6 +39069,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
 
 async function loadAgendaDayTasks(dateStr) {
   window._agendaSigCache = null;
+  if (window.CaixaRespostas && typeof window.CaixaRespostas.agenda === "function") window.CaixaRespostas.agenda();
   window.currentSelectedAgendaDate = dateStr;
   const dateHeader = document.getElementById("selected-agenda-date-str");
   const body = document.getElementById("agenda-selected-day-body");
@@ -36298,7 +39401,7 @@ window.fireConfetti = function() {
   }
   
   dayItems.forEach(item => {
-    let statusColor = "#f59e0b"; // Pendente (warning)
+    let statusColor = item.comBoleto === false ? "#94a3b8" : "#f59e0b"; // retorno sem boleto: cinza; boleto pendente: amarelo
     if (item.promiseStatus === "Cumprido") statusColor = "var(--color-success)";
     if (item.promiseStatus === "Quebrado") statusColor = "var(--color-danger)";
 
@@ -36426,10 +39529,10 @@ window.showAgendaTooltip = function(event, custId, occIndex) {
       ${typeof window.occurrenceAttachmentsHtml === "function" ? window.occurrenceAttachmentsHtml(occ) : ""}
       <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--color-border); padding-top: 8px;">
         <div style="display: flex; align-items: center; gap: 6px;">
-          <span style="font-size:0.75rem; font-weight:700;">Promessa: ${occ.promiseDate.split('-').reverse().join('/')}</span>
-          <span style="font-size: 0.75rem; font-weight: 700; color: var(--color-${colorStatus}); background: var(--color-${colorStatus})15; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--color-${colorStatus})30;">
+          <span style="font-size:0.75rem; font-weight:700;">${window.promessaComBoleto(occ) ? "Boleto do Integra" : "Retorno"}: ${occ.promiseDate.split('-').reverse().join('/')}</span>
+          ${window.promessaComBoleto(occ) && occ.promiseStatus ? `<span style="font-size: 0.75rem; font-weight: 700; color: var(--color-${colorStatus}); background: var(--color-${colorStatus})15; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--color-${colorStatus})30;">
             ${occ.promiseStatus}
-          </span>
+          </span>` : ""}
         </div>
       </div>
     </div>
@@ -37668,6 +40771,7 @@ window.toggleAgendaNoteCheck = function(srcKey, originalIndex) {
 window.AgendaSelectedOperator = "";
 window.setAgendaOperator = function(op) {
   window.AgendaSelectedOperator = op;
+  if (window.CaixaRespostas && typeof window.CaixaRespostas.pintarAgenda === "function") window.CaixaRespostas.pintarAgenda();
   const selectEl = document.getElementById("agenda-operator-select");
   if (selectEl) selectEl.value = op;
   
@@ -37696,7 +40800,8 @@ function updateSidebarAgendaBadge() {
   
   Object.entries(AppState.notes).forEach(([custIdStr, occList]) => {
     occList.forEach(occ => {
-      if (occ.promiseDate && occ.promiseStatus === "Pendente" && occ.status !== "Cancelada" && occ.promiseDate <= todayStr) {
+      // 11/12/2026: retorno sem boleto conta só no dia; promessa com boleto conta até ser marcada.
+      if (occ.promiseDate <= todayStr && (window.promessaPendente(occ) || (window.retornoAberto(occ) && !window.promessaComBoleto(occ) && occ.promiseDate === todayStr))) {
         todayCount++;
       }
     });
@@ -37795,7 +40900,14 @@ window.travarBotaoRelatorioInicio = function(texto) {
     if (bx) {
         if (!bx.dataset.htmlOriginal) bx.dataset.htmlOriginal = bx.innerHTML;
         bx.disabled = !!texto;
-        if (!texto) { bx.innerHTML = bx.dataset.htmlOriginal; }
+        // 15/12/2026: o Excel usa os mesmos dados preparados; mostra o mesmo "Carregando…" e libera junto com o PDF.
+        if (texto) {
+            bx.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> ${texto}`;
+            bx.title = "Aguarde: preparando os dados do relatório de início de contratos.";
+        } else {
+            bx.innerHTML = bx.dataset.htmlOriginal;
+            bx.title = "Relatório de início de contratos (Excel): empresa › empreendimento › cliente, com as parcelas vencidas, o corretor e a previsão de cancelamento";
+        }
     }
     const b = document.getElementById("btn-gerar-mapa-zeropaid");
     if (!b) return;
@@ -38451,7 +41563,7 @@ async function _loadZeroPaidTab_Impl() {
         <button class="btn btn-secondary btn-sm" data-customer-id="${client.customerId}" data-title="${rawTitleNumber}" data-name="${(client.customerName || '').replace(/"/g, '&quot;')}" data-unit="${(client.unitName || '').replace(/"/g, '&quot;')}" data-cc="${String(typeof getPrimaryCostCenter === 'function' ? getPrimaryCostCenter(client.costCenterId) : (client.costCenterId || '')).replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
           <i data-lucide="file-text" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Extrato
         </button>
-        <button class="btn btn-primary btn-sm" onclick="viewCustomerCard(${client.customerId}, ${client.saleId})" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
+        <button class="btn btn-primary btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(viewCustomerCard, ${client.customerId}, ${client.saleId}) : viewCustomerCard(${client.customerId}, ${client.saleId})" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
           <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Detalhes
         </button>
       </td>
@@ -39243,6 +42355,55 @@ function triggerWeSendNotification(saleId, name) {
   loadWeSendTab();
 }
 
+/* 21/12/2026: parcelas da CEC lidas do próprio título (extrato do Sienge). Entram as vencidas até a data do
+   distrato que estavam em aberto nessa data: com saldo, ou baixadas só por "Distrato"/cancelamento (baixa contábil),
+   ou pagas depois dessa data. Fica fora só a parcela paga de verdade antes do distrato.
+   Data do distrato = a baixa de distrato/cancelamento mais recente; sem ela, hoje.
+   Dias em atraso contados até essa data, no critério do Sienge (dia útil seguinte). */
+window.cecParcelasDoTitulo = function(insts, fimMoraIso, hojeIso) {
+  const lista = Array.isArray(insts) ? insts : [];
+  const hoje = String(hojeIso || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const iso = (v) => {
+    const t = String(v || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+    const m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
+  };
+  const ehBaixaDistrato = (r) => typeof window.isWriteOffReceipt === "function" ? window.isWriteOffReceipt(r) : false;
+  const baixasDe = (inst) => {
+    const out = [];
+    const recs = Array.isArray(inst.receipts) ? inst.receipts : [];
+    recs.forEach((r) => {
+      const d = r && iso(r.paymentDate || r.receiptDate || r.date);
+      if (d) out.push({ d: d, distrato: ehBaixaDistrato(r) });
+    });
+    if (!recs.length && inst.receiptDate) {
+      const d = iso(inst.receiptDate);
+      if (d) out.push({ d: d, distrato: ehBaixaDistrato({ type: inst.receiptId || inst.receiptType || inst.receiptTypeId }) });
+    }
+    return out;
+  };
+  let cancelIso = "";
+  lista.forEach((inst) => baixasDe(inst || {}).forEach((x) => { if (x.distrato && x.d > cancelIso) cancelIso = x.d; }));
+  if (!cancelIso) cancelIso = hoje;
+  const rows = [];
+  lista.forEach((inst) => {
+    if (!inst) return;
+    const due = iso(inst.dueDate || inst.originalDueDate || inst.due);
+    if (!due || due > cancelIso) return;
+    const pagaAntes = baixasDe(inst).some((x) => !x.distrato && x.d < cancelIso);
+    if (pagaAntes) return;
+    const original = Number(inst.originalValue != null ? inst.originalValue : inst.value) || 0;
+    if (!(original > 0.009)) return;
+    const days = typeof window.diasAtrasoSienge === "function"
+      ? window.diasAtrasoSienge({ dueDate: due }, cancelIso)
+      : Math.max(0, Math.round((new Date(cancelIso + "T12:00:00") - new Date(due + "T12:00:00")) / 86400000));
+    // Vencida no fim de semana/feriado logo antes do cancelamento (0 dia no Sienge) também entra: estava vencida.
+    rows.push({ due: due, days: Math.max(0, Number(days) || 0), daysFromApi: true, original: original, inst: inst });
+  });
+  return { rows: rows, cancelIso: cancelIso };
+};
+
 window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     customerId = customerId || (typeof AppState !== 'undefined' && AppState.selectedCustomerId) || sessionStorage.getItem('currentCustomerId');
     saleId = saleId || (typeof AppState !== 'undefined' && (AppState.selectedSaleId || AppState.selectedTitulo)) || sessionStorage.getItem('currentSaleId');
@@ -39652,18 +42813,64 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         });
     };
 
+    let dataEntregaNex = "";
+    let dataConstituicaoMora = "";
+    // 21/12/2026: a CEC lista só as parcelas do título vencidas até a data do cancelamento (fim do prazo da mora) e,
+    // quando o título está na lista de inadimplentes do Sienge (documento CT), só as parcelas dessa lista. Antes a
+    // tabela juntava o saldo devedor do cliente e trazia parcela que não está no extrato do título.
+    let cecLimiteIso = "";
+    if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
+        try {
+            const hist = await window.loadNexHistory(customerId, saleId);
+            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
+            if (ready) {
+                dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
+                dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
+                cecLimiteIso = window.nexParseIso(window.nexAddDays(ready.deliveredAt, 30)) || "";
+            }
+        } catch (e) {}
+    }
     const fichaCustomerOk = String(AppState.selectedCustomerId || '') === String(customerId);
     const fichaSaleOk = nexSaleKeys.has(String(AppState.selectedSaleId || ''))
         || nexSaleKeys.has(String(AppState.selectedTitulo || ''));
-    if (fichaCustomerOk && fichaSaleOk && Array.isArray(AppState.currentContractInstallments)) {
-        AppState.currentContractInstallments.forEach(inst => pushParcel(rowFromInstallment(inst)));
-    }
-
     let bills = (AppState.defaultersBills && AppState.defaultersBills.length)
         ? AppState.defaultersBills
         : (getSiengeApiMode() === 'simulado' ? (window.MOCK_DATA && window.MOCK_DATA.DEFAULTERS_RECEIVABLE_BILLS) || [] : []);
     let myBills = bills.filter(billMatchesNexSale);
-    if (!myBills.length) myBills = bills.filter(b => String(b.customerId) === String(customerId));
+    let cecDoTitulo = false;
+    let cecSemParcelas = false;
+    if (letterKind === "cec" && window.SiengeApiService && getSiengeApiMode() !== 'simulado') {
+        // CEC: parcelas só deste título, lidas do extrato do cliente (traz as baixas "Distrato"). Nunca de outro título.
+        const tituloId = String(saleId || "").replace(/^B-/i, "").split("-")[0].trim();
+        let insts = [];
+        try {
+            if (typeof SiengeApiService.getCustomerFinancialStatements === "function" && customerId) {
+                const st = await SiengeApiService.getCustomerFinancialStatements(customerId);
+                const contratos = ((st && st.results) || []).flatMap(item => item.billsReceivable || []);
+                const doTitulo = contratos.find(db => String(db.billReceivableId || '') === tituloId || String(db.receivableBillId || '') === tituloId);
+                if (doTitulo && Array.isArray(doTitulo.installments)) insts = doTitulo.installments;
+            }
+        } catch (e) {
+            console.warn('[CEC] Extrato do cliente não lido; tenta as parcelas do título', e);
+        }
+        if (!insts.length && typeof SiengeApiService.getBillInstallments === "function") {
+            try { insts = await SiengeApiService.getBillInstallments(tituloId) || []; } catch (e) { insts = []; }
+        }
+        const r = window.cecParcelasDoTitulo(insts, cecLimiteIso);
+        cecDoTitulo = true;
+        if (r.rows.length) {
+            cecLimiteIso = r.cancelIso;
+            r.rows.forEach(row => pushParcel({ due: row.due, days: row.days, daysFromApi: true, original: row.original, webro: nexEhWebro(row.inst) }));
+        } else {
+            cecSemParcelas = true;
+        }
+    }
+    const cecSoTitulo = letterKind === "cec" && (cecDoTitulo || myBills.some(b => (b.defaulterInstallments || []).length));
+    if (cecDoTitulo) myBills = [];
+    if (!cecSoTitulo && fichaCustomerOk && fichaSaleOk && Array.isArray(AppState.currentContractInstallments)) {
+        AppState.currentContractInstallments.forEach(inst => pushParcel(rowFromInstallment(inst)));
+    }
+    if (!myBills.length && letterKind !== "cec") myBills = bills.filter(b => String(b.customerId) === String(customerId));
     myBills.forEach(b => {
         const insts = b.defaulterInstallments || [];
         if (insts.length) {
@@ -39678,7 +42885,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     });
 
     const needsAcrescimo = !parcelRows.length || parcelRows.every(r => !r.daysFromApi);
-    if (needsAcrescimo && window.SiengeApiService && getSiengeApiMode() !== 'simulado' && customerId) {
+    if (needsAcrescimo && !cecSoTitulo && window.SiengeApiService && getSiengeApiMode() !== 'simulado' && customerId) {
         try {
             const balRes = await SiengeApiService.getCustomerFinancialStatements(customerId);
             const raw = (balRes && balRes.results) || [];
@@ -39689,7 +42896,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
                 nexSaleKeys.has(String(db.receivableBillId || '')) ||
                 String(db.billReceivableId) === String(billIdToMatch) ||
                 String(db.receivableBillId) === String(billIdToMatch)
-            ) || (contracts.length === 1 ? contracts[0] : null);
+            ) || (contracts.length === 1 && letterKind !== "cec" ? contracts[0] : null);
             ((dbContract && dbContract.installments) || []).forEach(inst => {
                 const mapped = {
                     originalValue: inst.originalValue,
@@ -39720,7 +42927,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         }
     }
 
-    const nexParcelRows = collapseParcelRows(parcelRows);
+    const nexParcelRows = collapseParcelRows(cecLimiteIso ? parcelRows.filter(r => (parseDueIso(r.due) || '') <= cecLimiteIso) : parcelRows);
     nexParcelRows.sort((a, b) => (parseDueIso(a.due) || '').localeCompare(parseDueIso(b.due) || ''));
 
     let totOriginal = 0;
@@ -39729,7 +42936,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     let tableRows = '';
 
     if (nexParcelRows.length === 0) {
-        tableRows = `<tr><td colspan="5" style="text-align: center; padding: 10px;">Nenhuma parcela em atraso encontrada.</td></tr>`;
+        tableRows = `<tr><td colspan="5" style="text-align: center; padding: 10px;">${cecSemParcelas ? 'Parcelas do título não lidas no Sienge. Gere a CEC de novo.' : 'Nenhuma parcela em atraso encontrada.'}</td></tr>`;
     } else {
         nexParcelRows.forEach(r => {
             totOriginal += Number(r.original) || 0;
@@ -39769,18 +42976,6 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             </tbody>
         </table>`;
 
-    let dataEntregaNex = "";
-    let dataConstituicaoMora = "";
-    if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
-        try {
-            const hist = await window.loadNexHistory(customerId, saleId);
-            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
-            if (ready) {
-                dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
-                dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
-            }
-        } catch (e) {}
-    }
 
     // 07/12/2026: o modelo salvo (Documentos padrão) só ia para o navegador ao abrir aquela tela; sem ele, a NEX
     // usava o texto padrão da página. Busca no banco quando não está no navegador.
@@ -39903,7 +43098,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             
             docHtml = `
               <div style="margin-bottom: 0;">
-                <h2 style="text-align:center; color: #105436; font-size: 12.5pt; font-weight: bold; margin-top: 0; margin-bottom: 3px;">${assunto}</h2>
+                <h2 style="font-family:Arial,Helvetica,sans-serif; text-align:center; color: #105436; font-size: 12.5pt; font-weight: bold; margin-top: 0; margin-bottom: 3px;">${assunto}</h2>
                 <hr style="border: 1px solid #ccc; margin: 8px 0;">
                 <div style="font-family: 'Times New Roman', serif; font-size: 11pt; line-height: 1.3; text-align: justify; margin: 0; white-space: pre-wrap;">${corpo}</div>
               </div>
@@ -40312,7 +43507,10 @@ window.nexLostValidityByPayment = function(item) {
   const fichaInsts = sameFicha && AppState.currentContractInstallments && AppState.currentContractInstallments.length
     ? AppState.currentContractInstallments
     : null;
-  const evidence = !!((stored && stored.checked) || fichaInsts);
+  // 21/12/2026: só as parcelas da ficha aberta do título são a fonte definitiva. A conferência guardada pode ser
+  // anterior a um pagamento novo (ex.: título 6721, pago em 11/12 e ainda "NEX cumprida" na fila): sem a ficha,
+  // junta sempre o carimbo, as baixas da fila e o mapa de pagos recentes.
+  const evidence = !!fichaInsts;
   let pays = [];
   if (fichaInsts) pays = pays.concat(window.nexInstallmentPayIsos(fichaInsts));
   if (stored && stored.dates) pays = pays.concat(stored.dates);
@@ -40347,6 +43545,11 @@ window.nexIsLegallyValid = function(item) {
   const delivered = window.nexParseIso(item.deliveredAt);
   if (!delivered) {
     return { ok: false, reason: "Informe a data em que a carta foi ENTREGUE." };
+  }
+  // 21/12/2026: entrega antes da própria NEX = AR de outra carta (ex.: título 17282, AR com e-mail de outro cliente).
+  const gerada = window.nexParseIso(item.date || item.createdAt);
+  if (gerada && delivered < gerada) {
+    return { ok: false, arErrado: true, reason: "Entrega em " + window.nexFmtBr(delivered) + " é anterior à NEX (" + window.nexFmtBr(gerada) + "): o AR anexado não é desta carta. Anexe o AR correto." };
   }
   const moraIso = window.nexAddDays(delivered, 30);
   const today = window.nexTodayIso();
@@ -41243,7 +44446,7 @@ window.renderNexHistory = async function() {
               <td style="white-space:nowrap;font-size:0.78rem;color:#475569;">${prazoTxt}</td>
               <td>
                 <span title="${valid.reason.replace(/"/g, "&quot;")}" style="display:inline-block;padding:4px 8px;border-radius:4px;font-size:0.8rem;font-weight:600;${valid.ok ? "background:#dcfce7;color:#166534;" : "background:#fee2e2;color:#991b1b;"}">
-                  ${valid.lostByPayment ? "Perdeu validade (pagamento)" : (valid.ok ? "Válida" : "Sem validade")}
+                  ${valid.lostByPayment ? "Perdeu validade (pagamento)" : (valid.ok ? "Válida" : (valid.arErrado ? "AR não é desta NEX" : "Sem validade"))}
                 </span>
               </td>
               <td style="text-align:center;white-space:nowrap;">${arCell}</td>
@@ -41519,6 +44722,7 @@ window.viewNexPdf = async function(id) {
   const overlay = document.getElementById("pdf-view-overlay");
   if (title) title.textContent = "NEX de " + window.nexFmtBr(ctx.item.date);
   if (content) content.innerHTML = ctx.item.html;
+  window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(ctx.customerId || ctx.item.customerId, ctx.saleId || ctx.item.titulo, window.NEX_TAGS, ctx.item, ctx.item.date));
   if (overlay) overlay.classList.add("active");
   if (window.lucide) lucide.createIcons();
 };
@@ -41532,6 +44736,7 @@ window.verCecGerada = async function() {
   const abrirHtml = (html, quando) => {
     if (title) title.textContent = "CEC" + (quando ? " de " + window.nexFmtBr(quando) : "");
     if (content) content.innerHTML = html;
+    window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(customerId, saleId, window.CEC_TAGS, null, quando));
     if (overlay) overlay.classList.add("active");
     if (window.lucide) lucide.createIcons();
   };
@@ -41852,13 +45057,19 @@ window.uploadNexAr = function(id, required) {
       reader.onload = async () => {
         const ctx = (window.nexFindItem(id).item ? window.nexFindItem(id) : await window.nexResolveItem(id));
         if (!ctx.item) { resolve(false); return; }
-        ctx.item.arDigital = { fileName: file.name, dataUrl: String(reader.result || ""), uploadedAt: Date.now() };
-        try {
-          const iso = await window.nexReadArPdfDate(ctx.item.arDigital.dataUrl);
-          window.nexApplyArDate(ctx.item, iso);
-        } catch (e) {
-          ctx.item.arDigital.pdfDateChecked = true;
+        const dataUrlAr = String(reader.result || "");
+        let isoAr = "";
+        try { isoAr = await window.nexReadArPdfDate(dataUrlAr); } catch (e) { isoAr = ""; }
+        // 21/12/2026: AR com data anterior à NEX é de outra carta (ex.: print de e-mail de outro cliente). Não aceita.
+        const geradaNex = window.nexParseIso(ctx.item.date || ctx.item.createdAt);
+        if (isoAr && geradaNex && isoAr < geradaNex) {
+          alert("Este AR é de " + window.nexFmtBr(isoAr) + ", antes da NEX (" + window.nexFmtBr(geradaNex) + "). Ele não é desta carta e não foi anexado. Confira o arquivo: o AR precisa ser da entrega desta NEX ao próprio cliente.");
+          resolve(false);
+          return;
         }
+        ctx.item.arDigital = { fileName: file.name, dataUrl: dataUrlAr, uploadedAt: Date.now() };
+        if (isoAr) window.nexApplyArDate(ctx.item, isoAr);
+        else ctx.item.arDigital.pdfDateChecked = true;
         await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
         window.syncNexOccurrenceNote(ctx.customerId, ctx.item);
         if (typeof window.renderNexHistory === "function") window.renderNexHistory();
@@ -42393,6 +45604,27 @@ window.nexHasLetterForClient = function(client) {
   return !!window.nexLetterForClient(client);
 };
 
+/* NEX entregue do título que perdeu validade por pagamento depois do envio. Devolve { item, pay } da mais recente
+   ou null. Quem tem NEX válida não chega aqui (nexLetterForClient já devolve a válida). */
+window.nexPerdidaPorPagamento = function(client) {
+  if (!client || typeof window.nexCollectAll !== "function" || typeof window.nexLostValidityByPayment !== "function") return null;
+  const ids = typeof window.clientTitleIdSet === "function" ? window.clientTitleIdSet(client) : new Set();
+  const cid = String(client.customerId || "");
+  if (!cid || !ids.size) return null;
+  const hits = window.nexCollectAll().filter((it) => {
+    if (!it || String(it.customerId) !== cid || it.testeWesend) return false;
+    if (String(it.kind || it.tipo || "").toLowerCase() === "cec") return false;
+    const t = String(it.titulo || it.saleId || "").replace(/^B-/i, "").split("-")[0];
+    return t && ids.has(t);
+  });
+  hits.sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")));
+  for (let i = 0; i < hits.length; i++) {
+    const lost = window.nexLostValidityByPayment(hits[i]);
+    if (lost.lost) return { item: hits[i], pay: lost.pay };
+  }
+  return null;
+};
+
 window.nexLetterForClient = function(client) {
   if (!client || typeof window.nexCollectAll !== "function") return null;
   const ids = typeof window.clientTitleIdSet === "function"
@@ -42511,16 +45743,33 @@ window.filaLookupSignals = function(client) {
     const empty = idx.vazio && idx.vazio[k];
     if (empty && ok(empty, k) && (!vazio || String(empty.date || empty.createdAt || "") > String(vazio.date || vazio.createdAt || ""))) vazio = empty;
   });
-  return { pending: pending, construction: construction, vazio: vazio, ready: !!(idx && idx.ready) };
+  // 13/12/2026: classificação do lote (marcação manual ou satélite, Financiamentos em potencial) também conta.
+  let classif = null;
+  if (idx && idx.classif && window.ConstrucaoRegra) {
+    const k = window.ConstrucaoRegra.chave(client && client.costCenterId, client && client.unitName);
+    const c = k ? idx.classif[k] : null;
+    if (c && c[0] === "construcao" && !construction) classif = c;
+    // Marcação manual "sem construção" vale mais que a verificação antiga da cobrança.
+    if (c && c[1] === "manual" && c[0] !== "construcao" && construction && construction._collection === "construction_checks") construction = null;
+  }
+  return { pending: pending, construction: construction, vazio: vazio, classif: classif, ready: !!(idx && idx.ready) };
+};
+
+window.filaClassifTexto = function(c) {
+  if (!c || !window.ConstrucaoRegra) return "";
+  return "Com construção · " + window.ConstrucaoRegra.textoFonte(c);
 };
 
 window.filaHouseSignalHtml = function(client) {
   const sig = window.filaLookupSignals(client);
   const photo = window.filaDocPhoto(sig.construction) || window.filaDocPhoto(sig.vazio) || window.filaDocPhoto(sig.pending);
-  if (!(sig.pending || sig.construction || sig.vazio)) return "";
+  if (!(sig.pending || sig.construction || sig.vazio || sig.classif)) return "";
   let houseColor = "#c2410c";
   let title = "Vistoria em andamento";
-  if (sig.construction) {
+  if (!sig.construction && sig.classif) {
+    houseColor = sig.classif[1] === "manual" ? "#105436" : "#c2410c";
+    title = window.filaClassifTexto(sig.classif).replace(/"/g, "&quot;");
+  } else if (sig.construction) {
     houseColor = photo ? "#105436" : "#c2410c";
     title = "Lote com construção";
   } else if (sig.vazio) {
@@ -42593,20 +45842,58 @@ window.relCollectAlbum = function(client) {
 window.filaConstrucaoNome = function(client) {
   const sig = window.filaLookupSignals(client);
   const doc = sig.construction || sig.vazio || null;
-  if (!doc) return "";
+  if (!doc) return sig.classif ? "Com construção (" + (sig.classif[1] === "manual" ? "marcado" : "satélite") + ")" : "";
   const resp = doc.respostasFormulario || {};
   const nome = String(resp.estagioObra || doc.stage || doc.estagioObra || "").trim();
   if (nome) return nome;
   return sig.construction ? "Lote com construção" : "Sem construção";
 };
 
+/* 13/12/2026: a trava de Buscar Cliente (OK no satélite antes de Gestão, Extrato e Detalhes) foi retirada a pedido:
+   muita gente conferindo viraria bagunça. A função fica (sempre falsa) para as chamadas que ainda existem. */
+window.relPrecisaAtestar = function() { return false; };
+window.relPintarTravas = function() {
+  document.querySelectorAll("button[data-rel-key]").forEach((b) => {
+    const trava = window.relPrecisaAtestar((window._relSignalClients || {})[b.getAttribute("data-rel-key")]);
+    b.classList.toggle("rel-travado", trava);
+    if (trava) b.title = "Confira a construção no satélite primeiro (clique para abrir)"; else if (b.title && /satélite primeiro/.test(b.title)) b.removeAttribute("title");
+  });
+};
+window.relAbrirConferencia = function(key, depois) {
+  const td = document.querySelector('td.fila-signal-cell[data-fila-key="' + key + '"]');
+  window._relDepoisDoOk = depois || null;
+  window.openRelConstrucaoAlbum(td ? (td.querySelector("button") || td) : null, { chave: key });
+};
+window.relAtestarConstrucao = async function(btn) {
+  const c = window._relAlbumCliente;
+  const k = c && window.ConstrucaoRegra ? window.ConstrucaoRegra.chave(c.costCenterId, c.unitName) : "";
+  if (!k) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Registrando…"; }
+  try {
+    const r = await fetch("/api/financiamento-potencial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "atestar", chave: k }) });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(o.erro || "Não consegui registrar o OK.");
+    const idx = window._filaSignals;
+    if (idx && idx.classif && idx.classif[k]) idx.classif[k][4] = (o.validado && o.validado.em) || new Date().toISOString();
+    const depois = window._relDepoisDoOk; window._relDepoisDoOk = null;
+    window.closeRelConstrucaoAlbum();
+    window.paintFilaSignalCells();
+    if (typeof window.showToast === "function") window.showToast("OK registrado. A avaliação do satélite não mudou.", "success");
+    if (typeof depois === "function") depois();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "✓ Conferi no satélite (OK)"; }
+    if (typeof window.showToast === "function") window.showToast(e.message || String(e), "error"); else alert(e.message || e);
+  }
+};
+
 window.relHouseSignalHtml = function(client) {
   const sig = window.filaLookupSignals(client);
-  if (!(sig.construction || sig.vazio)) return "";
-  const color = window.relFotoEntries(sig.construction).length || window.relFotoEntries(sig.vazio).length ? "#105436" : "#c2410c";
-  const title = sig.construction ? "Lote com construção" : "Foto do lote sem construção";
+  if (!(sig.construction || sig.vazio || sig.classif)) return "";
+  const color = window.relFotoEntries(sig.construction).length || window.relFotoEntries(sig.vazio).length || (sig.classif && sig.classif[1] === "manual") ? "#105436" : "#c2410c";
+  const title = sig.construction ? "Lote com construção" : sig.classif ? window.filaClassifTexto(sig.classif).replace(/"/g, "&quot;") : "Foto do lote sem construção";
   const nome = window.filaConstrucaoNome(client).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<button type="button" class="rel-casa" data-kind="house" title="${title}" onclick="window.openRelConstrucaoAlbum(this)" onmouseenter="window.showFilaSignalTip(event, this)" onmouseleave="window.hideFilaSignalTip()"><i data-lucide="house" style="width:18px;height:18px;color:${color};flex-shrink:0;"></i><span class="rel-casa-nome">${nome}</span></button>`;
+  if (window.relPrecisaAtestar(client)) return `<button type="button" class="rel-casa rel-casa-conferir" data-kind="house" title="Confira o lote no satélite e dê o OK para liberar Gestão, Extrato e Detalhes" onclick="window.openRelConstrucaoAlbum(this)"><i data-lucide="house" style="width:18px;height:18px;color:#c2410c;flex-shrink:0;"></i><span class="rel-casa-nome">${nome}<br><b>🔒 Conferir no satélite</b></span></button>`;
+  return `<button type="button" class="rel-casa" data-kind="house" title="${title}${sig.classif && sig.classif[4] ? " · conferido no satélite em " + String(sig.classif[4]).slice(0, 10).split("-").reverse().join("/") : ""}" onclick="window.openRelConstrucaoAlbum(this)" onmouseenter="window.showFilaSignalTip(event, this)" onmouseleave="window.hideFilaSignalTip()"><i data-lucide="house" style="width:18px;height:18px;color:${color};flex-shrink:0;"></i><span class="rel-casa-nome">${nome}</span></button>`;
 };
 
 window.closeRelConstrucaoAlbum = function() {
@@ -42667,7 +45954,7 @@ window.ampliarFotoConstrucao = function(i) {
     : "";
   const pintar = () => {
     const p = list[atual];
-    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" style="position:absolute;top:14px;right:18px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#0f172a;font-size:1.2rem;font-weight:800;cursor:pointer;">✕</button>
+    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" class="btn btn-fechar" style="position:absolute;top:14px;right:18px;z-index:2;">Fechar</button>
       ${seta(-1, "‹")}${seta(1, "›")}
       <img src="${esc(p.url)}" alt="${esc(p.label)}" style="max-width:96vw;max-height:86vh;object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.4);">
       <div style="display:flex;align-items:center;gap:12px;color:#fff;font-size:0.85rem;font-weight:700;">
@@ -42694,9 +45981,10 @@ window.ampliarFotoConstrucao = function(i) {
   document.body.appendChild(box);
 };
 
-window.openRelConstrucaoAlbum = function(el) {
+window.openRelConstrucaoAlbum = function(el, opts) {
   const td = el && el.closest ? el.closest("td") : null;
-  const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : null;
+  const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : (opts && opts.chave ? window.filaClientFromKey(opts.chave) : null);
+  if (!(opts && opts.chave)) window._relDepoisDoOk = null;
   const album = window.relCollectAlbum(client);
   window.closeRelConstrucaoAlbum();
   window._relAlbumPhotos = album.photos;
@@ -42717,6 +46005,12 @@ window.openRelConstrucaoAlbum = function(el) {
   }
   const check = album.checks.slice().sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")))[0];
   const stage = check && check.stage ? String(check.stage) : "";
+  const sigCl = client ? window.filaLookupSignals(client) : null;
+  const relCc = client ? String(client.costCenterId || "").split(",")[0].trim() : "";
+  const relUn = client ? String(client.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim() : "";
+  const relAtestar = window.relPrecisaAtestar(client);
+  window._relAlbumCliente = client;
+  if (sigCl && sigCl.classif) vistoriaTxt = (vistoriaTxt ? vistoriaTxt + " · " : "") + window.filaClassifTexto(sigCl.classif);
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
         <figure style="margin:0;display:flex;flex-direction:column;gap:8px;">
@@ -42726,7 +46020,7 @@ window.openRelConstrucaoAlbum = function(el) {
             <button type="button" class="btn btn-outline btn-sm" onclick="window.baixarFotoConstrucao(${i})">Baixar</button>
           </figcaption>
         </figure>`).join("")
-    : `<p style="margin:0;color:#64748b;">Não há fotos desta construção.</p>`;
+    : `<p style="margin:0;color:#64748b;">Não há fotos desta construção.${sigCl && sigCl.classif ? ` A classificação veio de Financiamentos em potencial. <a href="#" onclick="window.closeRelConstrucaoAlbum();switchTab('financiamento-potencial','Financiamentos em potencial');return false;">Abrir em Financiamentos em potencial</a>` : ""}</p>`;
   const baixarTodas = album.photos.length > 1
     ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.baixarTodasFotosConstrucao()">Baixar todas</button>`
     : "";
@@ -42741,13 +46035,60 @@ window.openRelConstrucaoAlbum = function(el) {
       </div>
       ${vistoriaTxt ? `<p style="margin:0 0 8px;font-weight:700;color:#105436;">${esc(vistoriaTxt)}</p>` : ""}
       ${stage ? `<p style="margin:0 0 14px;color:#334155;">Estágio: <strong>${esc(stage)}</strong></p>` : ""}
+      ${relAtestar ? `<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;color:#92400e;font-size:.88rem;">🔒 Confira o lote no satélite e dê o OK para liberar Gestão, Extrato e Detalhes. Seu OK só registra que você conferiu; a avaliação continua a do satélite.</div>` : ""}
+      ${relCc && relUn && typeof L !== "undefined" ? `<div style="margin:0 0 14px;"><div id="rel-constr-mapa" style="height:360px;border-radius:10px;border:1px solid #e2e8f0;background:#e2e8f0;"></div><div id="rel-constr-mapa-leg" style="margin-top:6px;font-size:.78rem;color:#64748b;">Satélite do Google · carregando o lote…</div></div>` : ""}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">${photosHtml}</div>
       ${baixarTodas ? `<div style="margin-top:16px;display:flex;justify-content:flex-end;">${baixarTodas}</div>` : ""}
+      ${relAtestar ? `<div style="margin-top:14px;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-primary" id="rel-constr-ok" onclick="window.relAtestarConstrucao(this)">✓ Conferi no satélite (OK)</button></div>` : ""}
     </div>`;
   modal.addEventListener("click", (ev) => {
     if (ev.target === modal) window.closeRelConstrucaoAlbum();
   });
   document.body.appendChild(modal);
+  if (relCc && relUn && typeof L !== "undefined") window.relConstrucaoMapa("rel-constr-mapa", relCc, relUn);
+};
+
+/* 13/12/2026 (pedido com print): a janela Construção mostra o lote no satélite do Google, como o "Abrir Lote" do
+   Relacionamento: quadras do KMZ, os lotes vizinhos com o nome e o lote do cliente em destaque (contorno/ponto
+   vermelho, rótulo grande e o círculo de 5 m que a análise do satélite usa). */
+window.relConstrucaoMapa = async function(boxId, cc, unit) {
+  const box = document.getElementById(boxId), leg = document.getElementById(boxId + "-leg");
+  const aviso = (t) => { if (leg) leg.textContent = t; };
+  if (!box || typeof L === "undefined") return;
+  let kmz = null;
+  try { kmz = window.DadosNucleo ? await window.DadosNucleo.tabela("kmz_coordinates").obter(String(cc)) : null; } catch (e) { kmz = null; }
+  if (!document.getElementById(boxId)) return;
+  const pms = (kmz && kmz.placemarks) || [];
+  const nomeDe = (p) => (p && (p.name || p.lot_name || p.lotName)) || "";
+  const ptsDe = (p) => (window.parseKmzCoordPoints ? window.parseKmzCoordPoints(p.coords || p.coordinates) : []).filter((q) => Number.isFinite(q.lat) && Number.isFinite(q.lng));
+  const alvo = pms.find((p) => nomeDe(p) && typeof window.kmzLotMatches === "function" && window.kmzLotMatches(nomeDe(p), unit, cc));
+  const pa = alvo ? ptsDe(alvo) : [];
+  if (!pa.length) { box.style.display = "none"; aviso(pms.length ? "Lote " + unit + " não encontrado no KMZ do empreendimento." : "O empreendimento ainda não tem KMZ: sem mapa do lote."); return; }
+  const centro = pa.length > 2
+    ? { lat: pa.reduce((a, q) => a + q.lat, 0) / pa.length, lng: pa.reduce((a, q) => a + q.lng, 0) / pa.length }
+    : pa[0];
+  const map = L.map(box, { zoomControl: true, attributionControl: false }).setView([centro.lat, centro.lng], 19);
+  L.tileLayer("http://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] }).addTo(map);
+  if (typeof window.desenharQuadrasKmz === "function") { try { window.desenharQuadrasKmz(map, cc); } catch (e) {} }
+  const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const perto = (q) => Math.abs(q.lat - centro.lat) < 0.0009 && Math.abs(q.lng - centro.lng) < 0.0009;
+  pms.forEach((p) => {
+    if (p === alvo) return;
+    const q = ptsDe(p); if (!q.length || !perto(q[0])) return;
+    if (q.length > 2) L.polygon(q.map((x) => [x.lat, x.lng]), { color: "#ffffff", weight: 1, opacity: .7, fillOpacity: 0 }).addTo(map);
+    const c = q.length > 2 ? { lat: q.reduce((a, x) => a + x.lat, 0) / q.length, lng: q.reduce((a, x) => a + x.lng, 0) / q.length } : q[0];
+    L.marker([c.lat, c.lng], { interactive: false, icon: L.divIcon({ className: "", html: `<span style="transform:translate(-50%,-50%);display:inline-block;font-size:10px;font-weight:700;color:#fff;background:rgba(15,23,42,.55);border-radius:3px;padding:0 3px;white-space:nowrap;">${esc(nomeDe(p))}</span>` }) }).addTo(map);
+  });
+  if (pa.length > 2) {
+    const pol = L.polygon(pa.map((x) => [x.lat, x.lng]), { color: "#dc2626", weight: 3, fillColor: "#dc2626", fillOpacity: .12 }).addTo(map);
+    try { map.fitBounds(pol.getBounds().pad(0.9), { maxZoom: 20 }); } catch (e) {}
+  } else map.setZoom(20);
+  L.circle([centro.lat, centro.lng], { radius: 5, color: "#facc15", weight: 2, dashArray: "4 3", fillOpacity: 0 }).addTo(map);
+  L.circleMarker([centro.lat, centro.lng], { radius: 7, color: "#fff", weight: 3, fillColor: "#dc2626", fillOpacity: 1 }).addTo(map);
+  L.marker([centro.lat, centro.lng], { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: "", html: `<span style="position:relative;left:-50%;top:-34px;display:inline-block;font-size:13px;font-weight:800;color:#fff;background:#105436;border:2px solid #fff;border-radius:6px;padding:2px 8px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.4);">${esc(unit)}</span>` }) }).addTo(map);
+  setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);
+  aviso("Satélite do Google · lote " + unit + " em destaque (vermelho) · círculo amarelo = raio de 5 m que a análise do satélite usa. ");
+  if (leg) { const a = document.createElement("a"); a.href = "https://www.google.com/maps/@" + centro.lat + "," + centro.lng + ",40m/data=!3m1!1e3"; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Abrir no Google Maps"; leg.appendChild(a); }
 };
 
 window.filaSignalHtml = function(client) {
@@ -42765,6 +46106,7 @@ window.paintFilaSignalCells = function() {
       ? window.relHouseSignalHtml(client)
       : window.filaSignalHtml(client);
   });
+  if (typeof window.relPintarTravas === "function") window.relPintarTravas();
   if (window.lucide) {
     document.querySelectorAll("#defaulters-table-body, #subjudice-table-body, #zeropaid-table-body").forEach((root) => {
       lucide.createIcons({ root: root });
@@ -42848,7 +46190,7 @@ window.ensureFilaSignalsIndex = function() {
       const lista = await DE.tabela("vistorias").listar();
       lista.forEach((item) => {
         const data = Object.assign({ id: item.id, _collection: "vistorias" }, item);
-        if (data.isTest) return;
+        if (data.isTest || data.origem === "checklist_estoque") return; // 13/12/2026: rotina do estoque não é vistoria de cliente
         const keys = typeof _vcDocIdentityKeys === "function" ? _vcDocIdentityKeys(data) : [];
         data._sortDate = typeof _vcPendingRequestDate === "function" ? _vcPendingRequestDate(data) : "";
         const chaves = chavesComUnidade(data, keys);
@@ -42864,7 +46206,15 @@ window.ensureFilaSignalsIndex = function() {
         if (!stageForaDaFila(estagioDoc(data)) || window.relFotoEntries(data).length) pushAlbum(data, chaves);
       });
     }
-    window._filaSignals = { ready: true, at: Date.now(), pending: pending, construction: construction, vazio: vazio, albums: albums };
+    // 13/12/2026: classificação dos lotes (manual / satélite), só chave do lote e grupo.
+    let classif = (window._filaSignals && window._filaSignals.classif) || null;
+    if (!classif || Date.now() - (window._filaSignals.classifEm || 0) > 600000) {
+      try {
+        const r = await fetch("/api/financiamento-potencial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "grupos" }) });
+        if (r.ok) classif = ((await r.json()) || {}).grupos || classif;
+      } catch (e) { /* sem a classificação, segue só com vistorias e verificações */ }
+    }
+    window._filaSignals = { ready: true, at: Date.now(), pending: pending, construction: construction, vazio: vazio, albums: albums, classif: classif || {}, classifEm: classif ? Date.now() : 0 };
     window._filaSignalsPromise = null;
     window.paintFilaSignalCells();
     return window._filaSignals;
@@ -42950,7 +46300,9 @@ window.showFilaSignalTip = function(event, el) {
   } else {
     const sig = window.filaLookupSignals(client);
     const photo = window.filaDocPhoto(sig.construction) || window.filaDocPhoto(sig.vazio) || window.filaDocPhoto(sig.pending);
-    const status = sig.construction
+    const status = !sig.construction && sig.classif
+      ? window.filaClassifTexto(sig.classif)
+      : sig.construction
       ? ("Construção: " + (sig.construction.stage || "registrada"))
       : (sig.vazio
         ? "Sem construção. A foto mostra que não há obra no lote."
@@ -43521,6 +46873,7 @@ window.distratoPrazoClientes = function() {
   const lista = window.rawClientList || window.clientList || [];
   const nex = [];
   const suspensiva = [];
+  const prorrogadas = [];
   const vistos = new Set();
   lista.forEach(function(c) {
     if (!c || c.distratado) return;
@@ -43537,20 +46890,26 @@ window.distratoPrazoClientes = function() {
       if (zero || baixo) nex.push(c);
     }
     if (typeof window.clientShowsSuspenderAction === "function" && window.clientShowsSuspenderAction(c)) suspensiva.push(c);
+    else if (typeof window.getActiveProrrogacaoSuspensao === "function" && window.getActiveProrrogacaoSuspensao(c)
+      && typeof window.clientAppliesClausulaSuspensiva === "function" && window.clientAppliesClausulaSuspensiva(c)) prorrogadas.push(c);
   });
   const porNome = function(a, b) {
     return String(a.customerName || a.name || "").localeCompare(String(b.customerName || b.name || ""), "pt-BR");
   };
   nex.sort(porNome);
   suspensiva.sort(porNome);
-  return { nex: nex, suspensiva: suspensiva, filaPronta: Array.isArray(window.rawClientList) };
+  prorrogadas.sort(porNome);
+  return { nex: nex, suspensiva: suspensiva, prorrogadas: prorrogadas, filaPronta: Array.isArray(window.rawClientList) };
 };
 
 window.distratoPrazoListaHtml = function(titulo, gente, vazio) {
   const nomes = (gente || []).slice(0, 12).map(function(c) {
     const nome = c.customerName || c.name || ("Cliente " + (c.customerId || ""));
     const tituloId = c.saleId ? " · título " + c.saleId : "";
-    return "<li>" + window.distratoPrazoEsc(nome + tituloId) + "</li>";
+    const pr = typeof window.getActiveProrrogacaoSuspensao === "function" ? window.getActiveProrrogacaoSuspensao(c) : null;
+    const selo = pr ? " <span style=\"display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-size:0.72rem;font-weight:700;\">Prorrogada até "
+      + window.distratoPrazoEsc(String(pr.promiseDate || "").slice(8, 10) + "/" + String(pr.promiseDate || "").slice(5, 7)) + "</span>" : "";
+    return "<li>" + window.distratoPrazoEsc(nome + tituloId) + selo + "</li>";
   }).join("");
   const resto = (gente || []).length > 12 ? "<li>e mais " + ((gente || []).length - 12) + "</li>" : "";
   const corpo = gente && gente.length
@@ -43586,6 +46945,9 @@ window.distratoPrazoCorpoHtml = function(info, analise) {
         carregando ? [] : pend.suspensiva,
         carregando ? "Aguardando a fila." : "Nenhum cliente com cláusula suspensiva pendente de suspensão."
       )
+      + (!carregando && pend.prorrogadas && pend.prorrogadas.length
+        ? window.distratoPrazoListaHtml("Cláusula suspensiva com suspensão prorrogada", pend.prorrogadas, "")
+        : "")
       + "</div>";
   }
   return "<p style=\"margin:0;color:#334155;font-size:0.92rem;line-height:1.5;\">" + texto + "</p>" + extra;
@@ -44319,6 +47681,8 @@ window.gerarDocumentoFisicoNEX = async function(customerId, saleId) {
         if (typeof window.renderNexHistory === "function") window.renderNexHistory();
         if (typeof window.renderNexFollowup === "function") window.renderNexFollowup();
         if (window.lucide) lucide.createIcons();
+        // 19/12/2026: carta (NEX) com a assinatura digital ligada em Documentos padrões: abre o envio para a Clicksign.
+        window.docAssinaturaAbrirDoCliente({ tipo: "carta", html: docHtml, nomeArquivo: "NEX | Título " + rec.titulo + ".pdf", nome: "Notificação extrajudicial", customerId, saleId });
     } catch (e) {
         console.error('[NEX] Falha ao gerar documento', e);
         alert('Não foi possível gerar a NEX. Tente novamente.');
@@ -44365,6 +47729,7 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
         await window.saveNexHistory(customerId, saleId, semCec.concat(cecRec));
         document.getElementById("pdf-modal-title").textContent = "Comunicação de Efetivação de Cancelamento";
         document.getElementById("pdf-document-content").innerHTML = docHtml;
+        window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(customerId, saleId, window.CEC_TAGS, ready, cecRec.date));
         document.getElementById("pdf-view-overlay").classList.add("active");
         if (window.lucide) lucide.createIcons();
         try {
@@ -44374,6 +47739,7 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
             }
             if (typeof window.nexToast === "function") window.nexToast("Enviando CEC para a unidade no Sienge...");
             const pdfFile = await window.nexHtmlToPdfFile(docHtml, "CEC.pdf");
+            window.docAssinaturaAbrirDoCliente({ tipo: "cec", file: pdfFile, nomeArquivo: "CEC | Título " + saleId + ".pdf", nome: "Comunicação de Efetivação de Cancelamento", customerId, saleId });
             const sent = await window.nexUploadToSiengeUnit(
                 customerId,
                 saleId,
@@ -44384,6 +47750,19 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
             );
             if (typeof window.nexToast === "function") {
                 window.nexToast("CEC gravada na unidade no Sienge" + (sent && sent.fileName ? ": " + sent.fileName : "") + ".");
+            }
+            // 21/12/2026: CEC ao cliente por e-mail (e WhatsApp) WeSend, só se houver template de CEC aprovado e ligado
+            // na Central de e-mail. Sem template ligado não sai nada (segue a impressão para os Correios).
+            if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarCec === "function") {
+                try {
+                    const em = await window.CentralEmailApp.enviarCec({ customerId: customerId, saleId: saleId, cartaFile: pdfFile });
+                    const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
+                    if (em.status === "enviado") avisar("CEC enviada ao cliente pela WeSend" + (em.whats ? " (e-mail e WhatsApp)" : " (e-mail)") + ", template \"" + em.template + "\".");
+                    else if (em.status === "sub-judice") avisar(em.erro, "erro");
+                    else if (em.status === "erro") avisar("A CEC foi gerada, mas o envio ao cliente pela WeSend não saiu: " + (em.erro || "erro"), "erro");
+                } catch (envErr) {
+                    console.warn("[CEC] envio WeSend", envErr);
+                }
             }
         } catch (upErr) {
             console.error("[CEC] Falha ao enviar ao Sienge", upErr);
@@ -45060,7 +48439,37 @@ window.renderOperatorSummary = function(summaryObj) {
   lucide.createIcons();
 };
 
-/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila. */
+/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila.
+    18/12/2026: cada operador abre em níveis (cidade → empreendimento → título). Um título fica numa linha só:
+    na gestão compartilhada vale a passagem de bastão da régua (regra "EXTERNO" = terceirizada; senão, o interno). */
+window._opAgingAbertos = window._opAgingAbertos || new Set();
+window.operatorAgingResponsavel = function(c) {
+  let ops = Array.isArray(c.assignedOperator) ? c.assignedOperator.slice() : String(c.assignedOperator || "").split(",");
+  ops = ops.map((o) => String(o || "").trim()).filter((o) => o && o !== "OUTROS");
+  if (!ops.length) return "NÃO ATRIBUÍDO";
+  if (ops.length === 1) return ops[0].toUpperCase();
+  let users = [];
+  try { users = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) { users = []; }
+  const nrm = (x) => String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\./g, " ").trim();
+  const tipo = (o) => {
+    const n = nrm(o);
+    const u = users.find((x) => nrm(x.sienge_user) === n || nrm(x.name) === n);
+    if (u && typeof window.crmOperatorType === "function") { const t = window.crmOperatorType(u); if (t) return t; }
+    return (u && u.operator_type) || "interno";
+  };
+  const externo = /EXTERNO/i.test(String(c.appliedRule || ""));
+  const escolhido = ops.find((o) => (tipo(o) === "externo") === externo) || ops[0];
+  return escolhido.toUpperCase();
+};
+window.operatorAgingAlternar = function(chave) {
+  const ab = window._opAgingAbertos;
+  if (ab.has(chave)) { ab.forEach((k) => { if (k === chave || k.indexOf(chave + "|") === 0) ab.delete(k); }); } else ab.add(chave);
+  const box = document.getElementById("operator-assignment-summary");
+  if (box && typeof window.operatorAgingSummaryHtml === "function") {
+    box.innerHTML = window.operatorAgingSummaryHtml();
+    if (window.lucide) lucide.createIcons();
+  }
+};
 window.operatorAgingSummaryHtml = function() {
   const lista = Array.isArray(window.rawClientList) ? window.rawClientList : [];
   if (!lista.length) return "";
@@ -45071,6 +48480,11 @@ window.operatorAgingSummaryHtml = function() {
     { rot: "Até 120 dias", max: 120 },
     { rot: "Acima 120 dias", max: Infinity }
   ];
+  const novo = (rot) => ({ rot, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })), filhos: new Map(), titulos: [] });
+  const somar = (o, i, val) => { o.n += 1; o.v += val; o.f[i].n += 1; o.f[i].v += val; };
+  const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+  const nomeCc = {};
+  ccs.forEach((x) => { if (x && x.id != null) nomeCc[String(x.id)] = x.name || x.nome || ""; });
   const ops = {};
   const vistos = new Set();
   lista.forEach((c) => {
@@ -45078,17 +48492,22 @@ window.operatorAgingSummaryHtml = function() {
     const k = c.customerId + "-" + String(c.saleId || "").replace(/^B-/i, "").split("-")[0];
     if (vistos.has(k)) return;
     vistos.add(k);
-    let op = Array.isArray(c.assignedOperator) ? c.assignedOperator.join(", ") : String(c.assignedOperator || "").trim();
-    if (!op || op === "OUTROS") op = "NÃO ATRIBUÍDO";
-    op = op.toUpperCase();
-    const o = ops[op] = ops[op] || { op, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+    const op = window.operatorAgingResponsavel(c);
+    const o = ops[op] = ops[op] || novo(op);
     const dias = Math.max(0, Number(c.maxDaysDelay) || 0);
     const val = (Number(c.overdueValue) || 0) + (Number(c.overdueCharges) || 0);
     const i = faixas.findIndex((f) => dias <= f.max);
-    o.n += 1; o.v += val;
-    o.f[i].n += 1; o.f[i].v += val;
+    somar(o, i, val);
+    const cc = String(c.costCenterId || "").split(",")[0].trim();
+    let cidade = "";
+    try { cidade = (typeof window.resolveCityRuleId === "function" && window.resolveCityRuleId(cc).city) || ""; } catch (e) { cidade = ""; }
+    cidade = String(cidade || "SEM CIDADE").toUpperCase();
+    const emp = cc ? cc + (nomeCc[cc] ? " - " + nomeCc[cc] : "") : "SEM EMPREENDIMENTO";
+    const ci = o.filhos.get(cidade) || novo(cidade); o.filhos.set(cidade, ci); somar(ci, i, val);
+    const em = ci.filhos.get(emp) || novo(emp); ci.filhos.set(emp, em); somar(em, i, val);
+    em.titulos.push({ c, dias, val, i, titulo: String(c.saleId || "").replace(/^B-/i, "").split("-")[0] });
   });
-  const linhas = Object.values(ops).sort((a, b) => (a.op === "NÃO ATRIBUÍDO") - (b.op === "NÃO ATRIBUÍDO") || b.n - a.n);
+  const linhas = Object.values(ops).sort((a, b) => (a.rot === "NÃO ATRIBUÍDO") - (b.rot === "NÃO ATRIBUÍDO") || b.n - a.n);
   if (!linhas.length) return "";
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -45097,19 +48516,52 @@ window.operatorAgingSummaryHtml = function() {
     : `<td class="is-right" style="color:#cbd5e1;">—</td>`;
   const total = { n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
   linhas.forEach((o) => { total.n += o.n; total.v += o.v; o.f.forEach((x, i) => { total.f[i].n += x.n; total.f[i].v += x.v; }); });
+  const ab = window._opAgingAbertos;
+  const js = (v) => esc(JSON.stringify(v));
+  const ordem = (m) => Array.from(m.values()).sort((a, b) => b.n - a.n || a.rot.localeCompare(b.rot, "pt-BR"));
+  const linhaGrupo = (g, chave, nivel, estilo) => {
+    const aberto = ab.has(chave);
+    const pad = 8 + nivel * 18;
+    return `<tr data-nivel="${nivel}" style="cursor:pointer;${nivel ? "background:" + (nivel === 1 ? "#f8fafc" : "#f1f5f4") + ";" : ""}" onclick='window.operatorAgingAlternar(${js(chave)})'>
+      <td title="${esc(g.rot)}" style="padding-left:${pad}px;${estilo || ""}"><span style="display:inline-block;width:14px;color:#105436;">${aberto ? "▾" : "▸"}</span>${esc(g.rot)}</td>
+      <td class="is-right"><strong>${g.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(g.v)}</small></td>
+      ${g.f.map((x) => cel(x, g.n)).join("")}
+    </tr>`;
+  };
+  const corpo = [];
+  linhas.forEach((o) => {
+    const kOp = o.rot;
+    corpo.push(linhaGrupo(o, kOp, 0, "font-weight:700;" + (o.rot === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : "")));
+    if (!ab.has(kOp)) return;
+    ordem(o.filhos).forEach((ci) => {
+      const kCi = kOp + "|" + ci.rot;
+      corpo.push(linhaGrupo(ci, kCi, 1, "font-weight:600;color:#105436;"));
+      if (!ab.has(kCi)) return;
+      ordem(ci.filhos).forEach((em) => {
+        const kEm = kCi + "|" + em.rot;
+        corpo.push(linhaGrupo(em, kEm, 2, "color:#334155;"));
+        if (!ab.has(kEm)) return;
+        em.titulos.sort((a, b) => b.dias - a.dias).forEach((t) => {
+          const cid = Number(t.c.customerId), sid = Number(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0]);
+          const abrir = (typeof window.viewCustomerCard === "function" && cid) ? ` onclick="event.stopPropagation(); viewCustomerCard(${cid}, ${sid || "null"})" style="cursor:pointer;color:#105436;text-decoration:underline;"` : "";
+          corpo.push(`<tr data-nivel="3" style="background:#fff;font-size:.8rem;">
+            <td style="padding-left:${8 + 3 * 18}px;"><span${abrir}>${esc(t.c.customerName || "—")}</span><small style="display:block;color:#64748b;font-size:.68rem;">título ${esc(t.titulo || "—")}${t.c.unitName ? " · " + esc(t.c.unitName) : ""}</small></td>
+            <td class="is-right"><small style="color:#64748b;">R$ ${brl(t.val)}</small></td>
+            ${faixas.map((f, i) => i === t.i ? `<td class="is-right"><strong>${t.dias}d</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(t.val)}</small></td>` : `<td class="is-right" style="color:#e2e8f0;">·</td>`).join("")}
+          </tr>`);
+        });
+      });
+    });
+  });
   return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;">
       <div style="font-weight:bold;color:var(--color-primary);"><i data-lucide="users" style="width:16px;height:16px;margin-right:5px;vertical-align:middle;"></i> Títulos atribuídos por operador · aging</div>
-      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · títulos por dias de atraso (maior atraso do título)</span>
+      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · clique no operador para abrir cidade, empreendimento e título</span>
     </div>
     <div class="cc-scroll" style="max-height:none;">
       <table class="cc-table">
-        <colgroup><col style="width:24%"><col style="width:11%"><col><col><col><col><col></colgroup>
-        <thead><tr><th>Operador</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
-        <tbody>${linhas.map((o) => `<tr>
-          <td title="${esc(o.op)}" style="font-weight:700;${o.op === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : ""}">${esc(o.op)}</td>
-          <td class="is-right"><strong>${o.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(o.v)}</small></td>
-          ${o.f.map((x) => cel(x, o.n)).join("")}
-        </tr>`).join("")}
+        <colgroup><col style="width:28%"><col style="width:11%"><col><col><col><col><col></colgroup>
+        <thead><tr><th>Operador · cidade · empreendimento · título</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
+        <tbody>${corpo.join("")}
         <tr style="background:#105436;color:#fff;font-weight:700;">
           <td style="color:#fff;">Total</td>
           <td class="is-right" style="color:#fff;">${total.n}<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(total.v)}</small></td>
@@ -47769,7 +51221,7 @@ window.openEtapaModal = function(id = 'new', parentId = null) {
                     </div>
                 </div>
                 <div style="padding: 15px 20px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
-                    <button class="btn btn-cancel" onclick="document.getElementById('etapa-judicial-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
+                    <button class="btn btn-outline" onclick="document.getElementById('etapa-judicial-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
                     <button class="btn btn-primary" onclick="window.salvarEtapaModal()" style="padding: 8px 16px; background: #128143; border: none; color: white;">Salvar</button>
                 </div>
             </div>
@@ -47889,7 +51341,7 @@ window.openJudicialOptionsEditor = function() {
           </div>
           
           <div style="display: flex; gap: 12px; border-top: 1px solid #f1f5f9; padding-top: 20px;">
-            <button class="btn btn-cancel" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="window.closeJudicialOptionsEditor()">Cancelar</button>
+            <button class="btn btn-outline" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="window.closeJudicialOptionsEditor()">Cancelar</button>
             <button class="btn btn-primary" style="flex: 1; padding: 10px 18px; font-size: 0.95rem; border-radius: 8px; font-weight: 600;" onclick="window.saveJudicialOptionsList()">Salvar Alterações</button>
           </div>
           
@@ -48070,6 +51522,7 @@ window.handleJudFaseChange = function(sel) {
 
    if (judRenegContainer) {
        judRenegContainer.style.display = (sel.value === 'Proposta de renegociação') ? 'block' : 'none';
+       if (sel.value !== 'Proposta de renegociação' && typeof window.renegLimparEspecial === 'function') window.renegLimparEspecial('jud-');
    }
    if (agreementFileRow) agreementFileRow.style.display = isAgreement ? 'block' : 'none';
 
@@ -48500,7 +51953,7 @@ window.openEtapaFinanciamentoModal = function(id = "new", parentId = null) {
           </div>
         </div>
         <div style="padding: 15px 20px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
-          <button type="button" class="btn btn-cancel" onclick="document.getElementById('etapa-financiamento-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('etapa-financiamento-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
           <button type="button" class="btn btn-primary" onclick="window.salvarEtapaFinanciamentoModal()" style="padding: 8px 16px; background: #128143; border: none; color: white;">Salvar</button>
         </div>
       </div>
@@ -49246,6 +52699,7 @@ async function saveDocPadrao(tipo) {
     vencimento: ['doc-vencimento-title', 'doc-vencimento-corpo'],
     aditamento: ['doc-aditamento-title', 'doc-aditamento-corpo'],
     permuta: ['doc-permuta-title', 'doc-permuta-corpo'],
+    cessao: ['doc-cessao-title', 'doc-cessao-corpo'],
     simiq: ['doc-simiq-title', 'doc-simiq-corpo'],
     deciq: ['doc-deciq-title', 'doc-deciq-corpo'],
     quifin: ['doc-quifin-title', 'doc-quifin-corpo'],
@@ -49295,6 +52749,87 @@ async function saveDocPadrao(tipo) {
 }
 
 async function previewDocPadrao(tipo) {
+  // 11/12/2026: "Simular PDF" gera um PDF de verdade. A aba abre já no clique (senão o navegador bloqueia) e recebe o PDF no fim.
+  const btnSim = document.querySelector(`[onclick="previewDocPadrao('${tipo}')"]`);
+  const btnSimHtml = btnSim ? btnSim.innerHTML : '';
+  if (btnSim) { btnSim.disabled = true; btnSim.textContent = 'Gerando…'; }
+  const win = window.open('', '_blank');
+  if (win) { try { win.document.write('<!DOCTYPE html><title>Gerando PDF…</title><p style="font-family:sans-serif;padding:40px;color:#475569;">Gerando o PDF…</p>'); } catch (e) {} }
+  try {
+    await previewDocPadraoGerar(tipo, win);
+  } catch (e) {
+    console.error('[Documentos padrões] prévia', e);
+    if (typeof showToast === 'function') showToast('Não consegui gerar a prévia: ' + (e && e.message ? e.message : e), 'error');
+    if (win) try { win.close(); } catch (x) {}
+  } finally {
+    if (btnSim) { btnSim.disabled = false; btnSim.innerHTML = btnSimHtml; if (window.lucide) lucide.createIcons(); }
+  }
+}
+
+// Valores de exemplo para as variáveis que sobrarem na prévia (carta, CEC, suspensão e o que faltar nos outros modelos).
+function docPadraoExemploVars() {
+  const hoje = new Date();
+  return {
+    CIDADE_ATUAL: 'Botucatu',
+    DATA_ATUAL_EXTENSO: hoje.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }),
+    DATA_ATUAL: hoje.toLocaleDateString('pt-BR'),
+    TITULO: '10420',
+    TITULO_REF: 'Título 10420 – parcelas em atraso',
+    UNIDADE: 'Q-12 L-07',
+    QUADRA: 'Q',
+    LOTE: '07',
+    NOME_CLIENTE: 'JOSÉ DA SILVA',
+    CPF_CLIENTE: '000.000.000-00',
+    CPF_CNPJ: '000.000.000-00',
+    NOME_CONJUGE: 'MARIA DA SILVA',
+    CPF_CONJUGE: '000.000.000-00',
+    ENDERECO_CLIENTE: 'RUA DAS FLORES, 100 – CENTRO',
+    CEP_CLIENTE: '18600-000',
+    CIDADE_CLIENTE: 'Botucatu',
+    ESTADO_CLIENTE: 'SP',
+    EMPRESA_NOME: 'JARDIM DAS FLORES EMPREENDIMENTOS SPE LTDA',
+    EMPRESA_CNPJ: '00.000.000/0001-00',
+    DATA_CONTRATO_ORIGINAL: '10/03/2024',
+    EMPREENDIMENTO: 'JARDIM DAS FLORES',
+    VALOR_TOTAL: 'R$ 2.301,96',
+    VALOR_DEVIDO: 'R$ 2.301,96',
+    QTD_PARCELAS_VENCIDAS: '2',
+    TABELA_PARCELAS: '<table style="width:100%;border-collapse:collapse;font-size:12px;margin:8px 0;"><tr><th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:left;">Parcela</th><th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:left;">Vencimento</th><th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">Valor atualizado</th></tr><tr><td style="border:1px solid #cbd5e1;padding:4px 6px;">47</td><td style="border:1px solid #cbd5e1;padding:4px 6px;">10/11/2026</td><td style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">R$ 1.162,30</td></tr><tr><td style="border:1px solid #cbd5e1;padding:4px 6px;">48</td><td style="border:1px solid #cbd5e1;padding:4px 6px;">10/12/2026</td><td style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">R$ 1.139,66</td></tr></table>'
+  };
+}
+
+// Monta o HTML da prévia em A4 e devolve o PDF (jsPDF + html2canvas, já carregados no index.html).
+async function docPadraoHtmlParaPdf(html) {
+  const JsPDF = window.jspdf && window.jspdf.jsPDF;
+  if (!JsPDF || typeof window.html2canvas !== 'function') throw new Error('biblioteca de PDF não carregou');
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;padding:56px 64px;box-sizing:border-box;background:#fff;color:#222;font-family:Georgia,serif;';
+  box.innerHTML = html.replace(/<h2 /g, '<h2 data-x="" ').replace(/<h2>/g, '<h2 data-x="">');
+  box.querySelectorAll('h2').forEach((h) => { h.style.color = '#105436'; });
+  box.querySelectorAll('hr').forEach((h) => { h.style.border = '1px solid #ccc'; });
+  document.body.appendChild(box);
+  try {
+    const canvas = await window.html2canvas(box, { scale: 2, backgroundColor: '#fff', useCORS: true });
+    const pdf = new JsPDF({ unit: 'pt', format: 'a4' });
+    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+    const pxPorPagina = Math.floor(canvas.width * ph / pw);
+    for (let y = 0, pg = 0; y < canvas.height; y += pxPorPagina, pg++) {
+      const h = Math.min(pxPorPagina, canvas.height - y);
+      const c = document.createElement('canvas');
+      c.width = canvas.width; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, h);
+      ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      if (pg) pdf.addPage();
+      pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, h * pw / canvas.width);
+    }
+    return pdf;
+  } finally {
+    box.remove();
+  }
+}
+
+async function previewDocPadraoGerar(tipo, win) {
   const labelMap = {
     reneg: 'Termo de Acordo',
     boleto: 'Boleto de Cobrança',
@@ -49308,6 +52843,7 @@ async function previewDocPadrao(tipo) {
     vencimento: 'Alteração de Vencimento',
     aditamento: 'Aditamento Contratual',
     permuta: 'Permuta de lote',
+    cessao: 'Cessão de direitos',
     simiq: 'Termo de simulação do saldo devedor (IQ)',
     deciq: 'Declaração de saldo devedor (IQ)',
     quifin: 'Termo de quitação por financiamento',
@@ -49357,7 +52893,7 @@ async function previewDocPadrao(tipo) {
     const inst1 = document.getElementById('doc-boleto-inst1')?.value || '';
     const inst2 = document.getElementById('doc-boleto-inst2')?.value || '';
     const obs = document.getElementById('doc-boleto-obs')?.value || '';
-    content = `<h2>Prévia de Instruções do Boleto</h2><p><strong>Instrução 1:</strong> ${inst1}</p><p><strong>Instrução 2:</strong> ${inst2}</p><p><strong>Observações:</strong> ${obs}</p>`;
+    content = `<h2>Instruções do Boleto</h2><p><strong>Instrução 1:</strong> ${inst1}</p><p><strong>Instrução 2:</strong> ${inst2}</p><p><strong>Observações:</strong> ${obs}</p>`;
   } else if (tipo === 'carta') {
     const assunto = document.getElementById('doc-carta-assunto')?.value || '';
     const corpo = document.getElementById('doc-carta-corpo')?.value || '';
@@ -49414,6 +52950,26 @@ async function previewDocPadrao(tipo) {
       .replace(/\{\{\s*REAJUSTE_JUROS_ADITAMENTO\s*\}\}/g, 'As referidas parcelas estão sem reajuste anual e sem juros de parcelamento.');
     const filled = window.centerDistratoSignatures(await fillLegalPreview(exemplo));
     content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">Na prévia, motivo e condições usam um exemplo (50 parcelas de R$ 1.000,00). No PDF entram os dados preenchidos na tela do aditamento.</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;">${filled}</div>`;
+  } else if (tipo === 'cessao') {
+    // 19/12/2026: modelo da Cessão de direitos. Na prévia, as variáveis próprias da cessão usam um exemplo.
+    const ex = {
+      CEDENTES: 'FULANO DE TAL, brasileiro, portador da cédula de identidade RG nº 00.000.000-0, inscrito no CPF sob o nº 000.000.000-00',
+      CESSIONARIOS: 'BELTRANO DE TAL, brasileiro, portador da cédula de identidade RG nº 11.111.111-1, inscrito no CPF sob o nº 111.111.111-11',
+      PERCENTUAL_CEDIDO: '100', DATA_CONTRATO: '10/03/2022', QUADRA_LOTE: 'F-164', EMPREENDIMENTO: 'LOTEAMENTO EXEMPLO', MATRICULA: '12.345',
+      AREA_LOTE: '200 (duzentos metros quadrados)', PREAMBULO_CESSAO: 'EMPRESA EXEMPLO SPE LTDA, inscrita no CNPJ sob o nº 00.000.000/0001-00',
+      CONDICOES_PAGAMENTO: 'a quantia total de R$ 120.000,00 (cento e vinte mil reais), mediante pagamento de 120 parcelas mensais no valor de R$ 1.000,00 (mil reais) cada, com primeiro vencimento no dia 10/04/2022 e demais nos meses subsequentes',
+      CLAUSULA_REAJUSTE: '1.2. Referidas parcelas contam com reajuste anual pelo IPCA na data de aniversário do contrato.',
+      CLAUSULA_JUROS: '1.3. O contrato não possui juros de parcelamento.',
+      CLAUSULA_PAGAS: '1.5. Até a presente data, o(s) CEDENTE(S) efetuou(aram) o pagamento de 32 (trinta e duas) prestações, estando em dia com o pagamento do parcelamento do imóvel.',
+      VALOR_CESSAO: 'R$ 50.000,00', VALOR_CESSAO_EXTENSO: 'cinquenta mil reais',
+      CLAUSULA_SALDO: '5. Que o(s) CESSIONÁRIO(S) obrigam-se ao pagamento das parcelas a vencer junto ao(s) PROMITENTE(S) VENDEDOR(ES), sendo 88 (oitenta e oito) parcelas mensais a vencer.',
+      CLAUSULA_CONTATO: '11. O(s) CESSIONÁRIO(s) expressamente concorda(m) que eventuais notificações e comunicados sejam encaminhados ao(s) mesmo(s), não só em seu endereço físico, como também pelos endereços eletrônicos a seguir elencados: Telefone (14) 99999-9999; e-mail exemplo@exemplo.com, reconhecendo como válida as notificações encaminhadas nestes meios.'
+    };
+    const troca = (t) => String(t || '').replace(/\{\{\s*([A-Z_]+)\s*\}\}/g, (m, k) => (ex[k] != null ? ex[k] : m));
+    const title = troca(document.getElementById('doc-cessao-title')?.value || '');
+    const corpo = troca(document.getElementById('doc-cessao-corpo')?.value || '');
+    const filled = await fillLegalPreview(corpo);
+    content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">Na prévia, as pessoas e as cláusulas variáveis usam um exemplo. No PDF entram os dados da tela da cessão, com as assinaturas e o termo de adesão quando o loteamento é fechado.</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;text-align:justify;">${formatDocPadraoMarkup(filled)}</div>`;
   } else if (tipo === 'permuta') {
     const title = document.getElementById('doc-permuta-title')?.value || '';
     const corpo = document.getElementById('doc-permuta-corpo')?.value || '';
@@ -49474,10 +53030,35 @@ async function previewDocPadrao(tipo) {
     content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">${nota}</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;">${filled}</div>`;
   }
   
-  const win = window.open('', '_blank', 'width=700,height=600,scrollbars=yes');
-  if (win) {
-    win.document.write(`<!DOCTYPE html><html><head><title>Prévia - ${label}</title><style>body{font-family:Georgia,serif;padding:40px;max-width:700px;margin:auto;color:#222;}h2{color:#105436;}hr{border:1px solid #ccc;}</style></head><body>${content}<hr><p style="font-size:12px;color:#999;">Prévia gerada pelo CRM Moura Leite — Documentos Padrões</p></body></html>`);
-    win.document.close();
+  // Variáveis que sobraram (carta, CEC, suspensão e o que faltar nos outros) recebem um exemplo.
+  const exemplo = docPadraoExemploVars();
+  let trocou = false;
+  content = String(content).replace(/\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (full, key) => {
+    if (!Object.prototype.hasOwnProperty.call(exemplo, key)) return full;
+    trocou = true;
+    return exemplo[key];
+  });
+  // 11/12/2026: o PDF vai para aprovação de modelo (ex.: Meta), então não leva aviso de prévia nem rodapé.
+  void trocou;
+  content = String(content).replace(/<p style="font-size:12px;color:#64748b;">[\s\S]*?<\/p>/g, '');
+  const rodape = '';
+  let pdf = null, erroPdf = null;
+  try { pdf = await docPadraoHtmlParaPdf(content + rodape); } catch (e) { erroPdf = e; console.warn('[Documentos padrões] PDF', e); }
+  const nomeArq = 'Modelo-' + String(label).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-') + '.pdf';
+  if (pdf) {
+    const url = URL.createObjectURL(pdf.output('blob'));
+    if (win && !win.closed) win.location.href = url;
+    else pdf.save(nomeArq);
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    return;
+  }
+  // Sem PDF: mostra a prévia em HTML, como antes, e avisa o motivo.
+  if (typeof showToast === 'function') showToast('PDF não gerado (' + (erroPdf && erroPdf.message ? erroPdf.message : 'erro') + '). Abri a prévia em página.', 'warning');
+  const alvo = (win && !win.closed) ? win : window.open('', '_blank', 'width=700,height=600,scrollbars=yes');
+  if (alvo) {
+    alvo.document.open();
+    alvo.document.write(`<!DOCTYPE html><html><head><title>Prévia - ${label}</title><style>body{font-family:Georgia,serif;padding:40px;max-width:700px;margin:auto;color:#222;}h2{color:#105436;}hr{border:1px solid #ccc;}</style></head><body>${content}${rodape}</body></html>`);
+    alvo.document.close();
   }
 }
 
@@ -49514,7 +53095,7 @@ function applySavedDocPadraoFields(tipo, data, fieldMap) {
 
 // Carregar templates salvos ao inicializar
 async function loadDocPadraoTemplates() {
-  const tipos = ['reneg', 'boleto', 'carta', 'cec', 'suspensao', 'distrato', 'escritura', 'quitacao', 'terceiros', 'vencimento', 'aditamento', 'permuta', 'simiq', 'deciq', 'quifin'];
+  const tipos = ['reneg', 'boleto', 'carta', 'cec', 'suspensao', 'distrato', 'escritura', 'quitacao', 'terceiros', 'vencimento', 'aditamento', 'permuta', 'cessao', 'simiq', 'deciq', 'quifin'];
   const fieldMap = {
     reneg: ['doc-reneg-title', 'doc-reneg-subtitle', 'doc-reneg-clauses'],
     boleto: ['doc-boleto-inst1', 'doc-boleto-inst2', 'doc-boleto-obs'],
@@ -49528,6 +53109,7 @@ async function loadDocPadraoTemplates() {
     vencimento: ['doc-vencimento-title', 'doc-vencimento-corpo'],
     aditamento: ['doc-aditamento-title', 'doc-aditamento-corpo'],
     permuta: ['doc-permuta-title', 'doc-permuta-corpo'],
+    cessao: ['doc-cessao-title', 'doc-cessao-corpo'],
     simiq: ['doc-simiq-title', 'doc-simiq-corpo'],
     deciq: ['doc-deciq-title', 'doc-deciq-corpo'],
     quifin: ['doc-quifin-title', 'doc-quifin-corpo'],
@@ -49624,9 +53206,8 @@ window.suspenderContexto = function(customerId, saleId) {
   const unit = (client && (client.unitName || client.unitLabel)) || "";
   const cfg = (typeof window.nexCcConfig === "function") ? window.nexCcConfig(cc, unit) : {};
   const loteamentoFechado = cc !== "14304" && String((cfg && cfg.tipo_cc) || "") === "Loteamento Fechado";
-  const obras = (typeof window.distratoObrasMap === "function") ? window.distratoObrasMap() : {};
-  const obra = obras[cc];
-  const obraAndamento = obra === true || !!(obra && obra.isOn);
+  const ob = window.obraDispensaCnd(cc);
+  const obraAndamento = ob.dispensa;
   const naFilaZero = (window.zeroPaidList || []).some(function(c) {
     return c && String(c.customerId) === String(customerId) && String(c.saleId) === String(saleId);
   });
@@ -49644,6 +53225,7 @@ window.suspenderContexto = function(customerId, saleId) {
     name: (client && client.customerName) || "",
     loteamentoFechado: loteamentoFechado,
     obraAndamento: obraAndamento,
+    obraMotivo: ob.motivo,
     zero: zero,
     webro: zero || !!pagaWebro
   };
@@ -49836,6 +53418,21 @@ window.suspenderAtualizarCampos = function() {
 };
 
 window.openSuspenderContratoModal = function(customerId, saleId) {
+  const cli = [].concat(window.rawClientList || [], window.zeroPaidList || [], window.clientList || [])
+    .find((c) => c && String(c.customerId) === String(customerId) && String(c.saleId) === String(saleId));
+  const webro = cli && typeof window.clientPagoNaWebro === "function" ? window.clientPagoNaWebro(cli) : null;
+  if (webro) {
+    const quando = webro.pagamento ? " em " + webro.pagamento.split("-").reverse().join("/") : "";
+    const msg = "Este cliente pagou pela Webro" + quando + ". " + (webro.repassado ? "A Webro já repassou: aguarde a baixa do financeiro." : "Aguarde o repasse da Webro.") + " O pagamento tem prioridade sobre a cláusula suspensiva.";
+    if (typeof window.mouraAlert === "function") window.mouraAlert(msg); else alert(msg);
+    return;
+  }
+  // 14/12/2026: carrega antes o Acompanhamento de obra (guardado 10 min), para a dispensa da CND valer na hora.
+  if (!window._cancelPrevObras && typeof window.cancelamentoCarregarPrevisaoObras === "function" && !window._suspPrevCarregando) {
+    window._suspPrevCarregando = true;
+    window.cancelamentoCarregarPrevisaoObras().catch(function() {}).then(function() { window._suspPrevCarregando = false; window.openSuspenderContratoModal(customerId, saleId); });
+    return;
+  }
   const overlay = window.ensureSuspenderContratoModal();
   const ctx = window.suspenderContexto(customerId, saleId);
   window._suspenderContrato = ctx;
@@ -49843,7 +53440,7 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
   const esc = window.suspenderEsc;
   const detalhe = [ctx.unit ? ("Unidade " + ctx.unit) : "", "Título " + saleId].filter(Boolean).join(" · ");
   const iptuBloco = ctx.obraAndamento
-    ? `<p class="susp-ok">Obra em andamento: IPTU e CND dispensados.</p>`
+    ? `<p class="susp-ok">${esc(ctx.obraMotivo || "Obra em andamento")}: IPTU e CND dispensados.</p>`
     : `<div class="susp-bloco">
         <h4>IPTU e CND</h4>
         <label class="moura-switch" style="margin-bottom:8px;">
@@ -50006,6 +53603,7 @@ window.confirmSuspenderContrato = async function() {
   try {
     setStatus("Convertendo a carta em PDF…");
     cartaFile = await window.nexHtmlToPdfFile(carta.html, "CARTA-SUSPENSAO.pdf");
+    window.docAssinaturaAbrirDoCliente({ tipo: "suspensao", file: cartaFile, nomeArquivo: "Carta de suspensão | Título " + saleId + ".pdf", nome: "Carta de suspensão", customerId, saleId });
   } catch (e) {
     console.error("[Suspensão] PDF da carta", e);
     errs.push("Carta: " + ((e && e.message) || e));
@@ -50033,7 +53631,7 @@ window.confirmSuspenderContrato = async function() {
     for (let i = 0; i < iptuFiles.length; i++) {
       const cnd = i === 0;
       const tags = cnd
-        ? ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"]
+        ? await window.tagCndPrefeitura(iptuFiles[i])
         : ["EXTRATO IPTU", "EXTRATO IPTU DISTRATO"];
       try {
         await uploadOne(iptuFiles[i], tags, cnd ? "suspensao-cnd" : "suspensao-iptu", cnd ? "a CND" : "o documento de IPTU");
@@ -51982,6 +55580,17 @@ window.fichaAtualizarBotaoLote = function(estado, coords, lotName, empId) {
       e.stopPropagation();
       abrirLoteGoogleEarth(lotName, coords, empId);
     };
+  } else if (estado === "sem-arquivo" && empId && typeof window.fichaMapasSemKmz === "function") {
+    // 15/12/2026: sem KMZ, abre o Google Maps do bairro e o mapa do Projeto urbanístico lado a lado.
+    btn.disabled = false;
+    btn.style.cssText = base + "background:#105436;color:#fff;cursor:pointer;";
+    btn.innerHTML = `<i data-lucide="map" style="width:14px;height:14px;"></i> Ver mapas`;
+    btn.title = "Sem KMZ: ver o bairro no Google Maps e o mapa do Projeto urbanístico";
+    btn.onclick = function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.fichaMapasSemKmz(empId, lotName, "");
+    };
   } else {
     btn.disabled = true;
     btn.style.cssText = base + "background:#e2e8f0;color:#475569;cursor:not-allowed;";
@@ -52160,7 +55769,10 @@ function abrirLoteGoogleEarth(lotName, coordinatesStr, empId = null) {
         fillColor: '#ff0000',
         fillOpacity: 1,
         radius: 8
-      }).addTo(map);
+      }).addTo(map)
+        // 15/12/2026: número da unidade em destaque sobre o ponto do lote.
+        .bindTooltip(String(lotName || "").split(" - ").slice(1).join(" - ") || String(lotName || ""),
+          { permanent: true, direction: "top", offset: [0, -10], className: "lote-mapa-rotulo" });
 
       if (empId && typeof window.desenharQuadrasKmz === "function") window.desenharQuadrasKmz(map, empId);
 
@@ -53331,6 +56943,69 @@ window.loadKmzPlacemarks = async function(empId) {
   return [];
 };
 
+// 15/12/2026: lote da ficha aberta (venda do AppState ou, sem venda, o lote do cliente no estoque).
+// Usado pelas abas Vizinhos e Mapa do Empreendimento. aoTrocar: JS do seletor quando há mais de um lote.
+window.fichaResolverLote = async function(aoTrocar) {
+    // 12/12/2026: ficha aberta sem venda (ex.: cliente só com distratos) ou venda fora do AppState:
+    // usa o lote do cliente no estoque (estoque_comercial) em vez de mostrar erro.
+    let saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId) || "";
+    const sales = (typeof AppState !== "undefined" && AppState.sales) || [];
+    let sale = saleId ? sales.find(s => String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId)) : null;
+    let enterpriseId = "";
+    let unitName = "";
+    let seletorHtml = "";
+    let enterpriseName = "";
+    let blocoUnidade = "";
+    if (!sale) {
+      const cid = typeof AppState !== "undefined" ? AppState.selectedCustomerId : null;
+      let lotes = [];
+      if (cid && window.sb) {
+        try {
+          const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, enterprise_id, enterprise_name, name, rel_fin").eq("customer_id", String(cid));
+          lotes = ((r && r.data) || []).filter(x => x && x.enterprise_id && x.name && x.receivable_bill_id);
+        } catch (e) { lotes = []; }
+      }
+      if (!lotes.length) return { vazio: true, saleId };
+      lotes.sort((x, y) => (x.rel_fin === "inadimplente" ? 1 : 0) - (y.rel_fin === "inadimplente" ? 1 : 0));
+      const escolhido = window._vizinhosLoteSel && lotes.find(x => String(x.receivable_bill_id) === String(window._vizinhosLoteSel));
+      const lt = (saleId && lotes.find(x => String(x.receivable_bill_id) === String(saleId))) || escolhido || lotes[0];
+      enterpriseId = String(lt.enterprise_id);
+      enterpriseName = String(lt.enterprise_name || "");
+      unitName = String(lt.name);
+      if (lotes.length > 1) {
+        const escO = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+        seletorHtml = `<div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;"><span style="font-size: .85rem; color: #475569;">Vizinhos do lote</span>
+          <select class="form-control" style="max-width: 320px; height: 36px;" onchange="window._vizinhosLoteSel=this.value; ${aoTrocar}">${lotes.map(x => `<option value="${escO(x.receivable_bill_id)}"${x === lt ? " selected" : ""}>${escO(x.name)} · ${escO(x.enterprise_name || x.enterprise_id)}</option>`).join("")}</select></div>`;
+      }
+    } else {
+      let unitState = AppState.units && AppState.units[sale.unitId];
+      if (!unitState || !unitState.id) {
+        unitState = await SiengeApiService.getUnit(sale.unitId);
+      }
+      if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
+      blocoUnidade = String(unitState.block || "").trim();
+
+      const contractObj = { ...(sale || {}), ...(unitState || {}) };
+      if (window.ConstrucaoApp) {
+        if (typeof ConstrucaoApp.extractCostCenterId === "function") enterpriseId = ConstrucaoApp.extractCostCenterId(contractObj);
+        if (typeof ConstrucaoApp.extractUnitName === "function") unitName = ConstrucaoApp.extractUnitName(contractObj);
+      }
+      if (!enterpriseId) {
+        const parts = String(sale.unitId || "").split("-");
+        if (parts[0] === "U" && parts[1]) enterpriseId = parts[1];
+        else if (/^\d{4,5}$/.test(parts[0])) enterpriseId = parts[0];
+      }
+      if (!enterpriseId) enterpriseId = String(unitState.costCenterId || sale.enterpriseId || AppState.currentCostCenterId || "").trim();
+      if (!unitName) {
+        const parts = String(sale.unitId || "").split("-");
+        unitName = (parts[0] === "U" ? parts.slice(2).join("-") : parts.slice(1).join("-")) || sale.units || sale.unitName || "";
+      }
+      if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
+    }
+  if (!enterpriseName && typeof window.knownCostCenterName === "function") enterpriseName = window.knownCostCenterName(enterpriseId);
+  return { enterpriseId, unitName, enterpriseName, blocoUnidade, seletorHtml, saleId };
+};
+
 window.renderVizinhosTab = async function() {
   const contentEl = document.getElementById("vizinhos-content");
   if (!contentEl) return;
@@ -53343,37 +57018,12 @@ window.renderVizinhosTab = async function() {
   `;
   
   try {
-    const saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId);
-    if (!saleId) throw new Error("Venda atual não encontrada.");
-    
-    let sales = AppState.sales || [];
-    let sale = sales.find(s => String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId));
-    if (!sale) throw new Error("Venda não localizada no estado da aplicação.");
-    
-    let unitState = AppState.units && AppState.units[sale.unitId];
-    if (!unitState || !unitState.id) {
-      unitState = await SiengeApiService.getUnit(sale.unitId);
+    const loteRes = await window.fichaResolverLote("window.renderVizinhosTab();");
+    if (loteRes.vazio) {
+      contentEl.innerHTML = `<div style="padding: 24px; color: #64748b; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">Este cliente não tem lote em contrato hoje${loteRes.saleId ? "" : " (contratos distratados)"}. Os vizinhos aparecem quando há um lote vinculado.</div>`;
+      return;
     }
-    if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
-    
-    const contractObj = { ...(sale || {}), ...(unitState || {}) };
-    let enterpriseId = "";
-    let unitName = "";
-    if (window.ConstrucaoApp) {
-      if (typeof ConstrucaoApp.extractCostCenterId === "function") enterpriseId = ConstrucaoApp.extractCostCenterId(contractObj);
-      if (typeof ConstrucaoApp.extractUnitName === "function") unitName = ConstrucaoApp.extractUnitName(contractObj);
-    }
-    if (!enterpriseId) {
-      const parts = String(sale.unitId || "").split("-");
-      if (parts[0] === "U" && parts[1]) enterpriseId = parts[1];
-      else if (/^\d{4,5}$/.test(parts[0])) enterpriseId = parts[0];
-    }
-    if (!enterpriseId) enterpriseId = String(unitState.costCenterId || sale.enterpriseId || AppState.currentCostCenterId || "").trim();
-    if (!unitName) {
-      const parts = String(sale.unitId || "").split("-");
-      unitName = (parts[0] === "U" ? parts.slice(2).join("-") : parts.slice(1).join("-")) || sale.units || sale.unitName || "";
-    }
-    if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
+    const { enterpriseId, unitName, seletorHtml, blocoUnidade, enterpriseName } = loteRes;
 
     const realName = enterpriseId && unitName ? (enterpriseId + " - " + unitName) : (unitName || "N/D");
     const VIZINHOS_RAIO_M = 20;
@@ -53396,7 +57046,9 @@ window.renderVizinhosTab = async function() {
           <strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;"><i data-lucide="info" style="width:16px; margin-right: 5px; vertical-align: text-bottom;"></i> Observações do Lote Atual (${escapeHtml(realName)}):</strong>
           <span style="font-size: 0.85rem; color: #333; white-space: pre-wrap;">${escapeHtml(currentUnitNote)}</span>
         </div>` : "";
-      contentEl.innerHTML = `${notaHtml}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
+      let mapasSemKmz = "";
+      try { if (window.FichaMapas) mapasSemKmz = await window.FichaMapas.cartaoHtml(enterpriseId, unitName, blocoUnidade, enterpriseName); } catch (e) {}
+      contentEl.innerHTML = seletorHtml + `${notaHtml}${mapasSemKmz}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
       if (window.lucide) lucide.createIcons();
       return;
     }
@@ -53404,7 +57056,7 @@ window.renderVizinhosTab = async function() {
     const centerPoint = allPoints.find((p) => window.kmzLotMatches(p.lot_name, unitName, enterpriseId) || window.kmzLotMatches(p.lot_name, realName, enterpriseId));
     
     if (!centerPoint) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #c62828; text-align: center;">
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #c62828; text-align: center;">
         Lote <strong>${realName}</strong> não encontrado no KMZ do empreendimento ${enterpriseId}.
       </div>`;
       return;
@@ -53413,7 +57065,7 @@ window.renderVizinhosTab = async function() {
     const centerPts = window.parseKmzCoordPoints(centerPoint.coordinates);
     const center = window.kmzCentroid(centerPts);
     if (!center) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #c62828; text-align: center;">O ponto KMZ do lote ${realName} não tem coordenada válida.</div>`;
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #c62828; text-align: center;">O ponto KMZ do lote ${realName} não tem coordenada válida.</div>`;
       return;
     }
 
@@ -53438,7 +57090,7 @@ window.renderVizinhosTab = async function() {
     });
     
     if (neighborNumbers.length === 0) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #666; text-align: center;">Nenhum vizinho encontrado num raio de ${VIZINHOS_RAIO_M} metros a partir do ponto KMZ de ${realName}.</div>`;
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #666; text-align: center;">Nenhum vizinho encontrado num raio de ${VIZINHOS_RAIO_M} metros a partir do ponto KMZ de ${realName}.</div>`;
       return;
     }
     
@@ -53527,21 +57179,10 @@ window.renderVizinhosTab = async function() {
     }
     
     let html = "";
-    let btnProjetoHtml = "";
-    try {
-      const mapCheckRes = await fetch(`/api/map-check/${enterpriseId}`);
-      if (mapCheckRes.ok) {
-        const mapCheckData = await mapCheckRes.json();
-        if (mapCheckData.exists && mapCheckData.url) {
-          const urlWithCache = mapCheckData.url + "?t=" + new Date().getTime();
-          btnProjetoHtml = `
-            <button class="btn btn-outline" style="color: #fff; background: var(--color-primary); border-color: var(--color-primary-dark); font-weight: bold; margin-left: auto; white-space: nowrap; flex-shrink: 0;" onclick="window.showProjectMap('${urlWithCache}')">
-              <i data-lucide="map" style="width: 16px;"></i> Visualizar Projeto Urbanístico
-            </button>
-          `;
-        }
-      }
-    } catch(e) {}
+    // 15/12/2026: mapas do empreendimento num cartão próprio (Visualizar e Baixar), igual ao caso sem KMZ.
+    const btnProjetoHtml = "";
+    let cartaoMapasHtml = "";
+    try { if (window.FichaMapas && enterpriseId) cartaoMapasHtml = await window.FichaMapas.cartaoHtml(enterpriseId, unitName, blocoUnidade, enterpriseName); } catch(e) {}
     
     // Adicionar a Observação do Lote Atual e o botão (se existir)
     if (currentUnitNote || btnProjetoHtml) {
@@ -53555,7 +57196,7 @@ window.renderVizinhosTab = async function() {
             <span style="font-size: 0.85rem; color: #333; white-space: pre-wrap;">${currentUnitNote}</span>
         `;
       } else {
-        html += `<strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;">Projeto Urbanístico Disponível</strong>`;
+        html += `<strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;">Mapas do empreendimento</strong>`;
       }
       
       html += `
@@ -53565,63 +57206,46 @@ window.renderVizinhosTab = async function() {
       `;
     }
     
+    html += cartaoMapasHtml;
     html += `<div style="margin-bottom: 10px; font-size: 0.85rem; color: #64748b;">
       Raio de ${VIZINHOS_RAIO_M} m a partir do ponto KMZ de <strong>${realName}</strong> · ${neighborNumbers.length} lote(s)
     </div>`;
-    html += `<div style="border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-      <table class="crm-table" style="width: 100%; margin: 0; border: none;">
-      <thead>
-        <tr style="background-color: var(--color-primary); color: white;">
-          <th style="padding: 12px 15px; font-weight: 600;">Lote</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Distância</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Status</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Proprietário</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Telefone</th>
-          <th style="padding: 12px 15px; font-weight: 600;">E-mail</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Contrato</th>
-          <th style="padding: 12px 15px; font-weight: 600; text-align: center;">Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-    `;
-    
+    // 11/12/2026: tabela no padrão do Integra (cc-table, como Centro de custo).
+    const escV = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const seloV = (st) => {
+      const cor = st === "Vendido" ? ["#e7f6ee", "#166534"] : st === "Disponível" ? ["#e0f2fe", "#075985"] : ["#f1f5f9", "#475569"];
+      return `<span style="display:inline-block;background:${cor[0]};color:${cor[1]};padding:1px 8px;border-radius:999px;font-weight:600">${escV(st)}</span>`;
+    };
+    html += `<div class="cc-scroll" style="max-height:none">
+      <table class="cc-table">
+      <colgroup><col style="width:110px"><col style="width:74px"><col style="width:96px"><col><col style="width:120px"><col style="width:22%"><col style="width:80px"><col style="width:56px"></colgroup>
+      <thead><tr><th>Lote</th><th class="is-right">Distância</th><th class="is-center">Status</th><th>Proprietário</th><th>Telefone</th><th>E-mail</th><th class="is-center">Contrato</th><th class="is-center">Ações</th></tr></thead>
+      <tbody>`;
     for (const v of vizinhosData) {
-      let badgeColor = v.status === "Vendido" ? "#e8f5e9" : (v.status === "Disponível" ? "#e3f2fd" : "#f5f5f5");
-      let textColor = v.status === "Vendido" ? "#2e7d32" : (v.status === "Disponível" ? "#1565c0" : "#666");
-      let rowBg = v.isSameCustomer ? "background-color: #fdfaf0;" : "";
-      
-      let ownerHtml = v.customerName;
-      if (v.isSameCustomer) {
-          ownerHtml += ` <span style="background: #fff3cd; color: #856404; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; border: 1px solid #ffeeba; margin-left: 5px;">Mesmo Cliente</span>`;
-      }
-      
-      let contractHtml = v.contractNumber !== "-" ? v.contractNumber : "-";
-      let actionBtn = "";
-      if (v.customerId && v.saleId) {
-        actionBtn = `<button class="btn btn-outline btn-sm" style="padding: 4px 10px; font-size: 0.75rem; border-color: var(--color-primary); color: var(--color-primary);" onclick="window.viewCustomerCard(${v.customerId}, ${v.saleId})"><i data-lucide="external-link" style="width: 14px; margin-right: 4px;"></i> Ver Contrato</button>`;
-      }
-      
-      const distLabel = (v.dist != null && Number.isFinite(v.dist)) ? (Math.round(v.dist) + " m") : "-";
-      html += `<tr style="${rowBg}">
-        <td style="font-weight: 600; padding: 12px 15px; border-bottom: 1px solid #eee;">${v.lotNumber}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #475569; white-space: nowrap;">${distLabel}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee;"><span style="background: ${badgeColor}; color: ${textColor}; padding: 4px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 500;">${v.status}</span></td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #333;">${ownerHtml}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #555;">${v.customerPhone}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #555;">${v.customerEmail}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #555; font-weight: 500;">${contractHtml}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; text-align: center;">${actionBtn}</td>
+      const distLabel = (v.dist != null && Number.isFinite(v.dist)) ? (Math.round(v.dist) + " m") : "—";
+      const dono = escV(v.customerName && v.customerName !== "-" ? v.customerName : "—") + (v.isSameCustomer ? ` <span style="background:#fff3cd;color:#854d0e;padding:0 6px;border-radius:999px;font-weight:700;font-size:.66rem;margin-left:4px">Mesmo cliente</span>` : "");
+      const acao = v.customerId && v.saleId
+        ? `<button type="button" class="tvig-ico" title="Ver contrato" onclick="window.viewCustomerCard(${Number(v.customerId)}, ${Number(v.saleId)})"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>` : "";
+      html += `<tr${v.isSameCustomer ? ' style="background:#fdfaf0"' : ""}>
+        <td><strong>${escV(v.lotNumber)}</strong></td>
+        <td class="is-right">${distLabel}</td>
+        <td class="is-center">${seloV(v.status)}</td>
+        <td class="cc-nome" title="${escV(v.customerName)}">${dono}</td>
+        <td>${escV(v.customerPhone && v.customerPhone !== "-" ? v.customerPhone : "—")}</td>
+        <td title="${escV(v.customerEmail)}">${escV(v.customerEmail && v.customerEmail !== "-" ? v.customerEmail : "—")}</td>
+        <td class="is-center">${escV(v.contractNumber && v.contractNumber !== "-" ? v.contractNumber : "—")}</td>
+        <td class="is-center">${acao}</td>
       </tr>`;
     }
-    
+    if (!vizinhosData.length) html += `<tr><td colspan="8" class="is-center">Nenhum lote vizinho no raio de ${VIZINHOS_RAIO_M} m.</td></tr>`;
     html += `</tbody></table></div>`;
     
-    contentEl.innerHTML = html;
+    contentEl.innerHTML = seletorHtml + html;
     if (window.lucide) window.lucide.createIcons();
     
   } catch (err) {
     console.error("Erro renderizando aba de vizinhos", err);
-    contentEl.innerHTML = `<div style="padding: 20px; color: var(--color-danger); text-align: center;">Erro ao carregar os vizinhos: ${err.message}</div>`;
+    contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: var(--color-danger); text-align: center;">Erro ao carregar os vizinhos: ${err.message}</div>`;
   }
 };
 
@@ -54845,6 +58469,12 @@ window.searchRelacionamento = async function() {
             const secondaryBannerHtml = uniqueMains.length
               ? `<div style="margin:0 18px 10px;padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.85rem;font-weight:700;">Este cliente é <strong>comprador secundário</strong> no contrato. Cliente principal: ${window.escapeHtmlText(uniqueMains.join(", "))}.</div>`
               : "";
+            // 12/12/2026: o Simulador do App abre por Configurações gerais do app › Simular (botão App saiu da ficha).
+            const cabDados = customerCard ? customerCard.querySelector('.crm-card-header') : null;
+            if (cabDados) {
+              cabDados.style.display = 'flex'; cabDados.style.alignItems = 'center'; cabDados.style.justifyContent = 'space-between'; cabDados.style.gap = '10px';
+              const velho = cabDados.querySelector('#rel-sim-app'); if (velho) velho.remove();
+            }
             infoContainer.innerHTML = `
               ${secondaryBannerHtml}
               <div class="cessao-customer-grid" style="padding:16px 18px;">
@@ -55416,13 +59046,13 @@ window.searchRelacionamento = async function() {
           <td class="fila-signal-cell" data-signal="house" data-fila-key="${signalKey}" style="border-bottom: 1px solid var(--color-border); text-align: left; padding: 10px 8px; overflow: visible; white-space: normal;">${typeof window.relHouseSignalHtml === "function" ? window.relHouseSignalHtml(window._relSignalClients[signalKey]) : ""}</td>
           <td style="border-bottom: 1px solid var(--color-border); text-align: center; padding: 10px 10px;">${r.statusHTML.replace('font-size: 1rem;', 'font-size: 0.75rem;').replace('padding: 6px 14px;', 'padding: 4px 10px;')}</td>
           <td style="border-bottom: 1px solid var(--color-border); text-align: center; padding: 10px 10px; white-space: nowrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="openGestaoDocumentoMenu({customerId:'${r.openCustomerId || customerId}',contractId:'${r.contractId || ''}',titulo:'${String(r.titulo || '').replace(/'/g, "\\'")}',contractNumber:'${String(r.contrato || '').replace(/'/g, "\\'")}',customerName:'${String(r.nome || '').replace(/'/g, "\\'")}',unidade:'${String(r.unidade || '').replace(/'/g, "\\'")}',empreendimento:'${String(r.empreendimento || '').replace(/'/g, "\\'")}',status:'${String(r.statusText || '').replace(/'/g, "\\'")}'})" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
+            <button data-rel-key="${signalKey}" type="button" class="btn btn-primary btn-sm" onclick="openGestaoDocumentoMenu({customerId:'${r.openCustomerId || customerId}',contractId:'${r.contractId || ''}',titulo:'${String(r.titulo || '').replace(/'/g, "\\'")}',contractNumber:'${String(r.contrato || '').replace(/'/g, "\\'")}',customerName:'${String(r.nome || '').replace(/'/g, "\\'")}',unidade:'${String(r.unidade || '').replace(/'/g, "\\'")}',empreendimento:'${String(r.empreendimento || '').replace(/'/g, "\\'")}',status:'${String(r.statusText || '').replace(/'/g, "\\'")}'})" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
               <i data-lucide="briefcase" style="width:14px;height:14px; margin-right:4px;"></i> Gestão
             </button>
-            <button class="btn btn-secondary btn-sm" data-customer-id="${r.openCustomerId || customerId}" data-title="${r.titulo || ''}" data-name="${(r.nome || '').replace(/"/g, '&quot;')}" data-unit="${(r.unidade || '').replace(/"/g, '&quot;')}" data-cc="${String((r.unidade || '').split(' - ')[0] || '').replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
+            <button data-rel-key="${signalKey}" class="btn btn-secondary btn-sm" data-customer-id="${r.openCustomerId || customerId}" data-title="${r.titulo || ''}" data-name="${(r.nome || '').replace(/"/g, '&quot;')}" data-unit="${(r.unidade || '').replace(/"/g, '&quot;')}" data-cc="${String((r.unidade || '').split(' - ')[0] || '').replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
               <i data-lucide="file-text" style="width:14px;height:14px; margin-right:4px;"></i> Extrato
             </button>
-            <button class="btn btn-sm" onclick="openCustomerFromRelacionamento('${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}')" style="background: var(--color-primary); color: white; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; font-size: 0.75rem;">
+            <button data-rel-key="${signalKey}" class="btn btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(openCustomerFromRelacionamento, '${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}') : openCustomerFromRelacionamento('${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}')" style="background: var(--color-primary); color: white; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; font-size: 0.75rem;">
               <i data-lucide="eye" style="width:14px;height:14px; margin-right:4px;"></i> Detalhes
             </button>
           </td>
@@ -55589,6 +59219,8 @@ window._gestaoDocBloqueio = function(tipo, status) {
     return "";
   }
   if (!s) return "";
+  // 16/12/2026: cessão de direitos só com o cliente adimplente.
+  if (tipo === "cessao" && /inadimpl/.test(s)) return "A cessão de direitos só pode ser feita com o cliente adimplente.";
   if (tipo === "aditamento" && (quitado || distratado)) {
     return "O aditamento só pode ser feito em contrato ativo (status atual: " + status + ").";
   }
@@ -55982,7 +59614,7 @@ window.openOptionsEditor = function(type) {
       <button onclick="addOptionToList()" class="btn btn-primary" style="padding: 10px 18px; font-size: 0.95rem; border-radius: 8px; display: flex; align-items: center; gap: 6px; font-weight: 600;"><i data-lucide="plus" style="width: 16px; height: 16px;"></i> Adicionar</button>
     </div>
     <div style="display: flex; gap: 12px; border-top: 1px solid #f1f5f9; padding-top: 20px;">
-      <button class="btn btn-cancel" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="closeOptionsEditor()">Cancelar</button>
+      <button class="btn btn-outline" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="closeOptionsEditor()">Cancelar</button>
       <button class="btn btn-primary" style="flex: 1; padding: 10px 18px; font-size: 0.95rem; border-radius: 8px; font-weight: 600;" onclick="saveOptionsList('${type}')">Salvar Alterações</button>
     </div>
   `;
@@ -56200,8 +59832,9 @@ window.checkAndAutomatePromises = function() {
       // Ignorar canceladas
       if (occ.status === "Cancelada") return;
       
-      // Processar apenas Pendentes ou Quebradas (pois uma quebrada pode virar Cumprida se pagar)
-      if (occ.promiseStatus === "Pendente" || occ.promiseStatus === "Quebrado") {
+      // Processar apenas Pendentes ou Quebradas (pois uma quebrada pode virar Cumprida se pagar).
+      // 11/12/2026: só a promessa com boleto do Integra tem status.
+      if (window.promessaComBoleto(occ) && (occ.promiseStatus === "Pendente" || occ.promiseStatus === "Quebrado")) {
         
         // 1. Validar se pagou as parcelas prometidas
         if (occ.promisedInstallments && occ.promisedInstallments.length > 0) {
@@ -56619,7 +60252,13 @@ window.atualizarAvisoProcesso = function() {
 
 window.saveProcessNumber = function(value) {
     if (!AppState.selectedCustomerId) return;
-    const cid = String(AppState.selectedCustomerId);
+    window.gravarProcessoJudicial(AppState.selectedCustomerId, value).catch(function() {});
+};
+
+/* 11/12/2026: grava o nº do processo na ficha de qualquer cliente (usado também por Pagar reembolso › Incluir custas). */
+window.gravarProcessoJudicial = async function(customerId, value) {
+    const cid = String(customerId || "");
+    if (!cid) return;
     const texto = window.processoJudicialTexto(value);
     if (!AppState.judicialProcessNumbers) AppState.judicialProcessNumbers = {};
     AppState.judicialProcessNumbers[cid] = texto;
@@ -56628,11 +60267,11 @@ window.saveProcessNumber = function(value) {
     window._processoJudicialLido = window._processoJudicialLido || {};
     window._processoJudicialLido[cid] = true;
     if (!window.DadosCobranca) return;
-    window.DadosCobranca.tabela("processos_judiciais").gravar(cid, {
+    await window.DadosCobranca.tabela("processos_judiciais").gravar(cid, {
       customerId: cid,
       numero: texto,
       updatedAt: new Date().toISOString()
-    }, { merge: true }).catch(function() {});
+    }, { merge: true });
 };
 
 window.carregarProcessoJudicial = async function(customerId) {
@@ -57397,6 +61036,28 @@ window.enviarParaJuridico = async function(customerId, saleId) {
 // Máscara de Moeda pt-BR para campos do Distrato
 // -------------------------------------------------------
 
+// Converte um valor colado ("R$ 1.234,56", "1234,56", "1,234.56", "1500", "1500.5") em número.
+window.parseValorColado = function(txt) {
+  let t = String(txt || "").replace(/[^\d.,-]/g, "");
+  if (!t) return null;
+  const neg = t.indexOf("-") === 0; t = t.replace(/-/g, "");
+  const lc = t.lastIndexOf(","), ld = t.lastIndexOf(".");
+  const dec = Math.max(lc, ld);
+  let n;
+  if (dec < 0) n = Number(t);
+  else {
+    const sep = t[dec];
+    const casas = t.length - dec - 1;
+    const outros = (t.match(sep === "," ? /,/g : /\./g) || []).length;
+    // "1.500" ou "1,500" (3 casas, um separador só) é milhar quando o outro separador não aparece.
+    const ehMilhar = casas === 3 && outros === 1 && t.indexOf(sep === "," ? "." : ",") < 0 && sep === ".";
+    if (ehMilhar || outros > 1 && casas === 3) n = Number(t.replace(/[.,]/g, ""));
+    else n = Number(t.slice(0, dec).replace(/[.,]/g, "") + "." + t.slice(dec + 1));
+  }
+  if (!Number.isFinite(n)) return null;
+  return Math.round((neg ? -n : n) * 100) / 100;
+};
+
 function applyDistratoCurrencyMask() {
   // Formata enquanto o usuário digita
   function maskCurrencyInput(el) {
@@ -57430,8 +61091,10 @@ function applyDistratoCurrencyMask() {
 
     el._currencyKeydownHandler = function(e) {
       // Permitir: backspace, delete, tab, arrows, home, end
-      const allowed = ['Backspace','Delete','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'];
+      const allowed = ['Backspace','Delete','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter'];
       if (allowed.includes(e.key)) return;
+      // Ctrl/Cmd + C, V, X, A, Z: copiar, colar, recortar, selecionar tudo, desfazer.
+      if (e.ctrlKey || e.metaKey) return;
       // Só deixar dígitos
       if (!/^[0-9]$/.test(e.key)) {
         e.preventDefault();
@@ -57442,6 +61105,18 @@ function applyDistratoCurrencyMask() {
     el.removeAttribute('oninput');
     el.addEventListener('keydown', el._currencyKeydownHandler);
     el.addEventListener('input', el._currencyMaskHandler);
+    if (!el._currencyPasteHandler) {
+      el._currencyPasteHandler = function(e) {
+        const txt = (e.clipboardData || window.clipboardData) ? (e.clipboardData || window.clipboardData).getData('text') : '';
+        const n = window.parseValorColado(txt);
+        e.preventDefault();
+        if (n == null) return;
+        this.value = Math.max(0, n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        calculateDistrato();
+      };
+      el.addEventListener('paste', el._currencyPasteHandler);
+      el.addEventListener('focus', function() { try { this.select(); } catch (_) {} });
+    }
 
     // Inicializar com 0,00 se ainda for "0"
     if (el.value === '0' || el.value === '') {
@@ -58613,6 +62288,7 @@ window.SYNC_KEYS = [
     "crm_moura_alcada_distrato",
     "crm_honorarios_internos_pct",
     "crm_compromissario_configs",
+    "crm_compromissario_assoc_configs",
     "crm_compromissario_cessao_v1",
     "crm_compromissario_empreendimentos_v1",
     "crm_compras_prazo_lancamento_v1",
@@ -59513,7 +63189,7 @@ window.syncGlobalConfigFromFirebase = async function() {
                     }
                     return;
                 }
-                if (k === "crm_compromissario_configs" && typeof window.mergeCompromissarioConfigs === "function") {
+                if ((k === "crm_compromissario_configs" || k === "crm_compromissario_assoc_configs") && typeof window.mergeCompromissarioConfigs === "function") {
                     const merged = window.mergeCompromissarioConfigs(localStorage.getItem(k), globalData[k] || "{}");
                     if (merged && merged !== (localStorage.getItem(k) || "")) {
                         _originalSetItem.call(localStorage, k, merged);
@@ -60034,6 +63710,17 @@ window.forceUploadLocalConfig = async function(silent = true, opcoes) {
               payload.crm_compromissario_configs = cloud.crm_compromissario_configs;
             }
           }
+          if (payload.crm_compromissario_assoc_configs || cloud.crm_compromissario_assoc_configs) {
+            if (typeof window.mergeCompromissarioConfigs === "function") {
+              payload.crm_compromissario_assoc_configs = window.mergeCompromissarioConfigs(
+                payload.crm_compromissario_assoc_configs || "{}",
+                cloud.crm_compromissario_assoc_configs || "{}"
+              );
+              try { _originalSetItem.call(localStorage, "crm_compromissario_assoc_configs", payload.crm_compromissario_assoc_configs); } catch (e) {}
+            } else if (!payload.crm_compromissario_assoc_configs && cloud.crm_compromissario_assoc_configs) {
+              payload.crm_compromissario_assoc_configs = cloud.crm_compromissario_assoc_configs;
+            }
+          }
           if (payload.crm_compromissario_cessao_v1 || cloud.crm_compromissario_cessao_v1) {
             if (typeof window.mergeCompromissarioCessao === "function") {
               payload.crm_compromissario_cessao_v1 = window.mergeCompromissarioCessao(
@@ -60462,6 +64149,16 @@ localStorage.setItem = function(key, value) {
                           payload.crm_compromissario_configs = cloud.crm_compromissario_configs;
                         }
                       }
+                      if (payload.crm_compromissario_assoc_configs || cloud.crm_compromissario_assoc_configs) {
+                        if (typeof window.mergeCompromissarioConfigs === "function") {
+                          payload.crm_compromissario_assoc_configs = window.mergeCompromissarioConfigs(
+                            payload.crm_compromissario_assoc_configs || "{}",
+                            cloud.crm_compromissario_assoc_configs || "{}"
+                          );
+                        } else if (!payload.crm_compromissario_assoc_configs && cloud.crm_compromissario_assoc_configs) {
+                          payload.crm_compromissario_assoc_configs = cloud.crm_compromissario_assoc_configs;
+                        }
+                      }
                       if (payload.crm_compromissario_cessao_v1 || cloud.crm_compromissario_cessao_v1) {
                         if (typeof window.mergeCompromissarioCessao === "function") {
                           payload.crm_compromissario_cessao_v1 = window.mergeCompromissarioCessao(
@@ -60749,8 +64446,12 @@ window.calculateSimpleRenegotiation = function(prefix = '') {
     let rawValue = parseFloat(valEl ? valEl.value : 0) || 0;
     let numInst = parseInt(instEl ? instEl.value : 3) || 3;
 
-    if (numInst > 5) { numInst = 5; if(instEl) instEl.value = 5; }
-    if (numInst < 3) { numInst = 3; if(instEl) instEl.value = 3; }
+    // 11/12/2026: condição especial libera de 1 a 60 parcelas e qualquer entrada (com motivo obrigatório).
+    const espEl = document.getElementById(prefix + 'reneg-especial');
+    const especial = !!(espEl && espEl.checked);
+    const maxInst = especial ? 60 : 5, minInst = especial ? 1 : 3;
+    if (instEl && instEl.value !== '' && numInst > maxInst) { numInst = maxInst; instEl.value = maxInst; }
+    if (instEl && instEl.value !== '' && numInst < minInst) { numInst = minInst; instEl.value = minInst; }
 
     let sinalPct = 0;
     let sinalRs = 0;
@@ -60763,7 +64464,9 @@ window.calculateSimpleRenegotiation = function(prefix = '') {
         sinalPct = totalDebt > 0 ? (sinalRs / totalDebt) * 100 : 0;
     }
 
-    if (fbEl) {
+    if (fbEl && especial) {
+        fbEl.innerHTML = `<span style="color: #b45309;">Condição especial: entrada ${sinalPct.toFixed(1)}% · ${numInst} parcela${numInst > 1 ? 's' : ''} (fora da regra padrão de 30–50% e 3 a 5 parcelas).</span>`;
+    } else if (fbEl) {
         if (sinalPct < 30 || sinalPct > 50) {
             fbEl.innerHTML = `<span style="color: red;">Atenção: A entrada (${sinalPct.toFixed(1)}%) está fora da margem de 30% a 50%.</span>`;
         } else {
@@ -60780,8 +64483,18 @@ window.calculateSimpleRenegotiation = function(prefix = '') {
 
     if (debtEl) debtEl.textContent = totalDebt.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     if (convertedEl) convertedEl.textContent = sinalRs.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + ` (${sinalPct.toFixed(1)}%)`;
-    if (saldoEl) saldoEl.textContent = saldo.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    if (saldoEl) saldoEl.textContent = saldo.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + (saldo <= 0.009 && totalDebt > 0 ? ' · pagamento à vista' : '');
     if (instValEl) instValEl.textContent = parcelaVal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+};
+
+/** Desmarca a condição especial (ao trocar de fase ou depois de gravar). */
+window.renegLimparEspecial = function(prefix = '') {
+    const c = document.getElementById(prefix + 'reneg-especial');
+    const m = document.getElementById(prefix + 'reneg-especial-motivo');
+    const row = document.getElementById(prefix + 'reneg-especial-motivo-row');
+    if (c) c.checked = false;
+    if (m) m.value = '';
+    if (row) row.style.display = 'none';
 };
 
 window.applyRenegotiationText = function(prefix = '') {
@@ -60815,9 +64528,17 @@ window.applyRenegotiationText = function(prefix = '') {
         sinalPct = totalDebt > 0 ? (sinalRs / totalDebt) * 100 : 0;
     }
 
-    if (sinalPct < 30 || sinalPct > 50) {
-        alert('O valor da entrada deve ficar entre 30% e 50% do total em atraso para poder gerar a proposta.');
+    const espEl = document.getElementById(prefix + 'reneg-especial');
+    const especial = !!(espEl && espEl.checked);
+    const motivoEsp = ((document.getElementById(prefix + 'reneg-especial-motivo') || {}).value || '').trim();
+    if (especial) {
+        if (!motivoEsp) { alert('Informe o motivo da condição especial de renegociação.'); return false; }
+        numInst = Math.max(1, Math.min(60, numInst));
+    } else if (sinalPct < 30 || sinalPct > 50) {
+        alert('O valor da entrada deve ficar entre 30% e 50% do total em atraso para poder gerar a proposta. Para outra condição, marque "Condição especial de renegociação".');
         return false;
+    } else {
+        numInst = Math.max(3, Math.min(5, numInst));
     }
     
     if (!sinalDateRaw) {
@@ -60849,8 +64570,15 @@ window.applyRenegotiationText = function(prefix = '') {
     const strParcelaVal = parcelaVal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const strVincendaVal = valorVincenda.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-    let msg = `entrada de ${strPct} no valor de ${strRs} + \n`;
-    msg += `${numInst} parcelas fixas de ${strParcelaVal} com primeiro vencimento para ${sinalDateStr}`;
+    let msg = '';
+    if (saldo <= 0.009) {
+        msg = `entrada de ${strPct} no valor de ${strRs} à vista, com vencimento em ${sinalDateStr}`;
+    } else {
+        msg = `entrada de ${strPct} no valor de ${strRs} + \n`;
+        msg += numInst === 1
+            ? `1 parcela de ${strParcelaVal} com vencimento em ${sinalDateStr}`
+            : `${numInst} parcelas fixas de ${strParcelaVal} com primeiro vencimento para ${sinalDateStr}`;
+    }
     
     if (numVincendas > 0) {
         msg += ` + \n${numVincendas} parcelas vincendas de ${strVincendaVal} com primeiro vencimento para ${dataVincendaStr}`;
@@ -60859,10 +64587,13 @@ window.applyRenegotiationText = function(prefix = '') {
     if (textEl) {
         const rawObs = (textEl.value || '').trim();
         let observation = rawObs;
-        if (/^entrada de /i.test(rawObs)) {
+        if (/^(entrada de |CONDIÇÃO ESPECIAL)/i.test(rawObs)) {
             observation = rawObs.split(/\n\s*\n/).slice(1).join('\n\n').trim();
         }
 
+        if (especial) {
+            msg = `CONDIÇÃO ESPECIAL DE RENEGOCIAÇÃO — motivo: ${motivoEsp}\n` + msg;
+        }
         textEl.value = observation ? `${msg}\n\n${observation}` : msg;
         if (typeof window.validateOccurrenceForm === 'function' && prefix === '') {
             window.validateOccurrenceForm();

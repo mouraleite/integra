@@ -258,6 +258,7 @@ const ConfigUsersApp = {
       || savedPerms.sub_fin_finan_financiamento_acessar === true
       || savedPerms.sub_fin_finan_financiamento_visualizar === true
       || savedPerms.sub_fin_finan_financiamento_editar === true
+      || ["acessar", "visualizar", "editar"].some((a) => savedPerms["sub_fin_finan_potencial_" + a] === true)
     )) {
       savedPerms.mod_financiamento = true;
       savedPerms.sub_financiamento_geral = true;
@@ -284,6 +285,10 @@ const ConfigUsersApp = {
     ["acessar", "visualizar", "editar"].forEach((flag) => {
       if (savedPerms["sub_viab_geral_config_" + flag] == null && savedPerms["sub_cfg_apoio_premissas_viabilidade_" + flag] === true) savedPerms["sub_viab_geral_config_" + flag] = true;
     });
+    if (!savedPerms.mod_registro && Object.keys(savedPerms).some((k) => savedPerms[k] === true && k.indexOf("sub_fin_cr_scod_") === 0)) {
+      savedPerms.mod_registro = true;
+      savedPerms.sub_reg_geral = true;
+    }
     if (!savedPerms.mod_viabilidade && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
       k.indexOf("sub_orion_geral_viabilidades_") === 0 || k.indexOf("sub_orion_geral_acompanhamento_") === 0 || k.indexOf("sub_viab_geral_config_") === 0
     ))) {
@@ -440,6 +445,29 @@ const ConfigUsersApp = {
     return changed;
   },
 
+  /** 17/12/2026 (Israel): módulos na mesma ordem do menu lateral (lê os grupos do menu). O que não está no menu
+      (ex.: Configurações gerais do app) fica junto do vizinho da lista; sem menu na página, mantém a ordem da lista. */
+  modulosNaOrdemDoMenu() {
+    const lista = this.modules || [];
+    const pos = {};
+    document.querySelectorAll(".nav-item.nav-group[data-module]").forEach((el, n) => {
+      const k = el.getAttribute("data-module");
+      if (k && pos[k] == null) pos[k] = n;
+    });
+    if (!Object.keys(pos).length) return lista.slice();
+    let ult = -1;
+    const rank = lista.map((m, i) => {
+      if (pos[m.key] != null) { ult = pos[m.key]; return [pos[m.key], 0, i]; }
+      return [ult, 1, i];
+    });
+    // Sem lugar no menu: entra logo antes do próximo módulo que tem (ex.: "Configurações gerais do app" antes de "Configurações gerais").
+    for (let i = rank.length - 1, prox = Infinity; i >= 0; i--) {
+      if (rank[i][1] === 0) prox = rank[i][0];
+      else rank[i] = [prox, -1, i];
+    }
+    return lista.map((m, i) => [m, rank[i]]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || a[1][2] - b[1][2]).map((x) => x[0]);
+  },
+
   modules: [
     {
       name: "Engenharia", icon: "hard-hat", key: "mod_eng",
@@ -454,6 +482,14 @@ const ConfigUsersApp = {
     {
       name: "Projetos", icon: "folder", key: "mod_projetos", direct: true,
       submodules: []
+    },
+    {
+      // Registro (17/12/2026): Scod saiu de Financeiro › Contas a Receber. A chave continua sub_fin_cr_scod_*,
+      // para quem já tinha o Scod não perder o acesso.
+      name: "Registro", icon: "stamp", key: "mod_registro",
+      submodules: [{ name: "Registro", key: "sub_reg_geral", actions: [
+        { id: "scod", label: "Scod", permBase: "sub_fin_cr_scod" }
+      ] }]
     },
     {
       // Viabilidade (09/12/2026): saiu do Órion e de Projetos. As chaves de Viabilidades e Acompanhamento continuam as
@@ -475,6 +511,7 @@ const ConfigUsersApp = {
         { id: "dashboard", label: "Dashboard", permBase: "sub_compras_geral_dashboard" },
         { id: "controle_financeiro", label: "Controle financeiro", permBase: "sub_compras_geral_controle_financeiro" },
         { id: "previsoes", label: "Follow-up de previsões", permBase: "sub_compras_geral_previsoes" },
+        { id: "aprovacoes", label: "Aprovações (pedidos e medições)", permBase: "sub_compras_geral_aprovacoes" },
         { id: "config", label: "Configurações", permBase: "sub_compras_geral_config" }
       ] }]
     },
@@ -487,7 +524,7 @@ const ConfigUsersApp = {
             { id: "dashboard", label: "Dashboard", permBase: "sub_fin_cr_dashboard" },
             { id: "fila_cobranca", label: "Fila de Cobrança" },
             { id: "importar_acionamentos", label: "Importar acionamentos" },
-            { id: "central_email", label: "Central de e-mail" },
+            { id: "central_email", label: "Central de Comunicados" },
             { id: "agenda", label: "Agenda do Operador" },
             { id: "zero_paid", label: "Clientes 0% Pago" },
             { id: "notificacoes", label: "Notificações" },
@@ -496,7 +533,6 @@ const ConfigUsersApp = {
             { id: "recebimentos_webro", label: "Recebimentos Webro" },
             { id: "remessa_avulsa", label: "Remessa avulsa", permBase: "sub_fin_cr_remessa_avulsa" },
             { id: "honorarios_externos", label: "Honorários externos", permBase: "sub_fin_cr_honorarios_externos" },
-            { id: "scod", label: "Scod" },
             { id: "relatorios", label: "Relatórios" },
             { id: "configuracoes", label: "Configurações" }
           ]
@@ -566,6 +602,7 @@ const ConfigUsersApp = {
       name: "Financiamento", icon: "landmark", key: "mod_financiamento",
       submodules: [{ name: "Financiamento", key: "sub_financiamento_geral", actions: [
         { id: "financiamento", label: "Financiamento", permBase: "sub_fin_finan_financiamento" },
+        { id: "potencial", label: "Financiamentos em potencial", permBase: "sub_fin_finan_potencial" },
         { id: "config", label: "Configurações", permBase: "sub_financiamento_geral_config" }
       ] }]
     },
@@ -574,6 +611,7 @@ const ConfigUsersApp = {
       submodules: [{ name: "Contábil", key: "sub_contabil_geral", actions: [
         { id: "demonstracoes", label: "DRE e Balanço", permBase: "sub_contabil_geral_demonstracoes" },
         { id: "organograma", label: "Organograma Societário", permBase: "sub_contabil_geral_organograma" },
+        { id: "carteira", label: "Mapa societário (carteira)", permBase: "sub_contabil_geral_carteira" },
         { id: "config", label: "Configurações", permBase: "sub_contabil_geral_config" }
       ] }]
     },
@@ -582,7 +620,8 @@ const ConfigUsersApp = {
       submodules: [{ name: "Jurídico", key: "sub_jur_geral", actions: [
         { id: "cobranca_sub_judice", label: "Cobrança Sub judice", permBase: "sub_fin_cr_sub_judice" },
         { id: "mapa_juridico", label: "Mapa Jurídico", permBase: "sub_jur_geral_mapa_juridico" },
-        { id: "processo_contra", label: "Novo processo", permBase: "sub_jur_geral_processo_contra" },
+        { id: "processo_contra", label: "Processos", permBase: "sub_jur_geral_processo_contra" },
+        { id: "circularizacao", label: "Circularização auditoria", permBase: "sub_jur_geral_circularizacao" },
         { id: "pagar_reembolso", label: "Pagar reembolso", permBase: "sub_fin_cr_pagar_reembolso" },
         { id: "reintegracao_posse", label: "Reintegração de posse", permBase: "sub_jur_geral_reintegracao_posse" },
         { id: "configuracoes", label: "Configurações", permBase: "sub_jur_geral_configuracoes" }
@@ -611,6 +650,21 @@ const ConfigUsersApp = {
         { id: "orcado_realizado", label: "Orçado × Realizado" },
         { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
         { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
+      ] },
+      // Orçamento e Forecast, 16/12/2026: seção própria da proposta; até a validação só administradores.
+      // A seção no menu (secao) e cada item têm permissão própria: sub_orion_novo_<id>_acessar.
+      { name: "Orçamento e Forecast", key: "sub_orion_novo", actions: [
+        { id: "secao", label: "Ver a seção Orçamento e Forecast no menu" },
+        { id: "minha_area", label: "Painel da área" },
+        { id: "ciclos", label: "Calendário e ciclos" },
+        { id: "editar_ciclos", label: "Calendário e ciclos: criar, editar, fechar e reabrir" },
+        { id: "lancamento", label: "Elaborar orçamento e forecast" },
+        { id: "aprovar", label: "Aprovações" },
+        { id: "central", label: "Painel da Controladoria" },
+        // 18/12/2026: orçamento de pessoal por pessoa. Edita e vê nomes só quem é do departamento Pessoas (ou administrador).
+        { id: "pessoal", label: "Pessoas: quadro de pessoas, premissas de pessoal e orçamento de pessoal detalhado" },
+        // 18/12/2026: carteira, vendas novas, impostos, repasse e distribuição calculados pelo Integra (Controladoria).
+        { id: "resultado", label: "Receitas e resultado (carteira, vendas novas, impostos, repasse e distribuição)" }
       ] }]
     },
     {
@@ -627,7 +681,8 @@ const ConfigUsersApp = {
     {
       name: "Gerencial", icon: "briefcase", key: "mod_gerencial",
       submodules: [
-        { name: "Prestação contas Ellenco", key: "sub_part_geral", actions: [{ id: "participacoes", label: "Prestação contas Ellenco" }] }
+        { name: "Prestação contas Ellenco", key: "sub_part_geral", actions: [{ id: "participacoes", label: "Prestação contas Ellenco" }] },
+        { name: "Carteira de recebíveis", key: "sub_ger_carteira", actions: [{ id: "carteira", label: "Carteira de recebíveis", permBase: "sub_ger_geral_carteira" }] }
       ]
     },
     {
@@ -638,7 +693,20 @@ const ConfigUsersApp = {
         { name: "Condições de Pagamento", key: "sub_com_condicoes", actions: [{ id: "condicoes_pagamento", label: "Condições de Pagamento", permBase: "sub_com_geral_condicoes_pagamento" }] },
         { name: "Controle de comissão", key: "sub_com_comissao", actions: [{ id: "controle_comissao", label: "Controle de comissão", permBase: "sub_com_geral_controle_comissao" }] },
         { name: "Posição de estoque", key: "sub_com_estoque", actions: [{ id: "estoque", label: "Posição de estoque", permBase: "sub_com_geral_estoque" }] },
-        { name: "Tabelas vigentes", key: "sub_com_tabelas", actions: [{ id: "tabelas_vigentes", label: "Tabelas vigentes", permBase: "sub_com_geral_tabelas_vigentes" }] }
+        { name: "Tabelas vigentes", key: "sub_com_tabelas", actions: [{ id: "tabelas_vigentes", label: "Tabelas vigentes", permBase: "sub_com_geral_tabelas_vigentes" }] },
+        { name: "Budget comercial", key: "sub_com_budget", actions: [{ id: "budget", label: "Budget comercial", permBase: "sub_com_geral_budget" }] },
+        { name: "Configurações do budget", key: "sub_com_budget_config", actions: [{ id: "budget_config", label: "Configurações do budget comercial", permBase: "sub_com_geral_budget_config" }] }
+      ]
+    },
+    {
+      name: "SDR", icon: "radar", key: "mod_sdr",
+      submodules: [
+        { name: "Painel do SDR", key: "sub_sdr_painel", actions: [{ id: "painel", label: "Painel do SDR", permBase: "sub_sdr_geral_painel" }] },
+        { name: "Reativação de carteira", key: "sub_sdr_reativacao", actions: [{ id: "reativacao", label: "Reativação de carteira", permBase: "sub_sdr_geral_reativacao" }] },
+        { name: "Oportunidades de revenda", key: "sub_sdr_revenda", actions: [{ id: "revenda", label: "Oportunidades de revenda (quitaram o lote)", permBase: "sub_sdr_geral_revenda" }] },
+        { name: "Vendas SDR", key: "sub_sdr_vendas", actions: [{ id: "vendas", label: "Vendas SDR (reservas e vendas de origem SDR)", permBase: "sub_sdr_geral_vendas" }] },
+        { name: "Fila de espera", key: "sub_sdr_fila", actions: [{ id: "fila", label: "Fila de espera (aviso de lote disponível)", permBase: "sub_sdr_geral_fila" }] },
+        { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] }
       ]
     },
     {
@@ -656,7 +724,9 @@ const ConfigUsersApp = {
         { name: "Buscar Cliente", key: "sub_rel_busca", actions: [{ id: "buscar_cliente", label: "Buscar Cliente", permBase: "sub_rel_geral_buscar_cliente" }] },
         { name: "Documentos para assinar", key: "sub_rel_docs", actions: [{ id: "documentos_assinar", label: "Documentos para assinar", permBase: "sub_rel_geral_documentos_assinar" }] },
         { name: "Registro", key: "sub_rel_registro", actions: [{ id: "registro", label: "Registro", permBase: "sub_rel_geral_registro" }] },
+        { name: "Pedidos do app", key: "sub_rel_pedidos_app", actions: [{ id: "pedidos_app", label: "Pedidos do app (Área do cliente)", permBase: "sub_rel_geral_pedidos_app" }] },
         { name: "Previsão de obras", key: "sub_rel_previsao_obras", actions: [{ id: "previsao_obras", label: "Previsão de obras", permBase: "sub_rel_geral_previsao_obras" }] },
+        { name: "Análise Conecta", key: "sub_rel_base_conhecimento", actions: [{ id: "base_conhecimento", label: "Análise Conecta (monitor do Conecta)", permBase: "sub_rel_geral_base_conhecimento" }] },
         { name: "Imagem de Satélite", key: "sub_rel_satelite", actions: [{ id: "imagem_satelite", label: "Imagem de Satélite", permBase: "sub_rel_geral_imagem_satelite" }] }
       ]
     },
@@ -672,16 +742,28 @@ const ConfigUsersApp = {
       submodules: [
         { name: "Auditoria do Sistema", key: "sub_seg_aud", actions: [
           { id: "auditoria", label: "Auditoria do Sistema", permBase: "sub_seg_geral_auditoria" },
+          { id: "mapa_processos", label: "Mapa de processos", permBase: "sub_seg_geral_mapa_processos" },
           { id: "auditoria_login", label: "Auditoria do Login Sienge", permBase: "sub_seg_geral_auditoria_login" },
           { id: "consumo_api", label: "Consumo de API", permBase: "sub_seg_geral_consumo_api" },
           { id: "usuarios_online", label: "Usuários online", permBase: "sub_seg_geral_usuarios_online" },
-          { id: "alertas_popup", label: "Alertas automáticos", permBase: "sub_seg_geral_alertas_popup" }
+          { id: "alertas_popup", label: "Alertas automáticos", permBase: "sub_seg_geral_alertas_popup" },
+          { id: "saude_rotinas", label: "Saúde das rotinas", permBase: "sub_seg_geral_saude_rotinas" }
         ] }
       ]
     },
     {
       name: "Suporte", icon: "headphones", key: "mod_suporte",
-      submodules: [{ name: "Suporte", key: "sub_suporte_geral", actions: [{ id: "chamados", label: "Suporte" }] }]
+      submodules: [{ name: "Suporte", key: "sub_suporte_geral", actions: [
+        { id: "chamados", label: "Suporte interno (pedidos das pessoas)" },
+        { id: "agente", label: "Suporte agente (perguntas que o bot não soube + melhorias)", permBase: "sub_seg_geral_roadmap" }
+      ] }]
+    },
+    {
+      // 16/12/2026: o menu "Configurações gerais do app" (app de gestão e do cliente) passa a ter permissão própria.
+      name: "Configurações gerais do app", icon: "smartphone", key: "mod_cfg_app_cliente",
+      submodules: [{ name: "App", key: "sub_cfg_app_geral", actions: [
+        { id: "geral", label: "Configurações gerais do app (segurança, assistente, base de conhecimento)" }
+      ] }]
     },
     {
       name: "Configurações gerais", icon: "settings-2", key: "mod_cfg",
@@ -787,6 +869,7 @@ const ConfigUsersApp = {
     if (!Array.isArray(this.profiles) || !this.profiles.length) {
       this.profiles = [
         { id: "admin", name: "ADMINISTRADOR" },
+        { id: "admin_principal", name: "ADMINISTRADOR PRINCIPAL" },
         { id: "operador_cobranca", name: "OPERADOR COBRANÇA" },
         { id: "operador_cobranca_back_office", name: "OPERADOR COBRANÇA BACK OFFICE" },
         { id: "operador_cobranca_terceirizado", name: "OPERADOR COBRANÇA TERCEIRIZADO" },
@@ -1115,6 +1198,8 @@ const ConfigUsersApp = {
     if (!Array.isArray(this.profiles)) this.profiles = [];
     const norm = (name) => String(name || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/&/g, " E ").replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
     const extras = [
+      // 13/12/2026: mesmos acessos do ADMINISTRADOR; só ele recebe os pop-ups de alerta do administrador.
+      { id: "admin_principal", name: "ADMINISTRADOR PRINCIPAL", match: (n) => n === "ADMINISTRADOR PRINCIPAL" },
       { id: "operador_cobranca_back_office", name: "OPERADOR COBRANÇA BACK OFFICE", match: (n) => n.includes("OPERADOR COBRANCA") && (n.includes("BACK OFFICE") || n.includes("BACKOFFICE") || /\bBACK\b/.test(n)) },
       { id: "operador_cobranca_terceirizado", name: "OPERADOR COBRANÇA TERCEIRIZADO", match: (n) => n.includes("OPERADOR COBRANCA") && n.includes("TERCEIRIZ") },
       { id: "time_relacionamento", name: "TIME RELACIONAMENTO", match: (n) => n === "TIME RELACIONAMENTO" || (n.includes("TIME") && n.includes("RELACIONAMENTO")) },
@@ -1195,7 +1280,7 @@ const ConfigUsersApp = {
       const blob = String((u && u.name) || "") + " " + String((u && u.sienge_user) || "") + " " + String((u && u.email) || "");
       if (!/LUCELIA/i.test(blob)) return;
       const n = String(u.profile_name || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      if (n === "ADMINISTRADOR") return;
+      if (n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL") return;
       if (u.profile_name !== targetName) {
         u.profile_name = targetName;
         changed = true;
@@ -1243,7 +1328,7 @@ const ConfigUsersApp = {
           style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.95rem;text-transform:uppercase;"
           value="${String(defaultValue).replace(/"/g, "&quot;")}">
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
-          <button type="button" class="btn btn-cancel" onclick="ConfigUsersApp.closeProfileNameModal()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="ConfigUsersApp.closeProfileNameModal()">Cancelar</button>
           <button type="button" class="btn btn-primary" onclick="ConfigUsersApp.confirmProfileNameModal()">
             <i data-lucide="check" style="width:14px;height:14px;"></i> ${confirmLabel}
           </button>
@@ -1324,7 +1409,7 @@ const ConfigUsersApp = {
   },
 
   editProfile(id) {
-    if (id === "admin") return;
+    if (id === "admin" || id === "admin_principal") return;
     const profile = this.profiles.find(p => p.id === id);
     if (!profile) return;
 
@@ -1357,7 +1442,7 @@ const ConfigUsersApp = {
   },
 
   duplicateProfile(sourceId) {
-     if (sourceId === "admin") {
+     if (sourceId === "admin" || sourceId === "admin_principal") {
          alert("Operação bloqueada: Por medidas de segurança, não é permitido copiar o perfil de Administrador.");
          return;
      }
@@ -1406,7 +1491,7 @@ const ConfigUsersApp = {
   },
 
   async deleteProfile(id) {
-     if (id === "admin") {
+     if (id === "admin" || id === "admin_principal") {
          alert("Não é possível excluir o perfil de Administrador.");
          return;
      }
@@ -1807,7 +1892,7 @@ const ConfigUsersApp = {
             <div style="display: flex; gap: 16px; margin-bottom: 16px;">
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">Nome Completo</label>
-                  <input type="text" id="umodal-name" value="${user ? user.name : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
+                  <input type="text" id="umodal-name" value="${user ? user.name : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="text-transform: uppercase; width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
                </div>
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">E-mail Corporativo</label>
@@ -1959,7 +2044,7 @@ const ConfigUsersApp = {
             <div style="margin-bottom: 16px; display: flex; gap: 16px;">
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">Gestor Imediato (Nome)</label>
-                  <input type="text" id="umodal-manager-name" placeholder="Ex: Joao Silva" value="${user ? (user.manager_name||'') : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
+                  <input type="text" id="umodal-manager-name" placeholder="Ex: Joao Silva" value="${user ? (user.manager_name||'') : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="text-transform: uppercase; width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
                </div>
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">Gestor Imediato (E-mail)</label>
@@ -2014,7 +2099,8 @@ const ConfigUsersApp = {
   },
 
   async saveUserModal(userId, userEmail = null) {
-      const name = document.getElementById('umodal-name').value.trim();
+      // 15/12/2026: nome sempre em MAIÚSCULA ao salvar (mesmo se digitado em minúscula).
+      const name = document.getElementById('umodal-name').value.trim().replace(/\s+/g, ' ').toUpperCase();
       const email = document.getElementById('umodal-email').value.trim();
       const loginEmailEl = document.getElementById('umodal-login-email');
       const loginEmail = loginEmailEl ? loginEmailEl.value.trim().toLowerCase() : '';
@@ -2025,12 +2111,12 @@ const ConfigUsersApp = {
       if (profileName) {
         try { await this.ensureProfileNamed(profileName); } catch (e) {}
       }
-      let managerName = document.getElementById('umodal-manager-name').value.trim();
+      let managerName = document.getElementById('umodal-manager-name').value.trim().replace(/\s+/g, ' ').toUpperCase();
       let managerEmail = document.getElementById('umodal-manager-email').value.trim();
       if (this.ehTimeRelacionamento(profileName)) {
         const sup = this.supervisorRelacionamento();
         if (sup) {
-          if (!managerName) managerName = String(sup.name || "").trim();
+          if (!managerName) managerName = String(sup.name || "").trim().toUpperCase();
           if (!managerEmail) managerEmail = String(sup.email || "").trim();
         }
       }
@@ -2191,7 +2277,7 @@ const ConfigUsersApp = {
     const name = String(profileName || "").trim();
     const profile = (this.profiles || []).find((p) => String(p && p.name || "").trim() === name);
     const id = profile ? profile.id : name;
-    const isAdmin = String(id) === "admin"
+    const isAdmin = String(id) === "admin" || String(id) === "admin_principal"
       || (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(name));
     let perms = {};
     try { perms = Object.assign({}, this.getProfilePermsObject(id) || {}); } catch (e) { perms = {}; }
@@ -2324,7 +2410,7 @@ const ConfigUsersApp = {
             <label for="cfg-mod-modulo" class="ml-emp-filter-label">Módulo</label>
             <select id="cfg-mod-modulo" class="form-control" onchange="ConfigUsersApp.setModPick('module', this.value)">
               ${opt("", "Selecione", !pick.module)}
-              ${(this.modules || []).map((m) => opt(m.key, m.name, pick.module === m.key)).join("")}
+              ${this.modulosNaOrdemDoMenu().map((m) => opt(m.key, m.name, pick.module === m.key)).join("")}
             </select>
           </div>
           <div>
@@ -2495,7 +2581,7 @@ const ConfigUsersApp = {
        return `<option value="${p.id}" ${isSelected ? 'selected' : ''}>${p.name}</option>`;
     }).join('');
     
-    const adminHidden = this.selectedProfile === 'admin' ? 'visibility: hidden;' : '';
+    const adminHidden = (this.selectedProfile === 'admin' || this.selectedProfile === 'admin_principal') ? 'visibility: hidden;' : '';
     const actionBtns = `
       <div style="display: flex; gap: 2px;">
          <button type="button" class="tvig-ico" onclick="ConfigUsersApp.duplicateProfile('${this.selectedProfile}')" title="Duplicar perfil (copiar permissões)">
@@ -2521,7 +2607,7 @@ const ConfigUsersApp = {
     let savedPerms = this.getProfilePermsObject(this.selectedProfile);
     this.hydrateSubmoduleFlags(savedPerms);
     
-    const isAdmin = this.selectedProfile === 'admin';
+    const isAdmin = this.selectedProfile === 'admin' || this.selectedProfile === 'admin_principal';
 
     // Admin always has all permissions forced
     if (isAdmin) {
@@ -2539,7 +2625,7 @@ const ConfigUsersApp = {
       });
     }
 
-    const modulesHtml = this.view !== "perfis" ? "" : this.modules.map(mod => {
+    const modulesHtml = this.view !== "perfis" ? "" : this.modulosNaOrdemDoMenu().map(mod => {
       const isModChecked = savedPerms[mod.key] ? 'checked' : '';
       const modDisabledAttr = isAdmin ? 'disabled' : '';
       const direct = !!mod.direct || !(mod.submodules || []).length;
@@ -2960,7 +3046,7 @@ const ConfigUsersApp = {
 
     window.syncConfiguracoesPermAliases(perms);
     
-    const isAdmin = this.selectedProfile === 'admin';
+    const isAdmin = this.selectedProfile === 'admin' || this.selectedProfile === 'admin_principal';
     if (isAdmin) return; // Se for admin, ignora a lógica de cascata no click pois já é bloqueado
     
     // Atualização visual das checkboxes e labels via DOM para evitar re-render da tela (que fecharia as sanfonas)
@@ -3036,7 +3122,7 @@ const ConfigUsersApp = {
       alert("As marcações da tela vieram vazias, então as permissões já salvas deste perfil foram mantidas. Abra o perfil de novo, marque os módulos e clique em Salvar Permissões.");
       return;
     }
-    if (this.selectedProfile !== "admin" && totalEdit > 0 && checkedEdit === totalEdit) {
+    if (this.selectedProfile !== "admin" && this.selectedProfile !== "admin_principal" && totalEdit > 0 && checkedEdit === totalEdit) {
       alert("Acesso Negado: Não é permitido criar um perfil com permissão de edição em todas as funcionalidades. Perfil com edição irrestrita é um privilégio exclusivo do Administrador.");
       return;
     }

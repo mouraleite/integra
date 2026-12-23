@@ -14,6 +14,12 @@
 
   const INDICES = ["REAL", "IGP-M", "IPCA", "INCC", "INPC", "IPC-DI"];
   const DIAS_MENSAL = ["10", "15", "20"];
+  // 17/12/2026: DadosNucleo.lerConfiguracao devolve o valor como texto JSON (fora das CHAVES_OBJETO); sem este parse
+  // os pedidos nunca eram encontrados (nem o pop-up do administrador, nem o "aguardando" do operador após recarregar).
+  function lerPedidos(v) {
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  }
 
   function hojeIso() {
     const d = new Date();
@@ -607,6 +613,7 @@
       const n = itens.filter((m) => m.muda).length;
       return `
         <div class="adi-mud-cont ${n ? "" : "adi-mud-nada"}">${n ? `${n} ${n === 1 ? "item muda" : "itens mudam"}` : "Nada mudou ainda: edite as parcelas, os juros ou o reajuste"}</div>
+        ${this._adiRegraVencHtml(ctx)}
         <ul class="adi-mud-lista">${itens.map((m) => `
           <li class="${m.muda ? "adi-mud-sim" : ""}">
             <i data-lucide="${m.muda ? "circle-check" : "circle-minus"}"></i>
@@ -978,6 +985,192 @@
       return itens.length ? "alterar " + juntarE(itens) : "";
     },
 
+    /* ---------- 17/12/2026: aditamento só de vencimento ----------
+       Quando o único item que muda é "Vencimentos", o cliente tem de estar adimplente e o ADMINISTRADOR PRINCIPAL
+       dá o OK antes de gerar (evita carência demais). Pedidos em configuracoes "cobranca/aditamento_pedidos"
+       ({ <id>: pedido }, gravados com mesclar_configuracao). O administrador principal gera direto. */
+    _adiSoVencimento(ctx) {
+      if (!ctx || !ctx.adiForm || !ctx.adiAtual) return false;
+      const ids = this._adiMudancas(ctx).filter((m) => m.muda).map((m) => m.id);
+      return ids.length === 1 && ids[0] === "venc";
+    },
+    _adiTituloId(ctx) {
+      return String((ctx && ctx.sale && ctx.sale.receivableBillId) || (ctx && ctx.bill && ctx.bill.id) || "");
+    },
+    _adiAssinaturaVenc(ctx) {
+      return this._adiTituloId(ctx) + "|" + ctx.adiForm.linhas.map((l) => [l.tipo, l.qtd, l.venc].join(":")).join(";");
+    },
+    _adiVencAtualENovo(ctx) {
+      const padrao = this._adiFormPadrao(ctx.adiAtual).linhas.map((l) => l.venc).filter(Boolean).sort();
+      const novos = ctx.adiForm.linhas.map((l) => l.venc).filter(Boolean).sort();
+      return { atual: padrao[0] || "", novo: novos[0] || "" };
+    },
+    _adiCarenciaDias(ctx) {
+      const v = this._adiVencAtualENovo(ctx);
+      if (!v.atual || !v.novo) return 0;
+      return Math.round((new Date(v.novo + "T12:00:00") - new Date(v.atual + "T12:00:00")) / 86400000);
+    },
+    _adiCarregarPedidos(ctx) {
+      if (!ctx || ctx._adiPedidosLendo || ctx._adiPedidos !== undefined) return;
+      if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") { ctx._adiPedidos = {}; return; }
+      ctx._adiPedidosLendo = true;
+      window.DadosNucleo.lerConfiguracao("cobranca/aditamento_pedidos")
+        .then((v) => { ctx._adiPedidos = lerPedidos(v); }, () => { ctx._adiPedidos = {}; })
+        .then(() => { ctx._adiPedidosLendo = false; if (RelacionamentoState.aditamento === ctx) this._adiAtualizar(); });
+    },
+    /** Pedido mais recente deste título (menos os já usados). */
+    _adiPedidoAtual(ctx) {
+      const tid = this._adiTituloId(ctx);
+      const lista = Object.values(ctx._adiPedidos || {}).filter((p) => p && String(p.titulo) === tid && p.status !== "usado");
+      return lista.sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))[0] || null;
+    },
+    /** { aplica, bloqueio, admin, liberado, pedido, mesmaData, carencia } */
+    _adiRegraVenc(ctx) {
+      const out = { aplica: false, bloqueio: "", admin: false, liberado: true, pedido: null, mesmaData: false, carencia: 0 };
+      if (!ctx || !ctx.adiForm || ctx.adiBloqueio || !this._adiSoVencimento(ctx)) return out;
+      out.aplica = true;
+      out.carencia = this._adiCarenciaDias(ctx);
+      const ad = ctx.adimplencia || { adimplente: true };
+      if (ad.adimplente === false) { out.bloqueio = "Alteração só de vencimento exige cliente adimplente (situação: " + (ad.label || "inadimplente") + ")."; out.liberado = false; return out; }
+      out.admin = typeof window.crmAdminPrincipal === "function" && !!window.crmAdminPrincipal();
+      if (out.admin) return out;
+      this._adiCarregarPedidos(ctx);
+      out.pedido = this._adiPedidoAtual(ctx);
+      out.mesmaData = !!(out.pedido && out.pedido.assinatura === this._adiAssinaturaVenc(ctx));
+      out.liberado = !!(out.pedido && out.mesmaData && out.pedido.status === "aprovado");
+      return out;
+    },
+    _adiRegraVencHtml(ctx) {
+      const r = this._adiRegraVenc(ctx);
+      if (!r.aplica) return "";
+      const esc = (s) => this._escDoc(s);
+      const dd = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
+      const car = r.carencia > 0 ? ` · carência de <b>${r.carencia} dia(s)</b>` : "";
+      let txt, cor = "#92400e", fundo = "#fffbeb", borda = "#fde68a";
+      if (r.bloqueio) { txt = esc(r.bloqueio); cor = "#b91c1c"; fundo = "#fef2f2"; borda = "#fecaca"; }
+      else if (r.admin) { txt = `Só o vencimento muda${car}. Você é o administrador principal: pode gerar direto.`; cor = "#166534"; fundo = "#f0fdf4"; borda = "#bbf7d0"; }
+      else if (ctx._adiPedidos === undefined) txt = "Só o vencimento muda: conferindo o OK do administrador…";
+      else if (r.liberado) { txt = `OK do administrador principal${r.pedido.decididoPor ? " (" + esc(r.pedido.decididoPor) + ")" : ""} em ${dd(r.pedido.decididoEm)}${car}. Pode gerar.`; cor = "#166534"; fundo = "#f0fdf4"; borda = "#bbf7d0"; }
+      else if (r.pedido && r.mesmaData && r.pedido.status === "enviado") { txt = `Aprovado pelo administrador principal${r.pedido.decididoPor ? " (" + esc(r.pedido.decididoPor) + ")" : ""} em ${dd(r.pedido.decididoEm)} e enviado para a Clicksign. Acompanhe em Documentos para assinar.`; cor = "#166534"; fundo = "#f0fdf4"; borda = "#bbf7d0"; }
+      else if (r.pedido && r.mesmaData && r.pedido.status === "aguardando") txt = `Aguardando o OK do administrador principal (pedido em ${dd(r.pedido.criadoEm)})${car}.`;
+      else if (r.pedido && r.mesmaData && r.pedido.status === "recusado") { txt = `O administrador principal recusou${r.pedido.motivo ? ": " + esc(r.pedido.motivo) : ""}. Ajuste as datas ou peça de novo.`; cor = "#b91c1c"; fundo = "#fef2f2"; borda = "#fecaca"; }
+      else txt = `Só o vencimento muda${car}: precisa do OK do administrador principal antes de gerar${r.pedido && !r.mesmaData ? " (as datas mudaram depois do último pedido)" : ""}.`;
+      return `<div class="adi-regra-venc" style="margin-top:10px;padding:9px 12px;border-radius:8px;font-size:0.82rem;line-height:1.4;color:${cor};background:${fundo};border:1px solid ${borda}">${txt}</div>`;
+    },
+
+    /** 17/12/2026: parcelas em aberto hoje × novas datas (mesmo tipo, na ordem), para o administrador decidir. */
+    _adiParcelasDesloc(ctx) {
+      const grupos = new Map();
+      (Array.isArray(ctx.installments) ? ctx.installments : []).forEach((p) => {
+        if (this._installmentSettled(p)) return;
+        const parts = typeof window.collectInstallmentTypeParts === "function" ? window.collectInstallmentTypeParts(p) : [];
+        const chave = (typeof window.installmentConditionKey === "function" ? window.installmentConditionKey(p) : "") || parts[0] || "Parcelas";
+        const due = this._dueKey(p.dueDate || p.originalDueDate || p.installmentDueDate || p.dataVencto);
+        const valor = Number(p.originalValue != null ? p.originalValue : (p.value != null ? p.value : p.installmentValue)) || 0;
+        if (!grupos.has(chave)) grupos.set(chave, []);
+        grupos.get(chave).push({ due, valor });
+      });
+      grupos.forEach((l) => l.sort((x, y) => String(x.due).localeCompare(String(y.due))));
+      const out = [];
+      (ctx.adiForm.linhas || []).forEach((l) => {
+        const hoje = grupos.get(l.tipo) || [];
+        const per = PERIODOS[l.periodo] || PERIODOS.mensal;
+        for (let i = 0; i < (Number(l.qtd) || 0) && out.length < 400; i++) {
+          const novo = per.meses ? somarMeses(l.venc, per.meses * i) : l.venc;
+          const h = hoje[i] ? hoje[i].due : "";
+          const dias = h && novo ? Math.round((new Date(String(novo).slice(0, 10) + "T12:00:00") - new Date(String(h).slice(0, 10) + "T12:00:00")) / 86400000) : null;
+          out.push({ tipo: l.tipo, valor: Number(l.valor) || (hoje[i] && hoje[i].valor) || 0, vencHoje: h ? String(h).slice(0, 10) : "", vencNovo: String(novo || "").slice(0, 10), dias });
+        }
+      });
+      return out;
+    },
+    _adiFichaResumo(ctx) {
+      const a = ctx.adiAtual || {};
+      const ad = ctx.adimplencia || { adimplente: true, label: "Adimplente" };
+      const vc = Number(a.valorContrato) || 0;
+      return { situacao: ad.adimplente === false ? (ad.label || "Inadimplente") : "Adimplente", adimplente: ad.adimplente !== false,
+        valorContrato: vc, valorPago: Number(a.valorPago) || 0, pctPago: vc > 0 ? Math.min(100, (Number(a.valorPago) || 0) / vc * 100) : null,
+        saldo: Number(a.saldoAberto) || 0, pagas: a.pagas || 0, abertas: a.abertas || 0, total: a.total || 0,
+        juros: a.juros != null ? a.juros : null, indice: a.comReajuste ? a.indice : "sem reajuste" };
+    },
+
+    /** 17/12/2026: com a assinatura digital do aditamento ligada, o termo é gerado já no pedido (no nome do operador) e
+     *  vai junto: o administrador principal aprova e envia direto para a Clicksign. */
+    async adiPedirOk() {
+      const ctx = this._adiCtx();
+      const r = this._adiRegraVenc(ctx);
+      if (!r.aplica || r.bloqueio || r.admin || r.liberado) return;
+      if (r.pedido && r.mesmaData && r.pedido.status === "aguardando") { alert("O pedido já está com o administrador principal."); return; }
+      if (r.pedido && r.mesmaData && r.pedido.status === "enviado") { alert("Este aditamento já foi aprovado e enviado para a Clicksign."); return; }
+      const pend = this._adiPendencias(ctx);
+      if (pend.length) { alert(pend.join("\n")); return; }
+      if (!window.DadosNucleo || typeof window.DadosNucleo.mesclarConfiguracao !== "function") { alert("Não consegui gravar o pedido agora. Tente de novo."); return; }
+      const u = (window.AppState && AppState.currentUser) || {};
+      const v = this._adiVencAtualENovo(ctx);
+      const tid = this._adiTituloId(ctx);
+      const sale = ctx.sale || {};
+      const id = "adi_" + tid.replace(/[^\w-]/g, "") + "_" + Date.now();
+      const pedido = {
+        id, titulo: tid, status: "aguardando",
+        cliente: (ctx.customer && ctx.customer.name) || sale.customerName || "",
+        unidade: [sale.enterpriseId || sale.costCenterId || "", sale.unitName || (ctx.unit && ctx.unit.name) || ""].filter(Boolean).join(" - "),
+        vencAtual: v.atual, vencNovo: v.novo, carencia: r.carencia,
+        condicoes: ctx.adiForm.linhas.map((l) => ({ tipo: l.tipo, qtd: l.qtd, valor: l.valor, venc: l.venc })),
+        assinatura: this._adiAssinaturaVenc(ctx),
+        parcelas: this._adiParcelasDesloc(ctx),
+        ficha: this._adiFichaResumo(ctx),
+        solicitante: u.name || u.nome || u.email || "", solicitanteEmail: String(u.email || "").toLowerCase(),
+        criadoEm: new Date().toISOString()
+      };
+      const gravar = async (extra) => {
+        Object.assign(pedido, extra || {}, { criadoEm: new Date().toISOString() });
+        // Pedido novo do mesmo título substitui o que ainda estava aguardando (o adm vê só o último).
+        const parcial = { [id]: pedido };
+        Object.values(ctx._adiPedidos || {}).forEach((x) => {
+          if (x && x.id && x.id !== id && String(x.titulo) === tid && x.status === "aguardando") parcial[x.id] = Object.assign({}, x, { status: "substituido", substituidoPor: id });
+        });
+        await window.DadosNucleo.mesclarConfiguracao("cobranca/aditamento_pedidos", parcial);
+        ctx._adiPedidos = Object.assign({}, ctx._adiPedidos || {}, parcial);
+        this._adiAtualizar();
+      };
+      const btn = this._adiEl("adi-btn-gerar");
+      const comEnvio = !!(window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel("aditamento")
+        && window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function");
+      this._docPdfBusy = this._docPdfBusy || {};
+      if (this._docPdfBusy.aditamento) return;
+      this._docPdfBusy.aditamento = true;
+      if (btn) { btn.disabled = true; btn.innerHTML = `<span class="btn-spin"></span> ${comEnvio ? "Gerando o termo..." : "Enviando..."}`; }
+      try {
+        if (!comEnvio) { await gravar({}); return; }
+        const mont = await this._adiMontarPdf(ctx);
+        if (!mont.bytes) throw new Error("Não consegui montar o PDF do termo.");
+        const plano = typeof DocAssinaturaApp.planoDeParcelas === "function" ? DocAssinaturaApp.planoDeParcelas(ctx.installments) : "";
+        const registro = DocAssinaturaApp.registrar({ tipo: "aditamento", cliente: mont.nome, titulo: mont.titulo, unidade: mont.unidade,
+          arquivo: mont.fileName, centroId: mont.codEmp, plano, bytes: mont.bytes });
+        const tst = (w) => (w && (w.name || w.nome) ? { id: w.id, nome: w.name || w.nome, email: w.email || "" } : null);
+        DocAssinaturaEnvio.abrir({
+          tipo: "aditamento", bytes: mont.bytes, nomeArquivo: mont.fileName, nome: mont.docTitle || "Aditamento de contrato",
+          cliente: mont.nome, titulo: mont.titulo, unidade: mont.unidade, centroId: mont.codEmp, centroNome: "",
+          titularId: String((ctx.customer && ctx.customer.id) || ""),
+          pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes((mont.ctxDoc && mont.ctxDoc.customer) || ctx.customer) : [],
+          testemunhas: [tst(mont.w1), tst(mont.w2)],
+          registro,
+          pedirOk: async (envio) => {
+            const row = await registro;
+            if (!row || !row.id || String(row.id).startsWith("local-")) throw new Error("Não consegui guardar o termo no Integra. Tente de novo.");
+            if (!row.pdfUrl) throw new Error("O PDF do termo não ficou guardado. Tente de novo.");
+            await gravar({ docId: row.id, pdfUrl: row.pdfUrl, nomeDoc: mont.docTitle || "Aditamento de contrato", fileName: mont.fileName, envio });
+          }
+        });
+      } catch (e) {
+        alert(e && e.aviso ? e.message : "Não consegui fazer o pedido: " + ((e && e.message) || e));
+      } finally {
+        this._docPdfBusy.aditamento = false;
+        if (btn) btn.dataset.modo = "";
+        this._adiAtualizar();
+      }
+    },
+
     _adiPendencias(ctx) {
       if (!ctx || !ctx.adiForm) return ["Aguarde o contrato carregar."];
       if (ctx.adiBloqueio) return ["O aditamento só pode ser feito em contrato ativo (" + ctx.adiBloqueio + ")."];
@@ -992,6 +1185,8 @@
       if (!Number.isFinite(f.juros) || f.juros < 0) out.push("Informe os juros de parcelamento (0 se não houver).");
       if (f.reajuste === "com" && (!f.indice || f.indice === "REAL")) out.push("Informe o índice de reajuste.");
       if (!this._adiTestemunhaEscolhida(ctx, 1) || !this._adiTestemunhaEscolhida(ctx, 2)) out.push("Escolha as duas testemunhas.");
+      const rv = this._adiRegraVenc(ctx);
+      if (rv.bloqueio) out.unshift(rv.bloqueio);
       return out;
     },
 
@@ -1036,13 +1231,109 @@
       const ctx = RelacionamentoState.aditamento;
       const pend = this._adiPendencias(ctx);
       const ok = !pend.length && !(this._docPdfBusy && this._docPdfBusy.aditamento);
+      // 17/12/2026: só vencimento, sem OK do administrador principal: o botão pede o OK em vez de gerar.
+      const rv = ctx && ctx.adiForm ? this._adiRegraVenc(ctx) : { aplica: false };
+      const pedir = rv.aplica && !rv.bloqueio && !rv.liberado;
+      const enviado = pedir && rv.pedido && rv.mesmaData && rv.pedido.status === "enviado";
+      const aguardando = (pedir && rv.pedido && rv.mesmaData && rv.pedido.status === "aguardando") || enviado;
+      const carregando = pedir && ctx._adiPedidos === undefined;
+      const okFinal = ok && !aguardando && !carregando;
       if (btn) {
-        btn.disabled = !ok;
-        btn.style.opacity = ok ? "" : "0.55";
-        btn.style.cursor = ok ? "" : "not-allowed";
-        btn.title = pend[0] || "";
+        if (!(this._docPdfBusy && this._docPdfBusy.aditamento)) {
+          const modo = pedir ? (enviado ? "enviado" : aguardando ? "aguardando" : "pedir") : "gerar";
+          if (btn.dataset.modo !== modo) {
+            btn.dataset.modo = modo;
+            btn.innerHTML = modo === "gerar" ? `<i data-lucide="file-check" style="width:16px;"></i> Gerar aditamento`
+              : modo === "pedir" ? `<i data-lucide="send" style="width:16px;"></i> Pedir OK do adm.`
+              : enviado ? `<i data-lucide="check" style="width:16px;"></i> Enviado para assinatura` : `<i data-lucide="clock" style="width:16px;"></i> Aguardando OK`;
+            if (window.lucide) lucide.createIcons();
+          }
+        }
+        btn.disabled = !okFinal;
+        btn.style.opacity = okFinal ? "" : "0.55";
+        btn.style.cursor = okFinal ? "" : "not-allowed";
+        btn.title = pend[0] || (aguardando ? "O pedido está com o administrador principal" : pedir ? "Envia o pedido de OK ao administrador principal" : "");
       }
       if (aviso) aviso.textContent = ctx && ctx.adiForm && !ctx.adiBloqueio ? (pend[0] || "") : "";
+    },
+
+    /** 17/12/2026: monta o PDF do aditamento sem baixar (usado ao gerar e ao pedir o OK do administrador). */
+    async _adiMontarPdf(ctx) {
+      const aviso = (t) => Object.assign(new Error(t), { aviso: true });
+      const cfg = this._docCfg("aditamento");
+      await this._sincronizarModeloDoc(cfg);
+      let t = {};
+      try { t = JSON.parse(localStorage.getItem(cfg.storage) || "{}"); } catch (e) {}
+      const titleEl = document.getElementById(cfg.titleId);
+      const titleSalvo = t[cfg.titleId];
+      const docTitle = (titleEl && titleEl.value && (titleEl.value !== titleEl.defaultValue || !titleSalvo) ? titleEl.value : titleSalvo) || cfg.defaultTitle;
+      let corpo = this._resolveDocCorpo(cfg, document.getElementById(cfg.corpoId));
+      if (!corpo) throw aviso("O modelo do aditamento não está preenchido. Salve-o em Configurações gerais → Documentos padrões.");
+      corpo = corpo.replace(/^\s*(?:<[^>]+>\s*|[*_]+\s*)*t[ií]tulo\s*:[^\n]*\n*/i, "");
+      await this._carregarUnidadeCompleta(ctx);
+      const w1 = this._adiTestemunhaEscolhida(ctx, 1) || {};
+      const w2 = this._adiTestemunhaEscolhida(ctx, 2) || {};
+      // Título com mais de um cliente: todos qualificados e assinando. Cópia do ctx para não afetar a quitação.
+      let ctxDoc = ctx;
+      if (typeof window.legalDocAnexarCompradores === "function" && ctx.customer) {
+        try {
+          ctxDoc = Object.assign({}, ctx, { customer: await window.legalDocAnexarCompradores(ctx.customer, ctx.sale) });
+        } catch (e) { ctxDoc = ctx; }
+      }
+      const { legalBase, quadraLote, titulo, preambleText } = this._escDocBase(ctxDoc, {
+        MOTIVO_ADITAMENTO: this._adiTextoMotivo(ctx),
+        NOVAS_CONDICOES: this._adiTextoCondicoes(ctx),
+        REAJUSTE_JUROS_ADITAMENTO: this._adiTextoReajusteJuros(ctx),
+        JUROS_ADITAMENTO: pct4(ctx.adiForm.juros || 0),
+        INDICE_REAJUSTE: ctx.adiForm.reajuste === "com" ? ctx.adiForm.indice : "sem reajuste",
+        CIDADE_ATUAL: "Botucatu",
+        TESTEMUNHA_1_NOME: w1.name || w1.nome || "________________",
+        TESTEMUNHA_1_RG: w1.doc_rg || w1.rg || "________________",
+        TESTEMUNHA_2_NOME: w2.name || w2.nome || "________________",
+        TESTEMUNHA_2_RG: w2.doc_rg || w2.rg || "________________"
+      });
+      if (!preambleText || /NÃO CADASTRADO/i.test(String(preambleText))) throw aviso("Preâmbulo não cadastrado para o centro de custo deste contrato. Cadastre-o antes de gerar o aditamento.");
+      legalBase.PREAMBULO = String(preambleText).trim().replace(/[.;,\s]+$/, "");
+      const docCliente = this._docFmtCpfCnpj(legalBase.CPF_CNPJ || (ctx.customer && (ctx.customer.cpfCnpj || ctx.customer.cpf || ctx.customer.cnpj)));
+      if (docCliente) legalBase.CPF_CNPJ = legalBase.CPF_CLIENTE = docCliente;
+      if (typeof window.applyDistratoConditionals === "function") {
+        corpo = window.applyDistratoConditionals(corpo, { hasConjuge: !!legalBase._HAS_CONJUGE });
+      }
+      const markup = typeof window.formatDocPadraoMarkup === "function" ? window.formatDocPadraoMarkup(corpo) : corpo;
+      let filled = this._fillDocVars(markup, legalBase);
+      if (typeof window.centerDistratoSignatures === "function") filled = window.centerDistratoSignatures(filled);
+
+      const visivel = (s) => String(s || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
+      const corteAss = filled.indexOf('<div class="pdf-sign-keep"');
+      const texto = corteAss >= 0 ? filled.slice(0, corteAss) : filled;
+      const assinaturas = corteAss >= 0 ? filled.slice(corteAss) : "";
+      const blocos = String(texto).replace(/[ \t]+\n/g, "\n").split(/\n[ \t]*\n/)
+        .map((b) => b.replace(/^\n+|\s+$/g, "")).filter((b) => visivel(b));
+      if (assinaturas) blocos.push(assinaturas.trim());
+      const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
+      const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
+      const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 24px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
+        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 26px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
+      const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
+      // 15/12/2026: o bloco de assinaturas não quebra; quando ele não cabia no fim da página 2, pulava inteiro
+      // para a 3ª e deixava meia página em branco. Tenta versões mais compactas (entrelinha, espaço das
+      // assinaturas e, por último, fonte 10,5) e fica com a primeira que economiza uma página.
+      const compacto = (lh, ass, fs) => this._paginarDoc(topo,
+        blocos.map((b) => String(b).replace(/margin-top: 72px/g, "margin-top: " + ass + "px")),
+        corpoCss.replace("line-height:1.5", "line-height:" + lh).replace("font-size:11pt", "font-size:" + fs));
+      let paginas = this._paginarDoc(topo, blocos, corpoCss);
+      for (const nivel of [[1.42, 56, "11pt"], [1.35, 44, "11pt"], [1.3, 40, "10.5pt"]]) {
+        const tentativa = compacto(nivel[0], nivel[1], nivel[2]);
+        if (tentativa.length < paginas.length) { paginas = tentativa; break; }
+      }
+      const nome = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
+      const fileName = typeof window.buildFichaPdfFilename === "function"
+        ? window.buildFichaPdfFilename(cfg.title, { contrato: unidade, costCenterId: codEmp, titulo, nome })
+        : cfg.title + " | Título " + titulo + ".pdf";
+      const pdf = await this._baixarPaginasPdf(paginas, fileName, { retornar: true });
+      let bytes = null;
+      try { bytes = pdf && pdf.output ? pdf.output("arraybuffer") : null; } catch (e) { bytes = null; }
+      return { pdf, bytes, fileName, docTitle, nome, titulo, unidade, codEmp, ctxDoc, w1, w2 };
     },
 
     async gerarAditamentoPdf() {
@@ -1051,6 +1342,12 @@
       if (pend.length) {
         alert(pend.join("\n"));
         return;
+      }
+      const rv = this._adiRegraVenc(ctx);
+      if (rv.aplica && !rv.liberado) {
+        if (rv.bloqueio) { alert(rv.bloqueio); return; }
+        if (ctx._adiPedidos === undefined) return;
+        return this.adiPedirOk();
       }
       this._docPdfBusy = this._docPdfBusy || {};
       if (this._docPdfBusy.aditamento) return;
@@ -1062,79 +1359,18 @@
         btn.innerHTML = `<span class="btn-spin"></span> Gerando...`;
       }
       try {
-        const cfg = this._docCfg("aditamento");
-        await this._sincronizarModeloDoc(cfg);
-        let t = {};
-        try { t = JSON.parse(localStorage.getItem(cfg.storage) || "{}"); } catch (e) {}
-        const titleEl = document.getElementById(cfg.titleId);
-        const titleSalvo = t[cfg.titleId];
-        const docTitle = (titleEl && titleEl.value && (titleEl.value !== titleEl.defaultValue || !titleSalvo) ? titleEl.value : titleSalvo) || cfg.defaultTitle;
-        let corpo = this._resolveDocCorpo(cfg, document.getElementById(cfg.corpoId));
-        if (!corpo) {
-          alert("O modelo do aditamento não está preenchido. Salve-o em Configurações gerais → Documentos padrões.");
-          return;
-        }
-        corpo = corpo.replace(/^\s*(?:<[^>]+>\s*|[*_]+\s*)*t[ií]tulo\s*:[^\n]*\n*/i, "");
-        await this._carregarUnidadeCompleta(ctx);
-        const w1 = this._adiTestemunhaEscolhida(ctx, 1) || {};
-        const w2 = this._adiTestemunhaEscolhida(ctx, 2) || {};
-        // Título com mais de um cliente: todos qualificados e assinando. Cópia do ctx para não afetar a quitação.
-        let ctxDoc = ctx;
-        if (typeof window.legalDocAnexarCompradores === "function" && ctx.customer) {
-          try {
-            ctxDoc = Object.assign({}, ctx, { customer: await window.legalDocAnexarCompradores(ctx.customer, ctx.sale) });
-          } catch (e) { ctxDoc = ctx; }
-        }
-        const { legalBase, quadraLote, titulo, preambleText } = this._escDocBase(ctxDoc, {
-          MOTIVO_ADITAMENTO: this._adiTextoMotivo(ctx),
-          NOVAS_CONDICOES: this._adiTextoCondicoes(ctx),
-          REAJUSTE_JUROS_ADITAMENTO: this._adiTextoReajusteJuros(ctx),
-          JUROS_ADITAMENTO: pct4(ctx.adiForm.juros || 0),
-          INDICE_REAJUSTE: ctx.adiForm.reajuste === "com" ? ctx.adiForm.indice : "sem reajuste",
-          CIDADE_ATUAL: "Botucatu",
-          TESTEMUNHA_1_NOME: w1.name || w1.nome || "________________",
-          TESTEMUNHA_1_RG: w1.doc_rg || w1.rg || "________________",
-          TESTEMUNHA_2_NOME: w2.name || w2.nome || "________________",
-          TESTEMUNHA_2_RG: w2.doc_rg || w2.rg || "________________"
-        });
-        if (!preambleText || /NÃO CADASTRADO/i.test(String(preambleText))) {
-          alert("Preâmbulo não cadastrado para o centro de custo deste contrato. Cadastre-o antes de gerar o aditamento.");
-          return;
-        }
-        legalBase.PREAMBULO = String(preambleText).trim().replace(/[.;,\s]+$/, "");
-        const docCliente = this._docFmtCpfCnpj(legalBase.CPF_CNPJ || (ctx.customer && (ctx.customer.cpfCnpj || ctx.customer.cpf || ctx.customer.cnpj)));
-        if (docCliente) legalBase.CPF_CNPJ = legalBase.CPF_CLIENTE = docCliente;
-        if (typeof window.applyDistratoConditionals === "function") {
-          corpo = window.applyDistratoConditionals(corpo, { hasConjuge: !!legalBase._HAS_CONJUGE });
-        }
-        const markup = typeof window.formatDocPadraoMarkup === "function" ? window.formatDocPadraoMarkup(corpo) : corpo;
-        let filled = this._fillDocVars(markup, legalBase);
-        if (typeof window.centerDistratoSignatures === "function") filled = window.centerDistratoSignatures(filled);
-
-        const visivel = (s) => String(s || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
-        const corteAss = filled.indexOf('<div class="pdf-sign-keep"');
-        const texto = corteAss >= 0 ? filled.slice(0, corteAss) : filled;
-        const assinaturas = corteAss >= 0 ? filled.slice(corteAss) : "";
-        const blocos = String(texto).replace(/[ \t]+\n/g, "\n").split(/\n[ \t]*\n/)
-          .map((b) => b.replace(/^\n+|\s+$/g, "")).filter((b) => visivel(b));
-        if (assinaturas) blocos.push(assinaturas.trim());
-        const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
-        const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
-        const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 24px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-          <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 26px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
-        const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
-        const paginas = this._paginarDoc(topo, blocos, corpoCss);
-        const nome = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
-        const fileName = typeof window.buildFichaPdfFilename === "function"
-          ? window.buildFichaPdfFilename(cfg.title, { contrato: unidade, costCenterId: codEmp, titulo, nome })
-          : cfg.title + " | Título " + titulo + ".pdf";
-        const pdf = await this._baixarPaginasPdf(paginas, fileName, { retornar: true });
+        const mont = await this._adiMontarPdf(ctx);
+        const { pdf, fileName, docTitle, nome, titulo, unidade, codEmp, ctxDoc, w1, w2 } = mont;
         if (pdf && typeof pdf.save === "function") pdf.save(fileName);
-        let bytes = null;
-        try { bytes = pdf && pdf.output ? pdf.output("arraybuffer") : null; } catch (e) { bytes = null; }
+        if (rv.aplica && rv.pedido && rv.liberado && window.DadosNucleo && typeof window.DadosNucleo.mesclarConfiguracao === "function") {
+          const usado = Object.assign({}, rv.pedido, { status: "usado", usadoEm: new Date().toISOString() });
+          window.DadosNucleo.mesclarConfiguracao("cobranca/aditamento_pedidos", { [usado.id]: usado }).catch(() => {});
+          if (ctx._adiPedidos) ctx._adiPedidos[usado.id] = usado;
+        }
+        const bytes = mont.bytes;
         if (window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function") {
           const plano = typeof DocAssinaturaApp.planoDeParcelas === "function" ? DocAssinaturaApp.planoDeParcelas(ctx.installments) : "";
-          DocAssinaturaApp.registrar({
+          const registro = DocAssinaturaApp.registrar({
             tipo: "aditamento",
             cliente: nome,
             titulo,
@@ -1144,8 +1380,22 @@
             plano,
             bytes
           });
+          // 15/12/2026: com a assinatura digital ligada em Documentos padrões, o aditamento segue para a Clicksign
+          // (compradores e cônjuges da ficha, representante do modelo e as 2 testemunhas escolhidas aqui).
+          if (bytes && window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("aditamento")) {
+            const tst = (w) => (w && (w.name || w.nome) ? { id: w.id, nome: w.name || w.nome, email: w.email || "" } : null);
+            window.DocAssinaturaEnvio.abrir({
+              tipo: "aditamento", bytes, nomeArquivo: fileName, nome: docTitle || "Aditamento de contrato",
+              cliente: nome, titulo, unidade, centroId: codEmp, centroNome: "",
+              titularId: String((ctx.customer && ctx.customer.id) || ""),
+              pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(ctxDoc.customer || ctx.customer) : [],
+              testemunhas: [tst(w1), tst(w2)],
+              registro
+            });
+          }
         }
       } catch (err) {
+        if (err && err.aviso) { alert(err.message); return; }
         console.error("Erro ao gerar aditamento", err);
         alert("Não foi possível gerar o aditamento. Verifique o modelo em Documentos padrões e tente de novo.");
       } finally {
@@ -1156,4 +1406,344 @@
       }
     }
   });
+
+  /* 17/12/2026: pop-up do ADMINISTRADOR PRINCIPAL com os pedidos de aditamento só de vencimento.
+     Mostra o resumo da ficha, as parcelas hoje × depois e o deslocamento. Aprovar envia o termo (gerado pelo operador
+     no pedido) direto para a Clicksign, no nome do operador. O operador recebe o aviso na tela dele. */
+  const AditamentoAprovacao = {
+    CHAVE: "cobranca/aditamento_pedidos",
+    esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); },
+    async avisar(previa) {
+      if (!previa) {
+        // Na entrada o cadastro do usuário ainda pode estar carregando: a vigia confere logo e depois a cada 45 s.
+        this.vigiar();
+        return;
+      }
+      const parcelas = [];
+      for (let i = 0; i < 11; i++) {
+        parcelas.push({ tipo: "PM", valor: 4456.23, vencHoje: somarMeses("2026-12-20", i), vencNovo: somarMeses("2027-01-20", i), dias: 31 - (i === 1 ? 3 : 0) });
+      }
+      parcelas.forEach((p) => { p.dias = Math.round((new Date(p.vencNovo + "T12:00:00") - new Date(p.vencHoje + "T12:00:00")) / 86400000); });
+      this.abrir([{ id: "exemplo", titulo: "12873", cliente: "CLIENTE DE EXEMPLO", unidade: "14305 - B-9-30", vencAtual: "2026-12-20", vencNovo: "2027-01-20", carencia: 31,
+        condicoes: [{ tipo: "PM", qtd: 11, valor: 4456.23, venc: "2027-01-20" }], solicitante: "Operador de exemplo", criadoEm: new Date().toISOString(), status: "aguardando",
+        parcelas, ficha: { situacao: "Adimplente", adimplente: true, valorContrato: 98000, valorPago: 49000, pctPago: 50, saldo: 47500, pagas: 11, abertas: 11, total: 22, juros: 0, indice: "IPCA" },
+        docId: "exemplo", envio: { assinantes: [{ nome: "CLIENTE DE EXEMPLO", papel: "Cliente" }, { nome: "Testemunha", papel: "Testemunha" }] } }], true);
+    },
+    _vistos: new Set(),
+    /** Pedidos aguardando, só o mais recente de cada título (os anteriores ficam substituídos). */
+    pendentes(v) {
+      const ult = {};
+      Object.values(lerPedidos(v)).forEach((p) => {
+        if (!p || p.status !== "aguardando") return;
+        const t = String(p.titulo || p.id);
+        if (!ult[t] || String(p.criadoEm) > String(ult[t].criadoEm)) ult[t] = p;
+      });
+      return Object.values(ult).sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    },
+    _timer: null,
+    vigiar() {
+      if (this._timer) return;
+      this._timer = setInterval(() => { this.conferirNovos().catch(() => {}); }, 45000);
+      [3000, 10000, 25000].forEach((ms) => setTimeout(() => { this.conferirNovos().catch(() => {}); }, ms));
+    },
+    eu() {
+      const u = (window.AppState && AppState.currentUser) || {};
+      return String(u.email || (window.AppState && AppState.userEmail) || localStorage.getItem("crm_user_email") || "").trim().toLowerCase();
+    },
+    async conferirNovos(forcar) {
+      if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return;
+      const adm = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+      if (!this._logou) { this._logou = true; try { console.info("[aditamento] vigia do OK: administrador principal =", !!adm); } catch (e) {} }
+      const v = lerPedidos(await window.DadosNucleo.lerConfiguracao(this.CHAVE));
+      // Quem pediu recebe a resposta do administrador (aprovado e enviado, ou recusado).
+      if (!forcar) this.conferirRespostas(v);
+      if (!adm) { this.botao(0); return; }
+      const lista = this.pendentes(v);
+      this._pend = lista;
+      this.botao(lista.length);
+      if (forcar) { if (lista.length) this.abrir(lista, false); return; }
+      if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("aditamento-vencimento")) return;
+      if (document.getElementById("adi-aprov-overlay") || document.getElementById("adi-resp-overlay")) return;
+      // "Decidir mais tarde" (nesta aba do navegador): os pedidos já vistos não reabrem; só pedido novo.
+      let depois = [];
+      try { depois = JSON.parse(sessionStorage.getItem("crm_adi_venc_depois_ids") || "[]"); } catch (e) { depois = []; }
+      depois.forEach((id) => this._vistos.add(String(id)));
+      const novos = lista.filter((p) => !this._vistos.has(String(p.id)));
+      if (!novos.length) return;
+      lista.forEach((p) => this._vistos.add(String(p.id)));
+      this.abrir(lista, false);
+    },
+    /** 17/12/2026: aviso na barra superior (ao lado de "Liberação de acordo"), enquanto houver pedido aguardando. */
+    botao(n) {
+      let b = document.getElementById("adi-aprov-botao");
+      if (!n) { if (b) b.remove(); return; }
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button"; b.id = "adi-aprov-botao";
+        b.className = "reneg-pedido-fab is-pisca";
+        b.onclick = () => this.conferirNovos(true).catch((e) => alert("Não consegui abrir os pedidos: " + ((e && e.message) || e)));
+        const barra = document.querySelector(".topbar .topbar-actions");
+        const ref = document.getElementById("reneg-pedido-fab");
+        if (barra && ref && ref.parentNode === barra) barra.insertBefore(b, ref);
+        else if (barra) barra.insertBefore(b, barra.firstChild);
+        else {
+          b.style.cssText = "position:fixed;left:84px;bottom:16px;z-index:10040;box-shadow:0 6px 18px rgba(0,0,0,.2)";
+          document.body.appendChild(b);
+        }
+      }
+      b.textContent = "⏳ " + (n === 1 ? "Aditamento aguardando seu OK" : n + " aditamentos aguardando seu OK");
+      b.title = "Pedido de aditamento só de vencimento: clique para decidir";
+    },
+    depois() {
+      try {
+        const ids = Array.from(document.querySelectorAll("#adi-aprov-overlay .adi-aprov-item")).map((c) => c.getAttribute("data-id")).filter(Boolean);
+        const ant = JSON.parse(sessionStorage.getItem("crm_adi_venc_depois_ids") || "[]");
+        sessionStorage.setItem("crm_adi_venc_depois_ids", JSON.stringify(Array.from(new Set(ant.concat(ids)))));
+      } catch (e) {}
+      document.getElementById("adi-aprov-overlay")?.remove();
+    },
+    css() {
+      if (document.getElementById("adi-ap-css")) return;
+      const st = document.createElement("style");
+      st.id = "adi-ap-css";
+      st.textContent = `
+        .adi-ap-jan{background:#fff;border-radius:14px;max-width:880px;width:100%;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+        .adi-ap-topo{padding:18px 22px 10px;border-bottom:1px solid #e2e8f0}
+        .adi-ap-topo h3{margin:0 0 4px;color:#105436;font-size:1.1rem}
+        .adi-ap-topo p{margin:0;font-size:.82rem;color:#64748b}
+        .adi-ap-corpo{padding:14px 22px;overflow:auto}
+        .adi-ap-rod{padding:12px 22px;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px}
+        .adi-aprov-item{border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:12px}
+        .adi-ap-cab{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+        .adi-ap-cab b{font-size:1rem;color:#0f172a}
+        .adi-ap-cab small{display:block;font-size:.78rem;color:#64748b;margin-top:2px}
+        .adi-ap-chip{white-space:nowrap;font-weight:800;font-size:.8rem;padding:4px 11px;border-radius:999px}
+        .adi-ap-sec{margin-top:12px;font-size:.72rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+        .adi-ap-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:6px}
+        .adi-ap-kpi{background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:7px 10px;min-width:0}
+        .adi-ap-kpi small{display:block;font-size:.7rem;color:#64748b}
+        .adi-ap-kpi b{display:block;font-size:.9rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .adi-ap-desl{margin-top:6px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+        .adi-ap-desl div{border-radius:9px;padding:8px 10px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:.8rem;color:#334155}
+        .adi-ap-desl div.alerta{background:#fffbeb;border-color:#fde68a}
+        .adi-ap-desl b{display:block;font-size:.95rem;color:#105436}
+        .adi-ap-desl div.alerta b{color:#92400e}
+        .adi-ap-tab{margin-top:6px;max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:9px}
+        .adi-ap-tab table{width:100%;margin:0}
+        .adi-ap-tab th{position:sticky;top:0;z-index:1}
+        .adi-ap-tab .r{text-align:right}
+        .adi-ap-tab td.novo{color:#105436;font-weight:700}
+        .adi-ap-acoes{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;align-items:center;flex-wrap:wrap}
+        .adi-ap-acoes .adi-aprov-msg{font-size:.8rem;color:#64748b;margin-right:auto}
+        /* 17/12/2026: botões do cartão e do rodapé no mesmo tamanho e com a borda direita alinhada (cartão: 22px + 16px) */
+        .adi-ap-acoes .btn,.adi-ap-rod .btn{height:40px;min-width:170px;margin:0;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;white-space:nowrap}
+        .adi-ap-rod{padding-right:39px !important}
+        .adi-ap-recusa{margin-top:12px;padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px}
+        .adi-ap-recusa label{display:block;font-size:.8rem;font-weight:700;color:#991b1b;margin-bottom:6px}
+        .adi-ap-recusa label span{font-weight:500;color:#64748b}
+        .adi-ap-recusa textarea{width:100%;box-sizing:border-box;border:1px solid #fca5a5;border-radius:8px;padding:8px 10px;font:inherit;font-size:.85rem;resize:vertical;background:#fff}
+        .adi-ap-recusa .adi-ap-acoes{margin-top:10px}
+        .adi-ap-recusa-msg{color:#b91c1c !important}
+        .adi-ap-btn-recusar{background:#b91c1c;color:#fff;border:1px solid #b91c1c}
+        .adi-ap-btn-recusar:hover{background:#991b1b}
+        .adi-ap-acoes[hidden],.adi-ap-recusa[hidden]{display:none !important}
+        .adi-ap-nota{margin-top:10px;font-size:.78rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:7px 10px}
+        @media (max-width:720px){.adi-ap-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.adi-ap-desl{grid-template-columns:1fr}}`;
+      document.head.appendChild(st);
+    },
+    _cartao(p, previa) {
+      const e = (s) => this.esc(s);
+      const dmy2 = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(String(iso || "")) ? String(iso).slice(0, 10).split("-").reverse().join("/") : "—");
+      const dias = (n) => (n == null || !Number.isFinite(Number(n)) ? "—" : (n > 0 ? "+" : "") + n + (Math.abs(n) === 1 ? " dia" : " dias"));
+      // Mesmo dia do mês: o deslocamento é em meses (os dias variam com o tamanho do mês).
+      const meses = (x) => {
+        const a = String(x.vencHoje || ""), b = String(x.vencNovo || "");
+        if (!/^\d{4}-\d{2}-\d{2}/.test(a) || !/^\d{4}-\d{2}-\d{2}/.test(b) || a.slice(8, 10) !== b.slice(8, 10)) return null;
+        return (Number(b.slice(0, 4)) * 12 + Number(b.slice(5, 7))) - (Number(a.slice(0, 4)) * 12 + Number(a.slice(5, 7)));
+      };
+      const mesTxt = (m) => (m > 0 ? "+" : "") + m + (Math.abs(m) === 1 ? " mês" : " meses");
+      const desl = (x) => { const m = meses(x); return m != null && m !== 0 ? mesTxt(m) + ` <small style="color:#64748b">(${dias(x.dias)})</small>` : dias(x.dias); };
+      const car = Number(p.carencia) || 0;
+      const chip = car > 60 ? "background:#fee2e2;color:#991b1b" : "background:#fef3c7;color:#92400e";
+      const quando = p.criadoEm ? new Date(p.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+      const f = p.ficha;
+      const kpi = (rot, val, cor) => `<div class="adi-ap-kpi"><small>${rot}</small><b${cor ? ` style="color:${cor}"` : ""} title="${e(val)}">${e(val)}</b></div>`;
+      const fichaHtml = f ? `<div class="adi-ap-sec">Resumo da ficha</div><div class="adi-ap-kpis">
+          ${kpi("Situação", f.situacao || (f.adimplente === false ? "Inadimplente" : "Adimplente"), f.adimplente === false ? "#b91c1c" : "#166534")}
+          ${kpi("Pago", (f.pctPago != null ? Math.round(f.pctPago) + "% · " : "") + brl(f.valorPago))}
+          ${kpi("Saldo presente", brl(f.saldo))}
+          ${kpi("Pagas / abertas", (f.pagas || 0) + " / " + (f.abertas || 0))}
+          ${kpi("Contrato", brl(f.valorContrato) + (f.indice ? " · " + f.indice : ""))}
+        </div>` : "";
+      const ps = Array.isArray(p.parcelas) ? p.parcelas : [];
+      let deslHtml = "", tabHtml = "";
+      if (ps.length) {
+        const ds = ps.map((x) => x.dias).filter((n) => n != null && Number.isFinite(Number(n)));
+        const min = ds.length ? Math.min(...ds) : null, max = ds.length ? Math.max(...ds) : null;
+        const prim = ps[0], ult = ps[ps.length - 1];
+        const ms = ps.map(meses);
+        const mIgual = ms.every((m) => m != null && m === ms[0]) && ms[0] !== 0;
+        const igual = ds.length === ps.length && min === max;
+        const resumo = mIgual ? mesTxt(ms[0]) : igual ? dias(min) : dias(min) + " a " + dias(max);
+        deslHtml = `<div class="adi-ap-sec">Deslocamento</div><div class="adi-ap-desl">
+            <div class="${(max || 0) > 60 ? "alerta" : ""}"><b>${resumo}</b>${mIgual || igual ? "todas as " + ps.length + " parcelas andam igual" : "varia entre as " + ps.length + " parcelas"}</div>
+            <div><b>${dmy2(prim.vencHoje)} → ${dmy2(prim.vencNovo)}</b>1ª parcela em aberto</div>
+            <div><b>${dmy2(ult.vencHoje)} → ${dmy2(ult.vencNovo)}</b>última parcela (fim do contrato)</div>
+          </div>`;
+        tabHtml = `<div class="adi-ap-sec">Parcelas: como está hoje × como vai ficar</div><div class="adi-ap-tab"><table class="cc-table">
+            <thead><tr><th>Nº</th><th>Tipo</th><th class="r">Valor</th><th>Venc. hoje</th><th>Novo venc.</th><th class="r">Deslocamento</th></tr></thead>
+            <tbody>${ps.map((x, i) => `<tr><td>${i + 1}</td><td>${e(x.tipo)}</td><td class="r">${brl(x.valor)}</td><td>${dmy2(x.vencHoje)}</td><td class="novo">${dmy2(x.vencNovo)}</td><td class="r">${desl(x)}</td></tr>`).join("")}</tbody>
+          </table></div>`;
+      } else {
+        deslHtml = `<div class="adi-ap-sec">Deslocamento</div><div class="adi-ap-desl"><div class="${car > 60 ? "alerta" : ""}"><b>${dmy2(p.vencAtual)} → ${dmy2(p.vencNovo)}</b>1º vencimento</div>
+          <div style="grid-column:span 2"><b>${(p.condicoes || []).map((c) => `${e(c.tipo)} ${c.qtd} × ${brl(c.valor)}`).join(" · ") || "—"}</b>a partir de ${dmy2(((p.condicoes || [])[0] || {}).venc)}</div></div>`;
+      }
+      const comEnvio = !!(p.docId && p.envio && Array.isArray(p.envio.assinantes) && p.envio.assinantes.length);
+      const nota = comEnvio
+        ? `<div class="adi-ap-nota" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">Ao aprovar, o termo vai direto para a Clicksign (${p.envio.assinantes.length} assinante(s)), no nome de ${e(p.solicitante || "quem pediu")}.</div>`
+        : `<div class="adi-ap-nota">Pedido sem o termo anexado (feito antes desta versão): ao aprovar, o operador gera e envia o termo.</div>`;
+      const pdf = p.pdfUrl && /^(https:\/\/|\/arquivo\?)/.test(String(p.pdfUrl)) ? `<a href="${e(p.pdfUrl)}" target="_blank" rel="noopener" style="font-size:.82rem;font-weight:700;color:#105436">Ver PDF do termo</a>` : "";
+      return `<div class="adi-aprov-item" data-id="${e(p.id)}">
+          <div class="adi-ap-cab">
+            <div><b>${e(p.cliente || "Cliente")}</b><small>Título ${e(p.titulo)}${p.unidade ? " · " + e(p.unidade) : ""}</small><small>Pedido por ${e(p.solicitante || "—")} em ${quando}</small></div>
+            <span class="adi-ap-chip" style="${chip}">${car} dias de carência</span>
+          </div>
+          ${fichaHtml}${deslHtml}${tabHtml}${nota}
+          <div class="adi-ap-recusa" hidden>
+            <label>Motivo da recusa <span>(o operador vê este texto)</span></label>
+            <textarea rows="3" placeholder="Ex.: o cliente já tem acordo em andamento; fale comigo antes."></textarea>
+            <div class="adi-ap-acoes"><span class="adi-aprov-msg adi-ap-recusa-msg"></span>
+              <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.recusaCampo('${e(p.id)}', false)">Voltar</button>
+              <button type="button" class="btn adi-ap-btn-recusar" onclick="AditamentoAprovacao.decidir('${e(p.id)}', false, ${previa})">Confirmar recusa</button></div>
+          </div>
+          <div class="adi-ap-acoes adi-ap-acoes-main"><span class="adi-aprov-msg"></span>${pdf}
+            <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.recusaCampo('${e(p.id)}', true)">Recusar</button>
+            <button type="button" class="btn btn-primary" onclick="AditamentoAprovacao.decidir('${e(p.id)}', true, ${previa})">${comEnvio ? "Aprovar e enviar para assinatura" : "Aprovar"}</button></div>
+        </div>`;
+    },
+    abrir(lista, previa) {
+      document.getElementById("adi-aprov-overlay")?.remove();
+      this.css();
+      const el = document.createElement("div");
+      el.id = "adi-aprov-overlay";
+      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px 16px"; // 17/12/2026: no topo da tela
+      el.innerHTML = `<div class="adi-ap-jan" role="dialog" aria-modal="true">
+          <div class="adi-ap-topo"><h3>Aditamento só de vencimento: aguardando seu OK</h3>
+            <p>O operador quer mudar só as datas de vencimento (carência para o cliente). Confira a ficha e o deslocamento das parcelas.${previa ? " <b>Prévia: nada é gravado nem enviado.</b>" : ""}</p></div>
+          <div class="adi-ap-corpo">${lista.map((p) => this._cartao(p, !!previa)).join("")}</div>
+          <div class="adi-ap-rod">
+            <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.depois()">Decidir mais tarde</button>
+            <button type="button" class="btn" style="background:#f97316;color:#fff" onclick="document.getElementById('adi-aprov-overlay').remove()">Fechar</button>
+          </div></div>`;
+      document.body.appendChild(el);
+    },
+    /** 17/12/2026: Recusar abre o campo do motivo no próprio pop-up (antes era a caixa do navegador). */
+    recusaCampo(id, abrir) {
+      const card = document.querySelector(`#adi-aprov-overlay .adi-aprov-item[data-id="${CSS.escape(id)}"]`);
+      if (!card) return;
+      const box = card.querySelector(".adi-ap-recusa"), main = card.querySelector(".adi-ap-acoes-main");
+      if (box) box.hidden = !abrir;
+      if (main) main.hidden = !!abrir;
+      if (abrir && box) { const t = box.querySelector("textarea"); if (t) t.focus(); }
+    },
+    async decidir(id, aprovar, previa) {
+      const card = document.querySelector(`#adi-aprov-overlay .adi-aprov-item[data-id="${CSS.escape(id)}"]`);
+      let msg = card && card.querySelector(".adi-ap-acoes-main .adi-aprov-msg");
+      const botoes = card ? Array.from(card.querySelectorAll("button")) : [];
+      let motivo = "";
+      if (!aprovar) {
+        const t = card && card.querySelector(".adi-ap-recusa textarea");
+        motivo = String((t && t.value) || "").trim();
+        msg = card && card.querySelector(".adi-ap-recusa-msg");
+        if (!motivo) { if (msg) msg.textContent = "Escreva o motivo para o operador."; if (t) t.focus(); return; }
+      }
+      if (previa) { if (msg) msg.textContent = aprovar ? "Aprovado e enviado (prévia)." : "Recusado (prévia)."; return; }
+      botoes.forEach((b) => { b.disabled = true; });
+      try {
+        const v = lerPedidos(await window.DadosNucleo.lerConfiguracao(this.CHAVE));
+        const p = v[id];
+        if (!p) throw new Error("Pedido não encontrado.");
+        if (p.status !== "aguardando") { if (msg) msg.textContent = "Já decidido: " + p.status + "."; return; }
+        const u = (window.AppState && AppState.currentUser) || {};
+        const novo = Object.assign({}, p, { status: aprovar ? "aprovado" : "recusado", motivo, decididoPor: u.name || u.nome || u.email || "", decididoEm: new Date().toISOString() });
+        // Aprovado com o termo anexado: envia já para a Clicksign, no nome de quem gerou (o operador).
+        if (aprovar && p.docId && p.envio && window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.enviarGuardado === "function") {
+          if (msg) msg.textContent = "Enviando para a Clicksign…";
+          const cs = await DocAssinaturaEnvio.enviarGuardado({ docId: p.docId, nome: p.nomeDoc, filename: p.fileName, envio: p.envio, por: p.solicitante, porEmail: p.solicitanteEmail });
+          Object.assign(novo, { status: "enviado", envelopeId: cs.envelopeId, enviadoEm: cs.enviadoEm, erroRegistro: cs.erroRegistro || "" });
+        }
+        const parcial = { [id]: novo };
+        Object.values(v || {}).forEach((x) => {
+          if (x && x.id && x.id !== id && String(x.titulo) === String(p.titulo) && x.status === "aguardando") parcial[x.id] = Object.assign({}, x, { status: "substituido", substituidoPor: id });
+        });
+        await window.DadosNucleo.mesclarConfiguracao(this.CHAVE, parcial);
+        // 17/12/2026 (Israel): recusado, o termo gerado no pedido sai de "Documentos para assinar" (não fica pendente).
+        if (!aprovar && p.docId && window.DadosCobranca) {
+          try {
+            await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(p.docId, { status: "baixado",
+              baixa: { status: "aprovada", justificativa: "Aditamento recusado pelo administrador principal: " + motivo, decididoPor: novo.decididoPor, decididoEm: novo.decididoEm } }, { merge: true });
+          } catch (e) { console.warn("[aditamento] baixa do termo recusado", e); }
+        }
+        if (card) card.style.opacity = "0.6";
+        if (msg) msg.textContent = novo.status === "enviado" ? "Aprovado e enviado para a Clicksign. O operador foi avisado." + (novo.erroRegistro ? " " + novo.erroRegistro : "")
+          : aprovar ? "Aprovado. O operador já pode gerar o aditamento." : "Recusado. O operador foi avisado.";
+        const rest = Array.from(document.querySelectorAll("#adi-aprov-overlay .adi-aprov-item")).filter((c) => c.style.opacity !== "0.6");
+        if (!rest.length) setTimeout(() => document.getElementById("adi-aprov-overlay")?.remove(), 2200);
+        this.conferirNovos().catch(() => {});
+      } catch (e) {
+        botoes.forEach((b) => { b.disabled = false; });
+        if (msg) msg.textContent = "Não foi: " + ((e && e.message) || e);
+      }
+    },
+    /** Operador: resposta do administrador aos pedidos dele (uma vez por pedido). */
+    conferirRespostas(v) {
+      const eu = this.eu();
+      if (!eu || document.getElementById("adi-resp-overlay") || document.getElementById("adi-aprov-overlay")) return;
+      const limite = Date.now() - 15 * 86400000;
+      const lista = Object.values(v || {}).filter((p) => p && String(p.solicitanteEmail || "").toLowerCase() === eu
+        && ["enviado", "aprovado", "recusado"].includes(p.status) && !p.avisadoEm && new Date(p.decididoEm || 0).getTime() > limite);
+      if (!lista.length) return;
+      this.avisarOperador(lista);
+    },
+    avisarOperador(lista, previa) {
+      this.css();
+      const e = (s) => this.esc(s);
+      const itens = lista.map((p) => {
+        const txt = p.status === "enviado"
+          ? `<b style="color:#166534">Aprovado e enviado para a Clicksign.</b> Os assinantes já recebem o pedido por e-mail. Acompanhe em Documentos para assinar.`
+          : p.status === "aprovado" ? `<b style="color:#166534">Aprovado.</b> Você já pode gerar o termo do aditamento na ficha do cliente.`
+          : `<b style="color:#b91c1c">Recusado.</b>${p.motivo ? " Motivo: " + e(p.motivo) : ""}`;
+        return `<div class="adi-aprov-item"><div class="adi-ap-cab"><div><b>${e(p.cliente || "Cliente")}</b><small>Título ${e(p.titulo)}${p.unidade ? " · " + e(p.unidade) : ""} · ${e(p.decididoPor || "administrador principal")} em ${p.decididoEm ? new Date(p.decididoEm).toLocaleDateString("pt-BR") : "—"}</small></div></div>
+          <div style="margin-top:8px;font-size:.86rem;line-height:1.45">${txt}</div></div>`;
+      }).join("");
+      const temEnvio = lista.some((p) => p.status === "enviado");
+      const el = document.createElement("div");
+      el.id = "adi-resp-overlay";
+      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px 16px"; // 17/12/2026: no topo da tela
+      el.innerHTML = `<div class="adi-ap-jan" style="max-width:560px" role="dialog" aria-modal="true">
+          <div class="adi-ap-topo"><h3>Resposta do administrador: aditamento</h3><p>Pedido de mudança só de vencimento.</p></div>
+          <div class="adi-ap-corpo">${itens}</div>
+          <div class="adi-ap-rod">
+            ${temEnvio ? `<button type="button" class="btn btn-primary" data-f="acomp">Acompanhar documento</button>` : ""}
+            <button type="button" class="btn" style="background:#f97316;color:#fff" data-f="fechar">Fechar</button>
+          </div></div>`;
+      document.body.appendChild(el);
+      const fechar = () => {
+        el.remove();
+        if (previa || !window.DadosNucleo || typeof window.DadosNucleo.mesclarConfiguracao !== "function") return;
+        const agora = new Date().toISOString();
+        const parcial = {};
+        lista.forEach((p) => { parcial[p.id] = Object.assign({}, p, { avisadoEm: agora }); });
+        window.DadosNucleo.mesclarConfiguracao(this.CHAVE, parcial).catch(() => {});
+      };
+      el.querySelector('[data-f="fechar"]').onclick = fechar;
+      const ac = el.querySelector('[data-f="acomp"]');
+      if (ac) ac.onclick = () => { fechar(); if (typeof window.switchTab === "function") window.switchTab("relacionamento_assinaturas"); };
+    }
+  };
+  window.AditamentoAprovacao = AditamentoAprovacao;
+  window.PopupPrevias = window.PopupPrevias || {};
+  window.PopupPrevias["aditamento-vencimento"] = function () { AditamentoAprovacao.avisar(true); };
+  // Liga a vigia mesmo se o aviso de entrada não for chamado: pedidos (administrador principal) e respostas (operador).
+  setTimeout(() => AditamentoAprovacao.vigiar(), 5000);
 })();

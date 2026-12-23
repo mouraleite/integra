@@ -122,6 +122,8 @@
         sprint_clients: ["sprint_clients", "int"], sprint_titles: ["sprint_titles", "int"],
         sprint_value: ["sprint_value", "num"], sprint_avg_delay: ["sprint_avg_delay", "int"],
         sprint_saved_at: ["sprint_saved_at", "iso"], sprint_origem: "sprint_origem",
+        // 21/12/2026: carteira do dia e Meta 2026 (sem esta linha o servidor descartava o campo).
+        extra: ["extra", "json"],
       },
     },
     // Ocorrências de cobrança (uma linha por nota). customer_id: parâmetro da RPC salvar_notas_cliente.

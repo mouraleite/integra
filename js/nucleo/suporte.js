@@ -20,6 +20,7 @@
     { id: "tab-boletos", label: "Boletos do Contrato" },
     { id: "tab-historico-renegociacoes", label: "Histórico de Renegociações" },
     { id: "tab-vizinhos", label: "Vizinhos" },
+    { id: "tab-mapa-emp", label: "Mapa do Empreendimento" },
     { id: "tab-comportamento", label: "Comportamento de Pgto" },
     { id: "tab-repactuacoes", label: "Repactuações" },
     { id: "tab-construcao", label: "Construção" },
@@ -66,7 +67,9 @@
         { id: "regra-cartao", label: "Cartão de Crédito" },
         { id: "regra-alcada", label: "Alçada para Desconto" },
         { id: "regra-honorarios-internos", label: "Honorários internos" },
-        { id: "regra-home-office", label: "Escala de home office" }
+        { id: "regra-taxa-cessao", label: "Taxa de cessão" },
+        { id: "regra-score-cliente", label: "Score do cliente" },
+        { id: "regra-home-office", label: "Férias e ausências" }
       ]},
       { id: "extrato", label: "Extrato" },
       { id: "mapa", label: "Mapa jurídico" },
@@ -89,13 +92,15 @@
     ]},
     { id: "financiamento", label: "Financiamento", subs: [
       { id: "financiamento", label: "Financiamento" },
+      { id: "potencial", label: "Financiamentos em potencial" },
       { id: "config", label: "Configurações" }
     ]},
     { id: "juridico", label: "Jurídico", subs: [
       { id: "subjudice", label: "Cobrança Sub judice" },
       { id: "mapa_juridico", label: "Mapa Jurídico" },
       { id: "pagar_reembolso", label: "Pagar reembolso" },
-      { id: "processo_contra", label: "Novo processo" },
+      { id: "processo_contra", label: "Processos" },
+      { id: "circularizacao", label: "Circularização auditoria" },
       { id: "reintegracao_posse", label: "Reintegração de posse" },
       { id: "configuracoes", label: "Configurações" }
     ]},
@@ -115,6 +120,12 @@
       { id: "condicoes", label: "Condições de Pagamento" },
       { id: "tabelas", label: "Tabelas vigentes" }
     ]},
+    { id: "sdr", label: "SDR", subs: [
+      { id: "painel", label: "Painel do SDR" },
+      { id: "reativacao", label: "Reativação de carteira" },
+      { id: "revenda", label: "Oportunidades de revenda" },
+      { id: "black_list", label: "Black list" }
+    ]},
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
       { id: "adiantamentos", label: "Adiantamentos" },
@@ -126,7 +137,8 @@
       { id: "buscar", label: "Buscar Cliente" },
       { id: "autorizacao", label: "Autorização de escritura" },
       { id: "terceiros", label: "Autorização de terceiros" },
-      { id: "vencimento", label: "Alteração de vencimento" }
+      { id: "vencimento", label: "Alteração de vencimento" },
+      { id: "base_conhecimento", label: "Análise Conecta" }
     ]},
     { id: "compromissario", label: "Compromissário", subs: [
       { id: "prefeitura", label: "Prefeitura" },
@@ -178,6 +190,7 @@
     subjudice: { modulo: "juridico", subitem: "subjudice" },
     "pagar-reembolso": { modulo: "juridico", subitem: "pagar_reembolso" },
     "processo-contra": { modulo: "juridico", subitem: "processo_contra" },
+    "circularizacao-juridica": { modulo: "juridico", subitem: "circularizacao" },
     "reintegracao-posse": { modulo: "juridico", subitem: "reintegracao_posse" },
     "juridico-config": { modulo: "juridico", subitem: "configuracoes" },
     "mapa-juridico": { modulo: "juridico", subitem: "mapa_juridico" },
@@ -209,6 +222,13 @@
     anexos: { modulo: "comercial", subitem: "anexos" },
     "condicoes-pagamento": { modulo: "comercial", subitem: "condicoes" },
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
+    "comercial-black-list": { modulo: "sdr", subitem: "black_list" },
+    "sdr-reativacao": { modulo: "sdr", subitem: "reativacao" },
+    "sdr-revenda": { modulo: "sdr", subitem: "revenda" },
+    "sdr-fila": { modulo: "sdr", subitem: "fila" },
+    "sdr-vendas": { modulo: "sdr", subitem: "vendas" },
+    "sdr-painel": { modulo: "sdr", subitem: "painel" },
+    "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },
@@ -218,6 +238,7 @@
     relacionamento_gestao: { modulo: "relacionamento", subitem: "buscar" },
     relacionamento_autorizacao: { modulo: "relacionamento", subitem: "autorizacao" },
     relacionamento_cessao: { modulo: "relacionamento", subitem: "cessao" },
+    relacionamento_base_conhecimento: { modulo: "relacionamento", subitem: "base_conhecimento" },
     compromissario_prefeitura: { modulo: "compromissario", subitem: "prefeitura" },
     compromissario_associacoes: { modulo: "compromissario", subitem: "associacoes" },
     auditoria: { modulo: "seguranca", subitem: "auditoria" },
@@ -368,6 +389,9 @@
   }
 
   // Chamados no Supabase (tabela suporte_chamados; a RLS só entrega os próprios chamados, ou todos para o suporte).
+  // 23/12/2026: resposta padrão do botão "Recusar sugestão" (chamados de melhoria).
+  const TEXTO_SUGESTAO_RECUSADA = "Obrigado pela sugestão! Ela foi registrada no nosso banco de sugestões, mas não tem previsão de implementação no momento. Por isso, estamos encerrando este chamado.";
+
   function tabelaChamados() {
     if (!window.DadosNucleo) throw new Error("Camada de dados não inicializada. Recarregue a página.");
     return window.DadosNucleo.tabela(COLLECTION);
@@ -1256,7 +1280,7 @@
       </div>
       <div class="suporte-modal-body" id="suporte-mine-body"><p class="suporte-hint">Carregando…</p></div>
       <div class="suporte-modal-foot">
-        <button type="button" class="btn btn-fechar" id="suporte-cancel">Fechar</button>
+        <button type="button" class="btn btn-outline" id="suporte-cancel">Fechar</button>
       </div>`;
     openModal();
     document.getElementById("suporte-close-x").onclick = closeModal;
@@ -1397,7 +1421,10 @@
           ${adminView ? `
             <div class="suporte-reply-close">
               <p>Encerra o chamado. O texto acima só entra se você tiver escrito alguma coisa.</p>
-              <button type="button" class="btn btn-outline suporte-btn-done" id="suporte-mark-done"><i data-lucide="circle-check"></i> Marcar como atendido</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                ${t.tipo === "melhoria" ? `<button type="button" class="btn btn-outline" id="suporte-recusar" title="Responde que a sugestão fica no banco de sugestões, sem previsão de implementação, e encerra o chamado."><i data-lucide="archive"></i> Recusar sugestão</button>` : ""}
+                <button type="button" class="btn btn-outline suporte-btn-done" id="suporte-mark-done"><i data-lucide="circle-check"></i> Marcar como atendido</button>
+              </div>
             </div>
           ` : ""}
         </div>`;
@@ -1424,6 +1451,8 @@
       if (ask) ask.onclick = () => replyTicket(id, { asAdmin: true, status: "aguardando_usuario", requireText: true });
       const done = document.getElementById("suporte-mark-done");
       if (done) done.onclick = () => replyTicket(id, { asAdmin: true, status: "atendido", allowEmpty: true });
+      const recusar = document.getElementById("suporte-recusar");
+      if (recusar) recusar.onclick = () => replyTicket(id, { asAdmin: true, status: "atendido", allowEmpty: true, textoFixo: TEXTO_SUGESTAO_RECUSADA });
       const assumir = document.getElementById("suporte-assumir");
       if (assumir) assumir.onclick = () => assumirChamado(id, false);
       const liberar = document.getElementById("suporte-liberar");
@@ -1452,7 +1481,8 @@
   }
 
   async function replyTicket(id, opts) {
-    const text = String((document.getElementById("suporte-reply") || {}).value || "").trim();
+    const digitado = String((document.getElementById("suporte-reply") || {}).value || "").trim();
+    const text = opts.textoFixo ? (digitado ? digitado + "\n\n" : "") + opts.textoFixo : digitado;
     const filesToSend = replyDraftFiles.slice();
     if (!opts.allowEmpty && !text && !filesToSend.length) {
       alert(opts.requireText ? "Escreva o que precisa do usuário." : "Escreva a mensagem ou anexe um arquivo.");
@@ -1462,7 +1492,7 @@
       alert("Escreva o que precisa do usuário.");
       return;
     }
-    const sendBtns = ["suporte-send-admin", "suporte-send-user", "suporte-ask-info", "suporte-mark-done"]
+    const sendBtns = ["suporte-send-admin", "suporte-send-user", "suporte-ask-info", "suporte-mark-done", "suporte-recusar"]
       .map((bid) => document.getElementById(bid))
       .filter(Boolean);
     sendBtns.forEach((b) => { b.disabled = true; });

@@ -54,10 +54,9 @@ module.exports = async function handler(req, res) {
 
     const { data: us, error: e2 } = await sb.from("usuarios").select("email, status, perfil").limit(5000);
     if (e2) throw e2;
-    const para = [...new Set((us || [])
-      .filter((u) => normal(u.perfil) === "ADMINISTRADOR" && normal(u.status || "ATIVO") !== "INATIVO")
-      .map((u) => String(u.email || "").trim().toLowerCase())
-      .filter((e) => EMAIL_EMPRESA.test(e)))];
+    // 13/12/2026: e-mail de alerta só para o ADMINISTRADOR PRINCIPAL (sem nenhum ativo, todos os administradores).
+    const para = require("../../lib/integra-auth").emailsAvisoAdmin((us || []).map((u) => ({ ...u, status: normal(u.status || "ATIVO") === "INATIVO" ? "INATIVO" : "ATIVO" })), "perfil")
+      .filter((e) => EMAIL_EMPRESA.test(e));
     if (!para.length) return responder(res, 200, { ok: false, pulou: "Nenhum administrador com e-mail da Moura Leite." });
 
     const arqs = Array.isArray(t.imagens) ? t.imagens : [];

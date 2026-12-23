@@ -604,8 +604,11 @@ function aggregate(rows) {
         recebido: 0,
         qtdParcelas: 0,
         parcelas: [],
-        programacao: []
+        programacao: [],
+        cancelada: !!r.cancelada
       });
+    } else if (!r.cancelada) {
+      by.get(key).cancelada = false;
     }
     const g = by.get(key);
     if (r.empreendimento && !g.empreendimento) g.empreendimento = r.empreendimento;
@@ -636,6 +639,84 @@ function aggregate(rows) {
   return [...by.values()].sort((a, b) => b.aReceber - a.aReceber || String(a.contrato).localeCompare(String(b.contrato), "pt-BR"));
 }
 
+/* 12/12/2026 (Z30): situação das comissões sem competência, cruzando o CV com o relatório diário da Webro.
+   Lê todas as comissões do CV (2020 até daqui a 5 anos, inclusive as canceladas), guarda 30 min na memória da
+   função e cruza com o último relatório gravado em configuracoes "webro_relatorio_detalhado". */
+const CoreWebro = require("../../lib/comissao-webro-core");
+let cacheCv = null;
+async function fetchComissoesTodas(de, ate) {
+  const limit = 100; const t0 = Date.now(); let parcial = false;
+  const passou = () => { if (Date.now() - t0 > 50e3) { parcial = true; return true; } return false; };
+  const pedir = (offset) => cvRequest("/v1/financeiro/comissoes", { limit, offset, a_partir_de: de, ate, cancelados_excluidos: true, mostrar_identificadores: true });
+  const linhasDe = (out) => (out && out.json && (out.json.comissoes || out.json.dados || out.json.data)) || [];
+  const first = await pedir(0);
+  if (first.status >= 400) return { items: [], status: first.status, lastJson: first.json };
+  const all = linhasDe(first).slice();
+  const total = Number(first.json && (first.json.total || first.json.total_de_registros)) || 0;
+  if (total > all.length) {
+    const offsets = [];
+    for (let o = limit; o < Math.min(total, 8000); o += limit) offsets.push(o);
+    for (let i = 0; i < offsets.length; i += 6) {
+      if (passou()) break;
+      const lote = await Promise.all(offsets.slice(i, i + 6).map((o) => pedir(o).catch(() => null)));
+      lote.forEach((out) => { if (out && out.status < 400) all.push.apply(all, linhasDe(out)); });
+    }
+  } else if (!total && all.length === limit) {
+    let offset = limit;
+    while (offset < 8000) {
+      if (passou()) break;
+      const out = await pedir(offset);
+      const rows = out.status < 400 ? linhasDe(out) : [];
+      all.push.apply(all, rows);
+      if (rows.length < limit) break;
+      offset += limit;
+    }
+  }
+  return { items: all, status: 200, total, parcial };
+}
+
+async function lerRelatorioWebro() {
+  const { supabaseAdmin } = require("../../lib/supabase-admin");
+  // 14/12/2026: o navegador grava como "config/webro_relatorio_detalhado" (DadosNucleo); aceita também sem o prefixo.
+  const r = await supabaseAdmin().from("configuracoes").select("chave, valor, atualizado_em").in("chave", ["config/webro_relatorio_detalhado", "webro_relatorio_detalhado"]);
+  if (r && r.error) throw new Error(r.error.message);
+  const quando = (x) => { let v = x && x.valor; if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } } return String((v && v.quando) || (x && x.atualizado_em) || ""); };
+  const linha = ((r && r.data) || []).sort((a, b) => quando(b).localeCompare(quando(a)))[0];
+  let v = linha ? linha.valor : null;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  return v && typeof v === "object" ? v : null;
+}
+
+async function situacaoHandler(req, res, u) {
+  const hoje = new Date();
+  const de = u.searchParams.get("de") || "2020-01-01";
+  const ate = u.searchParams.get("ate") || (hoje.getFullYear() + 5) + "-12-31";
+  const forcar = u.searchParams.get("atualizar") === "1";
+  let base = cacheCv && cacheCv.chave === de + "|" + ate && Date.now() - cacheCv.em < 30 * 60e3 && !forcar ? cacheCv : null;
+  if (!base) {
+    const parc = await fetchComissoesTodas(de, ate);
+    if (parc.status >= 400 && !parc.items.length) {
+      return sendJson(res, parc.status || 502, { error: (parc.lastJson && (parc.lastJson.mensagem || parc.lastJson.error)) || "Falha ao buscar comissões no CV." });
+    }
+    const mapped = parc.items.map((c) => Object.assign(mapComissao(c), { cancelada: isCancelada(c) })).filter((r) => r.moura);
+    const contratos = aggregate(mapped);
+    contratos.forEach((g) => { g.programacao = indexarProgramacao(g.programacao); });
+    base = { chave: de + "|" + ate, em: Date.now(), contratos, lidas: parc.items.length, parcial: !!parc.parcial };
+    if (!parc.parcial) cacheCv = base;
+  }
+  console.log("[controle-comissao] situacao", JSON.stringify({ ms: Date.now() - hoje.getTime(), lidas: base.lidas, contratos: base.contratos.length, cache: base === cacheCv && !forcar, parcial: !!base.parcial }));
+  const rel = await lerRelatorioWebro().catch(() => null);
+  const out = CoreWebro.cruzar(base.contratos, rel);
+  return sendJson(res, 200, {
+    visao: "situacao", de, ate,
+    cvEm: new Date(base.em).toISOString(), cvLidas: base.lidas, parcial: !!base.parcial,
+    webro: rel ? { quando: rel.quando || "", arquivo: rel.arquivo || "", por: rel.por || "", linhas: Array.isArray(rel.linhas) ? rel.linhas.length : 0, versao: rel.versao || 1 } : null,
+    totais: out.totais,
+    contratos: out.contratos,
+    soWebro: out.soWebro
+  });
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === "OPTIONS") {
     if (typeof res.status === "function") {
@@ -647,6 +728,7 @@ module.exports = async function handler(req, res) {
   }
   try {
     const u = new URL(req.url, "http://localhost");
+    if (u.searchParams.get("visao") === "situacao") return await situacaoHandler(req, res, u);
     const ym = u.searchParams.get("competencia") || todayYm();
     const de = u.searchParams.get("de") || firstDay(ym);
     const ate = u.searchParams.get("ate") || lastDay(ym);

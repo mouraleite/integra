@@ -94,8 +94,10 @@ const PagarReembolsoApp = {
       // Custas pagas pela Colenci: "Data de pagamento das custas", digitada no lançamento.
       if (!this.noPeriodo(item.data, this.colIni, this.colFim)) return false;
       if (!q) return true;
-      const blob = this.fold([item.saleId, item.billId, item.customerName].filter(Boolean).join(" "));
-      return blob.indexOf(q) >= 0;
+      const blob = this.fold([item.saleId, item.billId, item.customerName, item.processoConsulta, item.processo].filter(Boolean).join(" "));
+      if (blob.indexOf(q) >= 0) return true;
+      const dq = q.replace(/\D/g, "");
+      return dq.length >= 6 && String(item.processoConsulta || item.processo || "").replace(/\D/g, "").indexOf(dq) >= 0;
     });
   },
 
@@ -131,6 +133,14 @@ const PagarReembolsoApp = {
     return typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_fin_cr_pagar_reembolso_editar") === true;
   },
 
+  /* 11/12/2026: inclui custas o perfil advogado (Colenci) e quem edita o Pagar reembolso. Liberar segue só com editar. */
+  podeIncluir() {
+    if (this.podeEditar()) return true;
+    const u = (window.AppState && AppState.currentUser) || {};
+    const tipo = String(u.operatorType || u.opType || u.tipoOperador || "").toLowerCase();
+    return tipo === "advogado";
+  },
+
   // Tabela custas_judiciais no Supabase (área cobrança/jurídico): listar / gravar(id, obj, {merge}) / excluir.
   fb() {
     return window.DadosCobranca ? window.DadosCobranca.tabela("custas_judiciais") : null;
@@ -138,7 +148,7 @@ const PagarReembolsoApp = {
 
   init() {
     // Quem só consulta não libera nada: abre direto nos programados.
-    if (!this.podeEditar() && this.aba === "liberar") this.aba = "programados";
+    if (!this.podeEditar() && !this.podeIncluir() && this.aba === "liberar") this.aba = "programados";
     this.renderCasca();
     this.carregar();
   },
@@ -154,6 +164,7 @@ const PagarReembolsoApp = {
             <input type="text" id="pr-busca" class="search-input" placeholder="Pesquise pelo título ou nome do cliente..." style="font-style: italic;" autocomplete="off" value="${this.esc(this.busca)}">
             <i data-lucide="search" class="search-icon"></i>
           </div>
+          ${this.podeIncluir() ? `<button type="button" class="btn btn-outline pr-incluir" id="pr-incluir"><i data-lucide="plus" style="width:15px;height:15px;"></i> Incluir custas</button>` : ""}
           ${edita ? `<button type="button" class="btn btn-primary" id="pr-liberar">Liberar</button>` : ""}
         </div>
         <div class="pr-filtros">
@@ -190,6 +201,8 @@ const PagarReembolsoApp = {
       this.pintar();
     });
     if (liberar) liberar.addEventListener("click", () => this.liberar());
+    const incluir = document.getElementById("pr-incluir");
+    if (incluir) incluir.addEventListener("click", () => this.abrirIncluir());
     [["pr-ml-ini", "mlIni"], ["pr-ml-fim", "mlFim"], ["pr-col-ini", "colIni"], ["pr-col-fim", "colFim"]].forEach(([id, chave]) => {
       const el = document.getElementById(id);
       if (!el) return;
@@ -277,6 +290,7 @@ const PagarReembolsoApp = {
   },
 
   async completarProcessos(itens) {
+    itens.forEach((item) => { if (!String(item.customerId || "")) item.processoConsulta = String(item.processo || "").trim(); });
     const ids = [];
     itens.forEach((item) => {
       const cid = String(item.customerId || "");
@@ -513,7 +527,7 @@ const PagarReembolsoApp = {
       return `<tr class="pr-linha${liberado ? " pr-liberado" : ""}" data-pr-detalhe="${this.esc(item.id)}">
         <td class="pr-marca is-center">${marca || "—"}</td>
         <td>${this.esc(empresaId)}</td>
-        <td>${this.esc(item.saleId || "—")}</td>
+        <td>${item.saleId ? this.esc(item.saleId) : `<span class="pr-tag-proc" title="Custa de processo, sem título do cliente">Processo</span>`}</td>
         <td class="cc-nome" title="${this.esc(item.customerName || "")}">${this.esc(item.customerName || "—")}</td>
         <td>${this.esc(item.costCenterId || "—")}</td>
         <td title="${this.esc(nomeUnidade || "")}">${this.esc(nomeUnidade || "—")}</td>
@@ -585,17 +599,35 @@ const PagarReembolsoApp = {
     pop.id = "pr-detalhe";
     pop.className = "cj-pop";
     pop.innerHTML = `<div class="cj-pop-box pr-det-box">
-      <div class="cj-pop-head"><h3>Reembolso do título ${this.esc(item.saleId || "—")}</h3><button type="button" class="btn btn-fechar" id="pr-det-fechar">Fechar</button></div>
+      <div class="cj-pop-head"><h3>${item.saleId ? "Reembolso do título " + this.esc(item.saleId) : "Reembolso do processo " + this.esc(item.processo || "—")}</h3><button type="button" class="btn btn-fechar" id="pr-det-fechar">Fechar</button></div>
       ${linha("Do que se trata", item.descricao || "—")}
       ${linha("Custas pagas pela Colenci", this.dataBr(item.data) || "—")}
       ${linha("Reembolso pago pela Moura Leite", pago)}
       ${linha("Liberação pela Moura Leite", liberacao)}
       ${linha("Quem entrou com o pedido", pedido)}
       ${linha("Quem liberou", item.liberatedBy || "—")}
+      ${this.pendente(item) && this.podeIncluir() ? `<div class="cj-pop-acoes"><button type="button" class="btn btn-cancel" id="pr-det-excluir">Excluir custa</button><button type="button" class="btn btn-primary" id="pr-det-editar">Editar custa</button></div>` : ""}
     </div>`;
     document.body.appendChild(pop);
     const fechar = document.getElementById("pr-det-fechar");
     if (fechar) fechar.addEventListener("click", () => pop.remove());
+    const ctxDo = () => ({
+      cid: item.customerId || "", sid: item.saleId || "", processoContraId: item.processoContraId || "",
+      companyId: item.companyId || "", companyName: item.companyName || "", costCenterId: item.costCenterId || "",
+      unitName: item.unitName || "", customerName: item.customerName || "", processo: item.processo || item.processoConsulta || "",
+      aoSalvar: () => this.recarregar()
+    });
+    const ed = document.getElementById("pr-det-editar");
+    if (ed) ed.addEventListener("click", () => { pop.remove(); if (window.CustasJudiciaisApp) CustasJudiciaisApp.incluirCom(ctxDo(), item); });
+    const ex = document.getElementById("pr-det-excluir");
+    if (ex) ex.addEventListener("click", () => {
+      pop.remove();
+      const CJ = window.CustasJudiciaisApp;
+      if (!CJ) return;
+      CJ.ctxExt = ctxDo();
+      CJ.itens = [item];
+      CJ.excluir(item.id);
+    });
     pop.addEventListener("click", (ev) => { if (ev.target === pop) pop.remove(); });
   },
 
@@ -629,11 +661,264 @@ const PagarReembolsoApp = {
   grupos(lista) {
     const map = new Map();
     lista.forEach((item) => {
-      const k = String(item.customerId || "") + "|" + String(item.saleId || "");
+      const k = String(item.saleId || "")
+        ? String(item.customerId || "") + "|" + String(item.saleId || "")
+        : "proc|" + String(item.processoContraId || item.processo || item.id);
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(item);
     });
     return Array.from(map.values());
+  },
+
+  rotuloGrupo(g) {
+    return g[0].saleId ? "título " + g[0].saleId : "processo " + (g[0].processo || g[0].processoConsulta || "sem número");
+  },
+
+  async recarregar() {
+    this.carregando = false;
+    await this.carregar();
+  },
+
+  /* ---------- 11/12/2026: Incluir custas (busca por processo, nome ou CPF/CNPJ) ---------- */
+  docMasc(d) {
+    const x = String(d || "").replace(/\D/g, "");
+    if (x.length === 11) return x.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+    if (x.length === 14) return x.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+    return x;
+  },
+
+  async basesIncluir() {
+    if (this._bases && Date.now() - this._bases.em < 60000) return this._bases;
+    const C = window.DadosCobranca;
+    const lerTodos = async (nome) => {
+      const out = [];
+      if (!C) return out;
+      try { const snap = await C.tabela(nome).listar(); snap.forEach((d) => out.push(d)); } catch (e) {}
+      return out;
+    };
+    const [pj, pc] = await Promise.all([lerTodos("processos_judiciais"), lerTodos("processos_contra")]);
+    this._bases = { pj, pc, em: Date.now() };
+    return this._bases;
+  },
+
+  async buscarAlvos(q) {
+    const texto = String(q || "").trim();
+    const dig = texto.replace(/\D/g, "");
+    const fold = this.fold(texto);
+    const { pj, pc } = await this.basesIncluir();
+    const clientes = new Map();
+    const addCli = (id, dados) => {
+      const k = String(id || "");
+      if (!k) return null;
+      const atual = clientes.get(k) || { tipo: "cliente", cid: k, nome: "", doc: "", processo: "", pcs: [] };
+      Object.keys(dados || {}).forEach((c) => { if (dados[c] && !atual[c]) atual[c] = dados[c]; });
+      clientes.set(k, atual);
+      return atual;
+    };
+    const procNum = (v) => String(v || "").replace(/\D/g, "");
+    const pcSemCliente = [];
+    const pareceProcesso = dig.length >= 12 && dig.length !== 14;
+    if (dig.length >= 6) {
+      pj.forEach((r) => { if (procNum(r.numero).indexOf(dig) >= 0) addCli(r.customerId || r.id, { processo: r.numero }); });
+      pc.forEach((r) => {
+        if (procNum(r.processo).indexOf(dig) < 0) return;
+        if (r.customerId) { const c = addCli(r.customerId, { nome: r.parteNome || "", processo: r.processo }); c.pcs.push(r); }
+        else pcSemCliente.push(r);
+      });
+    }
+    let docs = [];
+    if (window.sb && (dig.length === 11 || dig.length === 14)) {
+      const col = dig.length === 14 ? "cnpj" : "cpf";
+      const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj").eq(col, dig).limit(10);
+      docs = (r && r.data) || [];
+    } else if (window.sb && !dig && fold.length >= 3) {
+      const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj").ilike("name", "%" + texto.replace(/[%_]/g, " ") + "%").limit(15);
+      docs = (r && r.data) || [];
+      pc.forEach((r2) => {
+        const blob = this.fold([r2.parteNome, r2.parteRotulo, r2.autorNome, r2.reuNome].join(" "));
+        if (blob.indexOf(fold) < 0) return;
+        if (r2.customerId) { const c = addCli(r2.customerId, { nome: r2.parteNome || "" }); c.pcs.push(r2); }
+        else pcSemCliente.push(r2);
+      });
+    }
+    docs.forEach((d) => addCli(d.id, { nome: d.name, doc: d.cpf || d.cnpj || "" }));
+    // Completa nome/CPF e o processo da ficha de cada cliente achado.
+    const faltam = [...clientes.values()].filter((c) => !c.doc).map((c) => c.cid);
+    if (faltam.length && window.sb) {
+      try {
+        const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj").in("id", faltam.slice(0, 50));
+        ((r && r.data) || []).forEach((d) => addCli(d.id, { nome: d.name, doc: d.cpf || d.cnpj || "" }));
+      } catch (e) {}
+    }
+    clientes.forEach((c) => {
+      if (!c.processo) { const r = pj.find((x) => String(x.customerId || x.id) === c.cid); if (r && r.numero) c.processo = r.numero; }
+      pc.forEach((r) => { if (String(r.customerId || "") === c.cid && c.pcs.indexOf(r) < 0) c.pcs.push(r); });
+    });
+    const procs = pcSemCliente.filter((r, i, a) => a.indexOf(r) === i).map((r) => ({ tipo: "pc", pc: r, nome: r.parteRotulo || r.parteNome || r.autorNome || "", processo: r.processo || "" }));
+    return { lista: [...clientes.values()].concat(procs), pareceProcesso, digitado: pareceProcesso ? texto : "" };
+  },
+
+  incPop() {
+    let pop = document.getElementById("pr-inc");
+    if (pop) pop.remove();
+    pop = document.createElement("div");
+    pop.id = "pr-inc";
+    pop.className = "cj-pop";
+    document.body.appendChild(pop);
+    pop.addEventListener("click", (ev) => { if (ev.target === pop) pop.remove(); });
+    return pop;
+  },
+
+  abrirIncluir() {
+    if (!this.podeIncluir()) return;
+    this._procDigitado = "";
+    const pop = this.incPop();
+    pop.innerHTML = `<div class="cj-pop-box pr-inc-box" role="dialog" aria-modal="true">
+      <div class="cj-pop-head"><h3>Incluir custas</h3><button type="button" class="btn btn-fechar" data-inc-fechar>Fechar</button></div>
+      <p class="cj-nota">Procure pelo nº do processo, pelo nome ou pelo CPF/CNPJ do cliente.</p>
+      <input type="search" id="pr-inc-q" class="pr-inc-q" placeholder="Processo, nome ou CPF/CNPJ" autocomplete="off">
+      <div id="pr-inc-res" class="pr-inc-res"></div>
+    </div>`;
+    pop.querySelector("[data-inc-fechar]").onclick = () => pop.remove();
+    const inp = pop.querySelector("#pr-inc-q");
+    let t = null;
+    inp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => this.pintarAlvos(inp.value), 350); });
+    inp.focus();
+  },
+
+  async pintarAlvos(q) {
+    const box = document.getElementById("pr-inc-res");
+    if (!box) return;
+    const texto = String(q || "").trim();
+    if (texto.replace(/\D/g, "").length < 6 && this.fold(texto).length < 3) { box.innerHTML = ""; return; }
+    const token = (this._incToken = (this._incToken || 0) + 1);
+    box.innerHTML = `<p class="cj-nota">Procurando…</p>`;
+    let r;
+    try { r = await this.buscarAlvos(texto); } catch (e) { box.innerHTML = `<p class="cj-nota">Não consegui procurar: ${this.esc((e && e.message) || e)}</p>`; return; }
+    if (token !== this._incToken) return;
+    if (r.pareceProcesso) this._procDigitado = r.digitado;
+    this._alvos = r.lista;
+    if (!r.lista.length) {
+      box.innerHTML = r.pareceProcesso
+        ? `<p class="pr-inc-aviso">Este processo não está cadastrado na ficha de nenhum cliente nem em Processos. Procure agora o cliente pelo <b>nome ou CPF/CNPJ</b>: o processo <b>${this.esc(texto)}</b> será gravado na ficha dele.</p>`
+        : `<p class="cj-nota">Nada encontrado.</p>`;
+      if (r.pareceProcesso) { const inp = document.getElementById("pr-inc-q"); if (inp) { inp.value = ""; inp.focus(); } }
+      return;
+    }
+    box.innerHTML = (this._procDigitado && !r.pareceProcesso ? `<p class="pr-inc-aviso">Processo a vincular: <b>${this.esc(this._procDigitado)}</b></p>` : "") +
+      r.lista.map((a, i) => `<button type="button" class="pr-inc-alvo" data-alvo="${i}">
+        <span class="pr-inc-tipo ${a.tipo === "pc" ? "is-pc" : ""}">${a.tipo === "pc" ? "Processo contra" : "Cliente"}</span>
+        <b>${this.esc(a.nome || (a.tipo === "cliente" ? "Cliente " + a.cid : "—"))}</b>
+        <small>${a.doc ? this.esc(this.docMasc(a.doc)) + " · " : ""}${a.processo ? "Processo " + this.esc(a.processo) : "Sem processo cadastrado"}</small>
+      </button>`).join("");
+    box.querySelectorAll("[data-alvo]").forEach((b) => b.addEventListener("click", () => this.escolherAlvo(this._alvos[Number(b.getAttribute("data-alvo"))])));
+  },
+
+  async escolherAlvo(a) {
+    if (!a) return;
+    const pop = this.incPop();
+    const processoIni = this._procDigitado || a.processo || "";
+    const cabeca = `<div class="cj-pop-head"><h3>Incluir custas · ${this.esc(a.nome || "")}</h3><button type="button" class="btn btn-fechar" data-inc-fechar>Fechar</button></div>`;
+    if (a.tipo === "pc") {
+      const pc = a.pc;
+      const emp = String(pc.companyId || "").replace(/\D/g, "");
+      const centros = (window._mapaPlantaCentros || []).filter((c) => !emp || !c.companyId || String(c.companyId) === emp);
+      pop.innerHTML = `<div class="cj-pop-box pr-inc-box" role="dialog" aria-modal="true">${cabeca}
+        <div class="pr-det-linha"><span>Empresa</span><strong>${this.esc((pc.companyName || "") + (emp ? " (" + emp + ")" : "") || "—")}</strong></div>
+        <label class="pr-inc-lbl">Nº do processo<input type="text" id="pr-inc-proc" value="${this.esc(processoIni)}"></label>
+        <label class="pr-inc-lbl">Centro de custo do reembolso
+          <select id="pr-inc-cc"><option value="">Escolha…</option>${centros.map((c) => `<option value="${this.esc(c.id)}">${this.esc(c.id + " - " + (c.name || c.nome || ""))}</option>`).join("")}</select>
+          <input type="text" id="pr-inc-cc-outro" placeholder="ou digite o nº do centro de custo">
+        </label>
+        <div class="cj-pop-acoes"><button type="button" class="btn btn-primary" id="pr-inc-seguir">Continuar para a custa</button></div>
+      </div>`;
+      pop.querySelector("[data-inc-fechar]").onclick = () => pop.remove();
+      pop.querySelector("#pr-inc-seguir").onclick = async () => {
+        const proc = String(pop.querySelector("#pr-inc-proc").value || "").trim();
+        const cc = String(pop.querySelector("#pr-inc-cc-outro").value || pop.querySelector("#pr-inc-cc").value || "").replace(/\D/g, "");
+        if (!proc) { alert("Informe o nº do processo."); return; }
+        if (!emp) { alert("O processo não tem empresa cadastrada. Ajuste em Processos."); return; }
+        if (!cc) { alert("Escolha o centro de custo."); return; }
+        if (!String(pc.processo || "").trim()) await this.gravarProcessoContra(pc, proc);
+        pop.remove();
+        this.abrirCusta({ cid: "", sid: "", processoContraId: pc.id, companyId: emp, companyName: pc.companyName || "", costCenterId: cc, unitName: "", customerName: a.nome || "", processo: proc });
+      };
+      return;
+    }
+    pop.innerHTML = `<div class="cj-pop-box pr-inc-box" role="dialog" aria-modal="true">${cabeca}
+      <p class="cj-nota">${this.esc(this.docMasc(a.doc) || "")}${a.processo ? " · processo na ficha: " + this.esc(a.processo) : " · sem processo na ficha"}</p>
+      <label class="pr-inc-lbl">Nº do processo<input type="text" id="pr-inc-proc" value="${this.esc(processoIni)}" placeholder="Nº do processo judicial"></label>
+      <div class="pr-inc-lbl">Título do cliente<div id="pr-inc-tits" class="pr-inc-tits"><p class="cj-nota">Carregando os títulos…</p></div></div>
+      <div class="cj-pop-acoes"><button type="button" class="btn btn-primary" id="pr-inc-seguir" disabled>Continuar para a custa</button></div>
+    </div>`;
+    pop.querySelector("[data-inc-fechar]").onclick = () => pop.remove();
+    let titulos = [];
+    try { titulos = await this.titulosCliente(a.cid); } catch (e) { titulos = []; }
+    const box = pop.querySelector("#pr-inc-tits");
+    if (!box) return;
+    const seguir = pop.querySelector("#pr-inc-seguir");
+    if (!titulos.length) { box.innerHTML = `<p class="cj-nota">Não encontrei títulos deste cliente no Sienge.</p>`; return; }
+    box.innerHTML = titulos.map((t, i) => `<label class="pr-inc-tit"><input type="radio" name="pr-inc-tit" value="${i}" ${titulos.length === 1 ? "checked" : ""}>
+      <b>Título ${this.esc(t.sid)}</b><span>${this.esc(t.unidade || "")}${t.subJudice ? " · sub judice" : ""}${t.doc ? " · " + this.esc(t.doc) : ""}</span></label>`).join("");
+    const atualizar = () => { seguir.disabled = !pop.querySelector("input[name=pr-inc-tit]:checked"); };
+    box.querySelectorAll("input").forEach((r) => r.addEventListener("change", atualizar));
+    atualizar();
+    seguir.onclick = async () => {
+      const sel = pop.querySelector("input[name=pr-inc-tit]:checked");
+      if (!sel) return;
+      const t = titulos[Number(sel.value)];
+      const proc = String(pop.querySelector("#pr-inc-proc").value || "").trim();
+      const avisos = [];
+      const texto = typeof window.processoJudicialTexto === "function" ? window.processoJudicialTexto(proc) : proc;
+      if (texto && texto !== String(a.processo || "").trim()) {
+        if (!a.processo || confirm("A ficha deste cliente tem o processo " + a.processo + ". Trocar pelo " + texto + "?")) {
+          try { if (typeof window.gravarProcessoJudicial === "function") { await window.gravarProcessoJudicial(a.cid, texto); avisos.push("Processo gravado na ficha do cliente."); } } catch (e) { avisos.push("Não gravei o processo na ficha: " + ((e && e.message) || e)); }
+        }
+      }
+      if (texto) {
+        for (const r of (a.pcs || [])) {
+          if (!String(r.processo || "").trim()) { await this.gravarProcessoContra(r, texto); avisos.push("Processo gravado em Processos."); }
+        }
+      }
+      pop.remove();
+      if (avisos.length && typeof window.showToast === "function") window.showToast(avisos.join(" "), "success");
+      this.abrirCusta({ cid: a.cid, sid: t.sid, processoContraId: "", companyId: t.companyId || "", companyName: "", costCenterId: t.costCenterId || "", unitName: t.unidade || "", customerName: a.nome || "", processo: texto || a.processo || "" });
+    };
+  },
+
+  async gravarProcessoContra(pc, numero) {
+    if (!pc || !pc.id || !window.DadosCobranca) return;
+    try {
+      await window.DadosCobranca.tabela("processos_contra").gravar(pc.id, { processo: numero }, { merge: true });
+      pc.processo = numero;
+    } catch (e) { console.warn("[Incluir custas] processo contra:", e); }
+  },
+
+  async titulosCliente(cid) {
+    const api = window.SiengeApiService;
+    if (!api || typeof api.getReceivableBills !== "function") return [];
+    const r = await api.getReceivableBills(cid);
+    const rbs = (r && r.results) || [];
+    return rbs.map((rb) => ({
+      sid: String(rb.receivableBillId || rb.id || ""),
+      unidade: rb.unityName || rb.unitName || "",
+      doc: String(rb.documentId || "").trim(),
+      subJudice: !!rb.subjudice,
+      companyId: String(rb.companyId || "").replace(/\D/g, ""),
+      costCenterId: String(rb.enterpriseId || rb.costCenterId || "").replace(/\D/g, "")
+    })).filter((t) => t.sid)
+      .sort((x, y) => (y.subJudice - x.subJudice) || ((x.doc === "CT" ? 0 : 1) - (y.doc === "CT" ? 0 : 1)));
+  },
+
+  abrirCusta(ctx) {
+    const CJ = window.CustasJudiciaisApp;
+    if (!CJ || typeof CJ.incluirCom !== "function") { alert("O formulário de custas não carregou."); return; }
+    ctx.aoSalvar = async () => {
+      if (typeof window.showToast === "function") window.showToast("Custa incluída. Ela aparece em \"A liberar\".", "success");
+      this.aba = "liberar";
+      await this.recarregar();
+    };
+    CJ.incluirCom(ctx);
   },
 
   async liberar() {
@@ -648,6 +933,7 @@ const PagarReembolsoApp = {
     const linhas = grupos.map((g) => {
       const total = g.reduce((s, item) => s + (Number(item.valor) || 0), 0);
       const proc = g[0].processoConsulta || "sem número no cadastro";
+      if (!g[0].saleId) return "Processo " + (g[0].processo || proc) + (g[0].customerName ? " (" + g[0].customerName + ")" : "") + " · " + this.money(total);
       return "Título " + g[0].saleId + " · " + this.money(total) + " · processo " + proc;
     });
     const texto = "Liberar " + grupos.length + " título(s) a pagar no Sienge?\n\n" + linhas.join("\n") + "\n\nCredor 2244 · documento REEM · vencimento em 10 dias · depósito Itaú.";
@@ -661,10 +947,10 @@ const PagarReembolsoApp = {
       try {
         const gerado = await this.gerarGrupo(grupos[i]);
         const extra = gerado.avisos && gerado.avisos.length ? " " + gerado.avisos.join(" ") : "";
-        feitos.push("Título a pagar " + gerado.billId + " gerado para o título " + grupos[i][0].saleId + "." + extra);
+        feitos.push("Título a pagar " + gerado.billId + " gerado para o " + this.rotuloGrupo(grupos[i]) + "." + extra);
         grupos[i].forEach((item) => { delete this.marcados[item.id]; });
       } catch (e) {
-        falhas.push("Não gerei o título a pagar do título " + grupos[i][0].saleId + ": " + ((e && e.message) || e));
+        falhas.push("Não gerei o título a pagar do " + this.rotuloGrupo(grupos[i]) + ": " + ((e && e.message) || e));
       }
     }
     this.liberando = false;
@@ -863,6 +1149,16 @@ const PagarReembolsoApp = {
 
   numeroDocumento(grupo) {
     const sid = String(grupo[0].saleId || "");
+    if (!sid) {
+      // Custas de processo (sem título do cliente): "custas proc <final do nº do processo>", até 20 caracteres.
+      const usadosP = new Set(this.documentosUsados || []);
+      const dig = String(grupo[0].processo || grupo[0].processoContraId || "").replace(/\D/g, "").slice(-7) || "0";
+      const caberP = (prefixo, resto) => (prefixo.slice(0, Math.max(0, 20 - String(resto).length)) + resto).slice(-20);
+      let docP = caberP("custas proc ", dig);
+      let nP = 2;
+      while (usadosP.has(docP)) { docP = caberP("custas proc ", dig + " " + nP); nP += 1; }
+      return docP;
+    }
     const usados = new Set(this.documentosUsados || []);
     // 02/12/2026: o nº do documento no Sienge aceita no máximo 20 caracteres ("custas titulo 12871 2" tem 21 e dava
     // "value too long for type character varying(20)"). O 1º continua "custas titulo <título>"; os seguintes viram
@@ -882,7 +1178,8 @@ const PagarReembolsoApp = {
 
   observacao(grupo) {
     const sid = String(grupo[0].saleId || "");
-    const proc = grupo[0].processoConsulta || "";
+    const proc = grupo[0].processoConsulta || grupo[0].processo || "";
+    if (!sid) return "Reembolsos de custas judiciais do processo " + (proc || "sem número") + (grupo[0].customerName ? " (" + grupo[0].customerName + ")" : "") + ".";
     if (proc) return "Reembolsos de custas judiciais do título " + sid + ", referentes ao processo " + proc + ".";
     return "Reembolsos de custas judiciais do título " + sid + ". O cadastro judicial não tem número de processo.";
   },
@@ -902,8 +1199,9 @@ const PagarReembolsoApp = {
     await this.completarUnidades([primeiro]);
     const CJ = window.CustasJudiciaisApp;
     const nomeUnidade = (CJ && typeof CJ.limparUnidade === "function" ? CJ.limparUnidade(primeiro.unitName, ccId) : String(primeiro.unitName || "").trim());
-    if (!nomeUnidade) throw new Error("Não encontrei a unidade do título " + primeiro.saleId + " no centro de custo " + ccId + ".");
-    const catalogo = await this.unidade(ccId, nomeUnidade);
+    const porProcesso = !String(primeiro.saleId || "");
+    if (!nomeUnidade && !porProcesso) throw new Error("Não encontrei a unidade do título " + primeiro.saleId + " no centro de custo " + ccId + ".");
+    const catalogo = nomeUnidade ? await this.unidade(ccId, nomeUnidade) : null;
     const idCatalogo = catalogo && catalogo.id != null ? String(catalogo.id) : "";
     const candidatos = [nomeUnidade];
     if (idCatalogo && idCatalogo !== nomeUnidade) candidatos.push(idCatalogo);
@@ -929,7 +1227,7 @@ const PagarReembolsoApp = {
       departmentsCost: [{ departmentId: dep, percentage: 100 }],
       buildingsCost: [],
       taxes: [],
-      units: [{ unitId: nomeUnidade, costCenterId: parseInt(ccId, 10), percentage: 100, principal: "S" }]
+      units: nomeUnidade ? [{ unitId: nomeUnidade, costCenterId: parseInt(ccId, 10), percentage: 100, principal: "S" }] : []
     };
     let billId = "";
     let created = null;
@@ -938,6 +1236,14 @@ const PagarReembolsoApp = {
     try {
       const criar = async () => {
         let ultimoErro = null;
+        if (!nomeUnidade) {
+          created = await this.siengeJson("/bills", {
+            method: "POST",
+            headers: { Authorization: this.siengeAuth(), Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          return;
+        }
         for (let c = 0; c < candidatos.length; c++) {
           payload.units = [{ unitId: String(candidatos[c]), costCenterId: parseInt(ccId, 10), percentage: 100, principal: "S" }];
           try {

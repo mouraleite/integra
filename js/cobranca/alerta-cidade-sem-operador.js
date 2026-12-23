@@ -44,7 +44,8 @@ const AlertaCidadeSemOperador = {
   },
 
   async verificar() {
-    if (typeof window.isCrmSuperAdmin !== "function" || !window.isCrmSuperAdmin()) return;
+    // 13/12/2026: só o ADMINISTRADOR PRINCIPAL recebe este pop-up.
+    if (typeof window.crmAdminPrincipal !== "function" || !window.crmAdminPrincipal()) return;
     if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("cidade-sem-operador")) return;
     if (document.getElementById("cso-alerta")) return;
     const lista = this.levantar();

@@ -33,14 +33,35 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real também aparecem Lembrar Mais Tarde e Marcar como Concluído neste Mês.</p>`
     },
     {
-      id: "remessa-avulsa",
-      nome: "Boletos avulsos para gerar",
-      quando: "No login, nos dias em que o batimento das 7h da Remessa avulsa encontra parcelas do mês sem boleto. Não abre no primeiro dia útil do mês (dia da remessa mensal). Lembrar mais tarde esconde até a próxima entrada; Abrir Remessa avulsa não mostra mais naquele dia.",
-      logica: "O batimento das 7h lê o extrato do mês: parcelas sem boleto e sem recebimento, situação Normal, condição Parcelas Mensais ou Parcela Acordo, sem financiamento em aberto. O back office gera o boleto avulso no Sienge e envia por e-mail na Remessa avulsa, pela caixa e com o texto da aba Configurações.",
-      quem: "Operador de cobrança back office com acesso à Remessa avulsa. Administrador não recebe.",
-      titulo: "Boletos avulsos para gerar",
-      corpo: `<p>O batimento das 7h encontrou <b>12 parcela(s)</b> deste mês sem boleto gerado.</p>
-        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Lembrar mais tarde e Abrir Remessa avulsa.</p>`
+      id: "aditamento-vencimento",
+      nome: "Aditamento só de vencimento (OK do administrador)",
+      quando: "No login e, com o Integra aberto, na hora em que chega um pedido novo (confere a cada 45 s), quando há aditamento que muda só as datas de vencimento aguardando OK. Mostra só o pedido mais recente de cada título. Decidir mais tarde esconde os já vistos até a próxima entrada; o aviso fica na barra superior enquanto houver pedido.",
+      logica: "Aditamento em que o único item que muda é Vencimentos só é gerado com o cliente adimplente e com o OK do administrador principal (evita carência demais). O operador pede o OK na própria tela do aditamento: o termo já é gerado no nome dele e os assinantes conferidos. O pop-up mostra o resumo da ficha, as parcelas hoje × depois e o deslocamento. Aprovado, o termo vai direto para a Clicksign (acompanhamento no nome do operador) e o operador recebe o aviso; recusado, recebe o motivo.",
+      quem: "Administrador principal.",
+      titulo: "Aditamento só de vencimento: aguardando seu OK",
+      corpo: `<p><b>1 pedido</b> de aditamento que muda só o vencimento.</p>
+        <div class="apa-item"><strong>CLIENTE DE EXEMPLO</strong><span>Título 12873 · 1º vencimento 20/12/2026 → 20/03/2027 · 90 dias de carência</span></div>`
+    },
+    {
+      id: "parceiro-respostas",
+      nome: "Resposta de parceiro ao e-mail de relatório",
+      quando: "No login e, com o Integra aberto, a cada 10 min, quando um parceiro respondeu o e-mail de relatório ([Integra Parceiros #...]). A rotina de respostas lê a caixa a cada 30 min. Ver depois esconde até a próxima entrada.",
+      logica: "A resposta fica gravada (sem repetir a mesma mensagem) e o administrador principal recebe um push. No pop-up, Marcar como tratada tira a resposta da lista, com uma observação opcional.",
+      quem: "Administrador principal.",
+      titulo: "Resposta de parceiro",
+      corpo: `<p><b>1 resposta</b> ao relatório Recebimentos · mês anterior.</p>
+        <div class="apa-item"><strong>Parceiro de exemplo</strong><span>"Podem me mandar o detalhe da unidade 12?"</span></div>`
+    },
+    {
+      id: "remessa-vencida",
+      nome: "Boleto da parcela em aberto (OK do administrador)",
+      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Fechar esconde até a próxima entrada; quem já foi decidido não volta.",
+      logica: "O título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês. Com até 30 dias de atraso, o Integra propõe um boleto só das vencidas, com vencimento em até 7 dias úteis e no máximo no 31º dia de atraso. Aprovar e enviar gera no Sienge e manda o e-mail com o texto da parcela em aberto (aba Configurações).",
+      quem: "Administrador principal.",
+      titulo: "Boleto da parcela em aberto: aguardando seu OK",
+      corpo: `<p>O envio automático das 7h achou <b>1 cliente</b> com parcela vencida em aberto.</p>
+        <div class="apa-item"><strong>Cliente de exemplo</strong><span>Título 10426 · parcela 218 venceu 15/11 · boleto proposto vence 17/12</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Não enviar e Aprovar e enviar em cada cliente, e Fechar para decidir depois.</p>`
     },
     {
       id: "vistoria-resultado",
@@ -120,7 +141,7 @@ const AlertasPopupApp = {
       nome: "Situação dos lotes",
       quando: "Às 15:30. Se a pessoa entra depois disso, abre na hora. Uma vez no dia, ao fechar.",
       logica: "Pede para atualizar os lotes. A busca separa títulos do dia ou vencidos que ainda não foram processados (até 60 dias) e títulos a vencer que saíram do lote porque o banco recusou.",
-      quem: "Administrador, Analista de Tesouraria I e Analista de Tesouraria II. Supervisor e Analista III não recebem.",
+      quem: "Administrador principal, Analista de Tesouraria I e Analista de Tesouraria II. Supervisor e Analista III não recebem.",
       titulo: "Situação dos lotes",
       corpo: `<p>Atualize a situação dos lotes para checar se algum pagamento do dia ainda não foi processado ou se algum título saiu de lote por recusa do banco.</p>
         <p><button type="button" class="btn btn-primary" disabled>Buscar atualizações</button></p>
@@ -128,16 +149,6 @@ const AlertasPopupApp = {
         <div class="apa-item"><strong>111200 · ITU PLAZA</strong><span>Vencimento hoje · Em aberto</span></div>
         <p style="margin-top:14px;font-weight:700;">A vencer, fora do lote por recusa do banco</p>
         <div class="apa-item"><strong>110880 · Fornecedor exemplo</strong><span>Vence em 12/11/2026 · sem lote atual</span></div>`
-    },
-    {
-      id: "home-office",
-      nome: "Home office de amanhã",
-      quando: "No login, no dia anterior ao home office da pessoa. Uma vez para aquela data.",
-      logica: "A escala é segunda, quinta e sexta, em rodízio de três semanas. Feriado nesse dia passa para a quarta. Se alguém do time está ausente naquele dia, ninguém fica de home office e o aviso não abre.",
-      quem: "Letícia, Michelle ou Lucélia, somente quando o próximo dia da escala é o dela.",
-      titulo: "Home office",
-      corpo: `<p>Amanhã, quinta-feira 05/11/2026, você fica em home office.</p>
-        <p>O almoço é das <strong>12h30–13h42</strong>.</p>`
     },
     {
       id: "ponto-sexta",
@@ -207,16 +218,38 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real os botões são Ciente e Checar repasse.</p>`
     },
     {
+      id: "transf-avare",
+      nome: "Transferência Avaré pendente",
+      quando: "No login, em dia útil, quando há pagamento da parceria de Avaré pela conta final 1-6 sem a transferência de acerto depois de 2 dias úteis. No último dia útil do mês, abre com qualquer título do mês ainda aberto. Ciente dispensa o restante do dia.",
+      logica: "Lê os movimentos de caixa e banco da empresa 1 no Sienge. Título com o centro do parceiro (13701/13801 na Fase 1, 13901/14001 na Fase 2) pago pela 1-6 precisa de transferência de mesmo valor (diferença de até R$ 1,00) da conta da fase (final 6-6 ou 6-2) para a 1-6. A transferência pode cobrir um título, vários do mesmo dia ou tudo o que estava aberto. Abrir controle leva ao Fluxo de caixa diário, aba Transferência Avaré x MLDU.",
+      quem: "Analista de Pagadoria I.",
+      titulo: "Transferência Avaré pendente",
+      faixa: true,
+      corpo: `<p>Há pagamentos da parceria de Avaré feitos pela conta da MLDU (final 1-6) sem a transferência de acerto depois de 2 dias úteis.</p>
+        <div class="apa-item"><strong>Fase 2: a conta 98746-2 (final 6-2) precisa transferir R$ 401,58 para a 1-6</strong></div>
+        <div class="apa-item"><strong>Fase 2 · pago em 10/12/2026 · R$ 401,58</strong><span>Título 90441 · FORNECEDOR EXEMPLO · Atrasado</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real os botões são Ciente e Abrir controle.</p>`
+    },
+    {
       id: "esteira",
       nome: "Etapas vencidas na esteira",
       quando: "Todo dia às 08:00, enquanto a etapa continuar vencida. Se a pessoa entra depois, abre na hora. Fechar dispensa só aquele dia, inclusive depois de atualizar a página.",
       logica: "Lista financiamento em aberto cuja etapa atual da esteira está com o prazo estourado. No mesmo aviso, mostra cliente de financiamento com parcela vencida, a vencer neste mês ou no mês seguinte. O batimento das 7h grava essas parcelas; se ainda não houver batimento do dia, a consulta é feita na hora.",
-      quem: "Administrador e operador de cobrança back office.",
+      quem: "Administrador principal e operador de cobrança back office.",
       titulo: "Etapas vencidas na esteira",
       corpo: `<p>Estes financiamentos estão com a etapa atual fora do prazo.</p>
         <div class="apa-item"><strong>Bruna Alves · título 6526</strong><span>Validar minuta · atrasada</span></div>
         <p style="margin-top:12px;">Clientes de financiamento com parcela vencida, a vencer neste mês ou no mês seguinte.</p>
         <div class="apa-item"><strong>Erick Henrique · título 9336</strong><span>8 parcelas vencidas · 1 a vencer neste mês · 1 a vencer no mês seguinte</span></div>`
+    },
+    {
+      id: "clicksign-andamento",
+      nome: "Andamento da assinatura na Clicksign",
+      quando: "Enquanto o Integra está aberto, conferido a cada minuto. O servidor lê a Clicksign de 10 em 10 minutos (7h às 23h).",
+      logica: "Cada assinatura nova e a conclusão (assinado por todos) de um documento enviado à Clicksign aparecem uma vez, num aviso no canto da tela, com o botão Abrir.",
+      quem: "Quem enviou o documento para a Clicksign.",
+      titulo: "✍️ ISRAEL assinou como Representante da empresa",
+      corpo: `<p>Confissão de dívida · SONIA MARIA LEITE MACEDO · título 4868</p>`
     },
     {
       id: "documentos",
@@ -238,11 +271,22 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Não cobrar; a baixa acontece normalmente.</p>`
     },
     {
+      id: "satelite-validar",
+      nome: "Satélite: foto nova e lotes a validar",
+      quando: "Na entrada, uma vez por dia (ao fechar), depois da rotina das 6h20 a 8h20 que confere o satélite.",
+      logica: "Todo dia a rotina confere se a Esri publicou foto nova, reanalisa os lotes com foto mais recente (até 60 por dia) e conta quantos lotes de Financiamentos em potencial esperam validação humana. Lote validado cuja foto nova mudou a leitura volta para a validar. O mesmo resumo vai por push no celular.",
+      quem: "Administrador principal.",
+      titulo: "Satélite: conferência do dia",
+      corpo: `<p>Esri: versão de 18/11/2026. Foto nova em <strong>42</strong> lotes.</p>
+        <div class="apa-item"><strong>451 lotes esperam validação humana</strong><span>1 mudou de classificação com a foto nova</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Validar agora, que abre a tela em Só os não validados.</p>`
+    },
+    {
       id: "cidade-sem-operador",
       nome: "Cidade com carteira em atraso sem operador",
       quando: "Depois do login, assim que a base de inadimplentes carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; se aparecer outra cidade, abre de novo.",
       logica: "Cruza os títulos em atraso com a Atribuição por Cidades (cidade tirada do centro de custo). Entra a cidade que não tem parametrização de cobrança ou que está sem operador. Esses títulos não caem na fila de nenhum operador.",
-      quem: "Administrador.",
+      quem: "Administrador principal.",
       titulo: "Cidade com carteira em atraso sem operador",
       corpo: `<div class="apa-item"><strong>ITU</strong><span>Cidade sem operador responsável</span><span>35 título(s) em atraso · R$ 906.382,84</span><span>15300 - ITU - RESERVA ALTAVISTA I</span></div>
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há Abrir Atribuição de Operadores.</p>`
@@ -252,10 +296,70 @@ const AlertasPopupApp = {
       nome: "Pedido de baixa de documento",
       quando: "No login e a cada 5 minutos, enquanto houver pedido de baixa aguardando. Fechar esconde os pedidos mostrados até a próxima entrada no Integra; pedido novo abre o aviso de novo.",
       logica: "Em Documentos para assinar, só quem gerou o documento pode pedir a baixa (lixeira), sempre com justificativa. O pedido aguarda o administrador, que aprova ou recusa direto no pop-up (a recusa pede o motivo). Aprovada, o documento fica como Baixado, com quem pediu, quem decidiu e o porquê.",
-      quem: "Administrador.",
+      quem: "Administrador principal.",
       titulo: "Pedidos de baixa de documento",
       corpo: `<div class="apa-item"><strong>Distrato · GABRIELA FRANCIELE PIRES DA ROCHA · título 17183</strong><span>Pedido por LETICIA PEREIRA DE OLIVEIRA em 01/12/2026 09:10</span><span>Justificativa: cliente desistiu do distrato</span></div>
         <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
+    },
+    {
+      id: "sdr-fila",
+      nome: "SDR: lote disponível para cliente da fila de espera",
+      quando: "No login e a cada 15 minutos, enquanto houver aviso sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
+      logica: "O batimento do estoque compara o antes e o depois: lote que volta a ficar Disponível (reserva técnica não conta) é cruzado com a Fila de espera do SDR, pelo empreendimento escolhido ou pelo raio em km a partir da cidade do cliente. Cada casamento vira um aviso, marcado como visto quando o pop-up abre. Contatado e Não serve encerram o aviso.",
+      quem: "Quem cadastrou o cliente na fila. Se não for visto em 7 dias, todos do SDR (permissão Fila de espera).",
+      titulo: "Lote disponível para cliente da fila de espera",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO · AVARÉ</strong><span>13200 - CERQUEIRA CÉSAR - NOVO HORIZONTE · lote N-355 · 12,4 km</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Contatado, Não serve, Ver diagnóstico e Decidir depois.</p>`
+    },
+    {
+      id: "clicksign-cancelamento",
+      nome: "Pedido de cancelamento na Clicksign",
+      quando: "No login e a cada 15 minutos, enquanto houver pedido sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
+      logica: "Documento na Clicksign sem nenhuma assinatura: quem trabalha com ele cancela e reenvia sozinho. Se alguém já assinou, só o ADMINISTRADOR PRINCIPAL cancela: o operador clica em Pedir cancelamento ao ADM (motivo obrigatório) e o pedido aparece aqui. O administrador abre o documento e usa Cancelar e reenviar (motivo já preenchido) ou Recusar.",
+      quem: "Só o ADMINISTRADOR PRINCIPAL.",
+      titulo: "Pedidos de cancelamento na Clicksign",
+      corpo: `<div class="apa-item"><strong>Distrato · CLIENTE EXEMPLO · título 9044</strong><span>Pedido por OPERADOR EXEMPLO em 23/12/2026 · 1 já assinou · motivo: e-mail do cônjuge errado</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Abrir o documento e Recusar.</p>`
+    },
+    {
+      id: "reneg-baixa-acordo",
+      nome: "Pedido de baixa do acordo",
+      quando: "No login e a cada 15 minutos, enquanto houver pedido sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
+      logica: "O operador pede a baixa de uma proposta de acordo gravada (sem sinal pago) para recomeçar a simulação. Nada é apagado: Cancelar a proposta muda o status para cancelada e registra a ocorrência; Recusar limpa o pedido e avisa nas ocorrências.",
+      quem: "Só o ADMINISTRADOR PRINCIPAL.",
+      titulo: "Pedidos de baixa do acordo",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO · título 9044</strong><span>Pedido por OPERADOR EXEMPLO em 22/12/2026 10:00</span><span>Motivo: refazer a simulação com o sinal por boleto</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Abrir a ficha, Cancelar a proposta e Recusar.</p>`
+    },
+    {
+      id: "reneg-resposta-operador",
+      nome: "Resposta do gestor ao pedido de liberação",
+      quando: "Assim que o gestor escreve ao operador ou decide (libera ou recusa) um pedido de liberação de acordo dele. Abre uma vez por resposta.",
+      logica: "O pedido de liberação de acordo fica em reneg_liberacao. Quando o gestor manda uma mensagem (o pedido passa a aguardar o operador) ou decide, o operador que pediu recebe o pop-up com a conversa, a decisão e o botão Abrir ficha. Mensagem aguardando resposta tem o campo para responder ao gestor ali mesmo.",
+      quem: "Operador que fez o pedido.",
+      titulo: "Respostas do gestor sobre seus pedidos de liberação",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO · título 7889</strong><span>Gestor: valor muito baixo do sinal; vamos pedir no mínimo R$ 750,00.</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Responder ao gestor e Abrir ficha.</p>`
+    },
+    {
+      id: "permuta-transferencia",
+      nome: "Distrato permuta: transferência de valores",
+      quando: "No login e a cada 5 minutos, quando um distrato permuta foi efetivado no Sienge ou os clientes e cônjuges já assinaram na Clicksign, e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",
+      logica: "O distrato permuta guarda, assim que é gerado, as parcelas do outro contrato que a restituição vai quitar. Quando o distrato é efetivado no Sienge ou o grupo 1 (clientes e cônjuges) assina, o pop-up mostra as parcelas e os valores. Se o resumo não foi gravado, o pop-up pede o título destino e as parcelas e monta o resumo lendo o Sienge. O administrador lança a restituição na conta de adiantamento a cliente, baixa as parcelas no Sienge e clica em Baixas feitas: o Integra grava a ocorrência e manda o e-mail ao cliente pela caixa recebimentos@ (cópia para quem gerou o distrato) com os extratos. O arquivamento do documento continua esperando todos assinarem.",
+      quem: "Administrador principal.",
+      titulo: "Distrato permuta: pode lançar a transferência",
+      corpo: `<div class="apa-item"><strong>Distrato · CLIENTE EXEMPLO · título 17183</strong><span>Clientes e cônjuges assinaram em 15/12/2026</span><span>Baixar: título 18200 parcelas 5 a 8 · R$ 4.120,00</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há a tabela das parcelas e o botão Baixas feitas.</p>`
+    },
+    {
+      id: "permuta-concluida",
+      nome: "Distrato permuta: baixas concluídas (quem gerou)",
+      quando: "No login e a cada 5 minutos, quando as baixas de um distrato permuta que a pessoa gerou foram concluídas (Baixas feitas pelo administrador ou conferência automática no Sienge) e ela ainda não marcou Cliente avisado. Fechar esconde até a próxima entrada.",
+      logica: "O Integra confere no Sienge (só leitura), na rotina das 7h e quando os pop-ups de permuta abrem, se o título distratado foi baixado e as parcelas do outro título ficaram zeradas (ou com o resíduo da parcial). Confirmado, manda o e-mail ao cliente pela caixa recebimentos@ com os extratos e cópia para quem gerou o distrato, e grava a ocorrência. Quem gerou recebe o pop-up com as parcelas baixadas, o botão Baixar extratos e o botão Cliente avisado, que grava outra ocorrência.",
+      quem: "Quem gerou o distrato permuta.",
+      titulo: "Baixas concluídas: avise o cliente",
+      corpo: `<div class="apa-item"><strong>Distrato permuta · CLIENTE EXEMPLO · título 17183</strong><span>Baixado: título 18200 parcelas 5 e 6</span><span>E-mail enviado ao cliente com cópia para você</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Baixar extratos e Cliente avisado.</p>`
     },
     {
       id: "titulos-monitorados",
@@ -302,7 +406,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-avulsa", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "home-office"],
+  COM_CHAVE: ["clicksign-cancelamento", "aditamento-vencimento", "lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila", "reneg-baixa-acordo"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

@@ -1,18 +1,20 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <script>try{if(window.self!==window.top)document.documentElement.classList.add("embutido")}catch(e){document.documentElement.classList.add("embutido")}</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#105436">
-  <title>Integra · Moura Leite</title>
-  <link rel="manifest" href="/vistoria-app/manifest.webmanifest">
-  <link rel="icon" type="image/png" href="/vistoria-app/icone-192.png">
-  <link rel="apple-touch-icon" href="/vistoria-app/icone-192.png">
+  <title>Moura Leite Loteamentos</title>
+  <link rel="manifest" id="manifesto" href="/vistoria-app/manifest.webmanifest?v=2">
+  <script>/* 16/12/2026: aberto pelo link /gestao, instala o app com esse endereço. */try{if(/^\/gestao(\/|$)/.test(location.pathname))document.getElementById("manifesto").href="/vistoria-app/gestao.webmanifest?v=1"}catch(e){}</script>
+  <link rel="icon" type="image/png" href="/vistoria-app/icone-192.png?v=2">
+  <link rel="apple-touch-icon" href="/vistoria-app/icone-192.png?v=2">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Integra">
+  <meta name="apple-mobile-web-app-title" content="Moura Leite">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="/vistoria-app/app.css?v=5019fe9a56">
+  <link rel="stylesheet" href="/vistoria-app/app.css?v=714eef9c0a">
   <style>
     :root { --verde: #105436; --verde2: #1b8253; --claro: #e7f6ee; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --fundo: #f4f7f5; --laranja: #d97706; --roxo: #7c3aed; }
     * { box-sizing: border-box; }
@@ -44,17 +46,63 @@
     .selo.ok { background: var(--claro); color: var(--verde); }
     .vazio, .aviso { text-align: center; color: var(--suave); padding: 36px 12px; font-size: 0.92rem; }
     .aviso b { color: var(--texto); display: block; margin-bottom: 6px; font-size: 1rem; }
-    .entrar { max-width: 420px; margin: 18vh auto 0; text-align: center; padding: 0 20px; }
-    .entrar img { width: 120px; }
+    .entrar { max-width: 420px; margin: 12vh auto 0; text-align: center; padding: 0 20px 30px; }
+    .entrar img { width: 130px; height: 130px; display: block; margin: 0 auto; }
+    .entrar-ops { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+    .entrar-op { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; padding: 12px 16px; background: #fff; border: 1px solid var(--borda); border-radius: 14px; color: var(--texto); text-decoration: none; font: inherit; text-align: left; box-shadow: 0 1px 3px rgba(15,23,42,.05); cursor: pointer; }
+    .entrar-op:active { background: var(--claro); border-color: var(--verde2); }
+    .entrar-op .ic { width: 44px; height: 44px; border-radius: 12px; background: var(--claro); display: flex; align-items: center; justify-content: center; font-size: 1.35rem; flex: none; }
+    .entrar-op .tx { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .entrar-op b { color: var(--verde); font-size: 1.02rem; }
+    .entrar-op small { color: var(--suave); font-size: 0.8rem; }
+    .entrar-op .seta { color: var(--verde2); font-size: 1.5rem; font-weight: 700; }
     .entrar h1 { color: var(--verde); font-size: 1.35rem; margin: 14px 0 6px; }
     .entrar p { color: var(--suave); margin: 0 0 22px; }
+    .entrar-ass { color: #2b5d49; font-size: .92rem; line-height: 1.4; margin: 0 auto 18px; max-width: 300px; }
+    .entrar-ass b { color: #e8742a; }
     .erro { color: #b91c1c; font-size: 0.85rem; margin-top: 14px; white-space: pre-wrap; }
+    /* 12/12/2026: abertura do app no padrão da marca (verde do site, logo, nome, assinatura e os ícones geométricos). */
+    #abertura { position: fixed; inset: 0; z-index: 9999; background: #2b5d49; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: env(safe-area-inset-top) 28px env(safe-area-inset-bottom); overflow: hidden; transition: opacity .45s ease, visibility .45s; }
+    #abertura.sai { opacity: 0; visibility: hidden; }
+    #abertura .ab-nome { margin: 0; font-size: 2rem; font-weight: 800; letter-spacing: .02em; line-height: 1; animation: abSobe .7s .12s ease both; }
+    #abertura .ab-sub { margin-top: 8px; font-size: .78rem; font-weight: 600; letter-spacing: .55em; padding-left: .55em; opacity: .9; animation: abSobe .7s .2s ease both; }
+    #abertura .ab-linha { width: 190px; height: 2px; background: rgba(255,255,255,.75); margin: 16px auto 0; animation: abSobe .7s .26s ease both; }
+    #abertura .ab-frase { max-width: 290px; text-wrap: balance; margin: 22px auto 0; font-size: 1.05rem; line-height: 1.45; font-weight: 500; animation: abSobe .7s .36s ease both; }
+    #abertura .ab-frase b { color: #f8a96b; font-weight: 700; }
+    #abertura .ab-icons { display: flex; gap: 8px; margin-bottom: 26px; animation: abSobe .7s ease both; }
+    #abertura .ab-icons svg { width: 30px; height: 30px; display: block; }
+    #abertura .ab-barra { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; display: flex; }
+    #abertura .ab-barra i { flex: 1; } #abertura .ab-barra i:nth-child(1) { background: #1d4b3b; } #abertura .ab-barra i:nth-child(2) { background: #24905a; } #abertura .ab-barra i:nth-child(3) { background: #8fc6a1; }
+    @keyframes abSobe { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { #abertura * { animation: none !important; } }
     .carregando { text-align: center; padding: 40px 0; color: var(--suave); }
     .giro { width: 28px; height: 28px; border: 3px solid var(--claro); border-top-color: var(--verde2); border-radius: 50%; margin: 0 auto 10px; animation: g 0.8s linear infinite; }
     @keyframes g { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
+  <div id="abertura" role="img" aria-label="Moura Leite Loteamentos: transformando lugares para que pessoas possam transformar suas vidas">
+    <div class="ab-icons" aria-hidden="true"><svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#2e7d55"/><circle cx="13" cy="17" r="8" fill="#ef4b3f"/><circle cx="26" cy="17" r="8" fill="#ef4b3f"/><circle cx="39" cy="17" r="8" fill="#ef4b3f"/><circle cx="13" cy="35" r="8" fill="#ef4b3f"/><circle cx="26" cy="35" r="8" fill="#ef4b3f"/><circle cx="39" cy="35" r="8" fill="#fff"/></svg><svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#eab3a8"/><path d="M4 18c10 0 20 6 22 26C14 42 6 32 4 18zM48 18c-10 0-20 6-22 26 12-2 20-12 22-26z" fill="#f5873a"/><circle cx="26" cy="16" r="7" fill="#2e7d55"/></svg><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" fill="#f5873a"/><path d="M26 10l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#f6d2b0"/></svg><svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#275c46"/><path d="M26 4l14 22H12zM26 26l14 22H12z" fill="#ef4b3f"/></svg><svg viewBox="0 0 52 52"><rect x="6" width="40" height="52" rx="6" fill="#edc39b"/><rect x="12" y="8" width="28" height="38" fill="#2e8b57"/><circle cx="35" cy="28" r="1.8" fill="#fff"/></svg></div>
+    <div class="ab-nome">MOURA LEITE</div>
+    <div class="ab-sub">LOTEAMENTOS</div>
+    <div class="ab-linha"></div>
+    <div class="ab-frase"><b>Transformando lugares</b> para que pessoas possam transformar suas vidas.</div>
+    <div class="ab-barra" aria-hidden="true"><i></i><i></i><i></i></div>
+  </div>
+  <script>
+    (function () {
+      var ab = document.getElementById("abertura"), t0 = Date.now(), visto = false;
+      try { visto = sessionStorage.getItem("ml-abertura") === "1"; sessionStorage.setItem("ml-abertura", "1"); } catch (e) {}
+      // 12/12/2026: 5 s na abertura (o app já busca os dados por baixo); no máximo 9 s. Tela de entrar sai na hora.
+      var min = 5000, foi = false; void visto;
+      function some() { if (foi) return; foi = true; ab.classList.add("sai"); setTimeout(function () { if (ab.parentNode) ab.parentNode.removeChild(ab); }, 500); }
+      function sair() { setTimeout(some, Math.max(0, min - (Date.now() - t0))); }
+      if (document.readyState === "complete") sair(); else window.addEventListener("load", sair);
+      setTimeout(some, 9000);
+      // 13/12/2026: a tela de entrar não derruba mais a abertura na hora: ela fica no mínimo 2,5 s (antes só piscava).
+      window.fecharAbertura = function () { min = Math.min(min, 2500); sair(); };
+    })();
+  </script>
   <div id="raiz"><div class="carregando"><div class="giro"></div>Carregando…</div></div>
 
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
@@ -68,8 +116,33 @@
   <script defer src="/js/engenharia/dados-engenharia.js?v=1"></script>
   <!-- Vendas: Chart.js + a mesma conta do Dashboard Comercial do Integra (comercial.js) -->
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script defer src="/js/comercial/comercial.js?v=d9b54a415b"></script>
-  <script defer src="/vistoria-app/vendas.js?v=f3b32c837a"></script>
-  <script defer src="/vistoria-app/app.js?v=a280859d58"></script>
+  <script defer src="/js/comercial/comercial.js?v=26df4f9e4e"></script>
+  <script defer src="/js/comercial/comercial-abas.js?v=ef45a03e0f"></script>
+  <script defer src="/vistoria-app/vendas.js?v=fc2c6af4d1"></script>
+  <script defer src="/vistoria-app/risco.js?v=14bfab1eac"></script>
+  <script defer src="/vistoria-app/graficos.js?v=defb02c383"></script>
+  <script defer src="/vistoria-app/obras.js?v=6d8cc01eac"></script>
+  <script defer src="/vistoria-app/mkt.js?v=b03534170e"></script>
+  <script defer src="/vistoria-app/estoque.js?v=81402b9f04"></script>
+  <script defer src="/vistoria-app/checklist-lotes.js?v=2376f9e0d5"></script>
+  <script defer src="/vistoria-app/sdr.js?v=c5cea61b97"></script>
+  <script defer src="/vistoria-app/reservas-cv.js?v=76234572d0"></script>
+  <script defer src="/js/compras/compras-indicadores.js?v=67308b1fc6"></script>
+  <script defer src="/js/nucleo/br-calendar.js?v=cae2890bd9"></script>
+  <script defer src="/js/engenharia/vistoria-regra.js?v=04ef7ed63b"></script>
+  <script defer src="/vistoria-app/compras.js?v=8b99355bfb"></script>
+  <script defer src="/vistoria-app/padrao.js?v=48e988611f"></script>
+  <script defer src="/vistoria-app/financiamento.js?v=27692bcbf9"></script>
+  <script defer src="/js/financeiro/caixa-indicadores.js?v=9f80360c87"></script>
+  <script defer src="/vistoria-app/caixa.js?v=048364f3e3"></script>
+  <script defer src="/js/cobranca/meta-inad.js?v=1"></script>
+  <script defer src="/js/cobranca/meta-projecao.js?v=312541fd32"></script>
+  <script defer src="/vistoria-app/cobranca.js?v=f70a2f939c"></script>
+  <script defer src="/vistoria-app/juridico.js?v=f70a2f939c"></script>
+  <script defer src="/vistoria-app/gamificacao.js?v=ec45666195"></script>
+  <script defer src="/vistoria-app/parceiros.js?v=ebd858d14f"></script>
+  <script defer src="/vistoria-app/fala-numeros.js?v=2"></script>
+  <script defer src="/vistoria-app/pergunte.js?v=82e4310d76"></script>
+  <script defer src="/vistoria-app/app.js?v=908ddbfbef"></script>
 </body>
 </html>

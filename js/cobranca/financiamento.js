@@ -121,6 +121,8 @@ const FinanciamentoApp = {
       this.prepararTagsUnidade();
       this.ligarEtapa();
     }
+    // 22/12/2026: confere no Sienge os financiamentos em desbloqueio/quitação (no máximo a cada 15 min).
+    setTimeout(() => { this.verificarQuitacoesAutomaticas().catch(() => {}); }, 0);
   },
 
   setPainel(id) {
@@ -739,7 +741,13 @@ const FinanciamentoApp = {
       <style>
         #fin-filter-titulo, #fin-filter-contrato, #fin-filter-doc,
         #fin-filter-emp, #fin-filter-unidade, #fin-filter-nome,
-        #fin-filter-telefone, #fin-filter-email { border-color:#94a3b8 !important; }
+        #fin-filter-telefone, #fin-filter-email, #fin-filter-caixa { border-color:#94a3b8 !important; }
+        .fin-caixa-dd { position:absolute; top:100%; right:0; z-index:50; width:420px; max-height:320px; overflow:auto; background:#fff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 24px rgba(15,23,42,.14); margin-top:4px; }
+        .fin-caixa-dd button { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid #eef2f7; padding:9px 12px; cursor:pointer; font:inherit; }
+        .fin-caixa-dd button:hover, .fin-caixa-dd button:focus { background:#f0f7f3; outline:none; }
+        .fin-caixa-dd b { color:#105436; } .fin-caixa-dd small { display:block; color:#64748b; font-size:.74rem; margin-top:2px; }
+        .fin-caixa-dd mark { background:#fde68a; color:inherit; padding:0 1px; border-radius:3px; }
+        .fin-caixa-dd .is-vazio { padding:10px 12px; color:#64748b; font-size:.82rem; }
       </style>
       <div class="crm-card" style="margin-bottom:20px;">
         <div class="crm-card-header" style="background-color:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;">
@@ -763,6 +771,11 @@ const FinanciamentoApp = {
             <div class="form-group" style="grid-column:3 / 4;margin:0;">
               <label>CPF/CNPJ</label>
               <input type="text" class="form-control" id="fin-filter-doc" placeholder="000.000.000-00" onkeydown="if((event.key==='Enter'||event.key==='Tab')&&this.value){event.preventDefault();FinanciamentoApp.buscar();}" oninput="if(typeof maskCpfCnpj==='function') maskCpfCnpj(this); FinanciamentoApp.toggleFilters()">
+            </div>
+            <div class="form-group" style="grid-column:4 / 5;margin:0;position:relative;">
+              <label title="Digite qualquer parte do contrato ou da proposta da CAIXA (ex.: 730728, como aparece no extrato)">Contrato CAIXA</label>
+              <input type="text" class="form-control" id="fin-filter-caixa" inputmode="numeric" placeholder="Parte do nº" autocomplete="off" oninput="FinanciamentoApp.buscarContratoCaixa(this.value)" onfocus="if(this.value) FinanciamentoApp.buscarContratoCaixa(this.value)" onblur="setTimeout(function(){var d=document.getElementById('fin-caixa-dropdown');if(d)d.style.display='none';},200)" onkeydown="if(event.key==='Enter'){event.preventDefault();FinanciamentoApp.buscarContratoCaixa(this.value,true);}else if(event.key==='Escape'){this.value='';FinanciamentoApp.buscarContratoCaixa('');}">
+              <div id="fin-caixa-dropdown" class="fin-caixa-dd" style="display:none;"></div>
             </div>
             <div class="form-group" style="grid-column:1 / 3;margin:0;">
               <div id="fin-filter-emp-slot"></div>
@@ -826,9 +839,9 @@ const FinanciamentoApp = {
         <div class="crm-card-content" style="padding:0;">
           <div class="cc-scroll" style="max-height:420px;border:0;border-radius:0 0 8px 8px;">
             <table class="cc-table is-confortavel fin-abertos-table">
-              <colgroup><col style="width:24%"><col style="width:12%"><col style="width:70px"><col style="width:90px"><col><col style="width:96px"></colgroup>
+              <colgroup><col style="width:28%"><col style="width:110px"><col><col style="width:130px"><col style="width:96px"></colgroup>
               <thead>
-                <tr><th>Cliente</th><th>Contrato</th><th class="is-center">Título</th><th>Unidade</th><th>Etapa</th><th class="is-center">Atualizado</th></tr>
+                <tr><th>Cliente</th><th>Título · Lote</th><th>Etapa</th><th class="is-center">Prazo</th><th class="is-center">Atualizado</th></tr>
               </thead>
               <tbody id="fin-abertos-tbody"></tbody>
             </table>
@@ -845,7 +858,47 @@ const FinanciamentoApp = {
     this.renderAbertos();
   },
 
+  /** 22/12/2026: busca o financiamento por qualquer parte do contrato ou da proposta da CAIXA
+   *  (ex.: 730728, como aparece no extrato). Procura nos processos em aberto e nos concluídos. */
+  buscarContratoCaixa(valor, abrirUnico) {
+    const dd = document.getElementById("fin-caixa-dropdown");
+    if (!dd) return;
+    const dig = String(valor || "").replace(/\D/g, "");
+    if (dig.length < 3) { dd.style.display = "none"; dd.innerHTML = ""; return; }
+    const all = this.loadAllProcesses() || {};
+    const achados = Object.keys(all).map((key) => {
+      const proc = all[key];
+      if (!proc || typeof proc !== "object") return null;
+      const campos = [["Contrato", proc.contratoCaixa], ["Proposta", proc.propostaCaixa]].filter((c) => String(c[1] || "").replace(/\D/g, "").includes(dig));
+      return campos.length ? { key, proc, campos } : null;
+    }).filter(Boolean).slice(0, 30);
+    if (abrirUnico && achados.length === 1) { dd.style.display = "none"; this.abrirAberto(achados[0].key); return; }
+    const marca = (txt) => {
+      const t = String(txt || "");
+      const pos = [];
+      for (let i = 0; i < t.length; i++) if (/\d/.test(t[i])) pos.push(i);
+      const sd = pos.map((i) => t[i]).join(""), k = sd.indexOf(dig);
+      if (k < 0) return this.esc(t);
+      const de = pos[k], ate = pos[k + dig.length - 1];
+      return this.esc(t.slice(0, de)) + "<mark>" + this.esc(t.slice(de, ate + 1)) + "</mark>" + this.esc(t.slice(ate + 1));
+    };
+    dd.innerHTML = achados.length ? achados.map(({ key, proc, campos }) => {
+      const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const situacao = this.isProcessoAberto(proc) ? this.etapaLabel(proc) : "Concluído";
+      return `<button type="button" onclick="document.getElementById('fin-caixa-dropdown').style.display='none';FinanciamentoApp.abrirAberto('${safeKey}')">
+        <b>${this.esc(proc.customerName || proc.customerId || "—")}</b>
+        <small>${campos.map((c) => c[0] + " CAIXA " + marca(c[1])).join(" · ")}</small>
+        <small>Título ${this.esc(proc.titulo || "—")}${proc.unit ? " · " + this.esc(proc.unit) : ""} · ${this.esc(situacao)}</small>
+      </button>`;
+    }).join("") : '<div class="is-vazio">Nenhum financiamento com esse número da CAIXA.</div>';
+    dd.style.display = "block";
+  },
+
   limparBusca() {
+    const cx = document.getElementById("fin-filter-caixa");
+    if (cx) cx.value = "";
+    const cxd = document.getElementById("fin-caixa-dropdown");
+    if (cxd) cxd.style.display = "none";
     ["fin-filter-titulo", "fin-filter-contrato", "fin-filter-doc", "fin-filter-nome", "fin-filter-telefone", "fin-filter-email"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) { el.value = ""; el.disabled = false; }
@@ -1558,7 +1611,7 @@ const FinanciamentoApp = {
         : "";
     }
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;white-space:normal;">Nenhum financiamento em aberto. Pesquise um cliente e clique em Iniciar financiamento.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:30px;white-space:normal;">Nenhum financiamento em aberto. Pesquise um cliente e clique em Iniciar financiamento.</td></tr>';
       return;
     }
     const lista = rows.slice().sort((a, b) => {
@@ -1566,23 +1619,70 @@ const FinanciamentoApp = {
       const ib = ordem.has(String(b.key)) ? ordem.get(String(b.key)) : 100000;
       return ia - ib;
     });
-    tbody.innerHTML = lista.map(({ key, proc }) => {
+    // 17/12/2026: lista separada por empresa e, dentro dela, por empreendimento (vencidas primeiro em cada grupo).
+    // 22/12/2026: linha mais limpa: cliente com contrato embaixo, título e lote juntos, etapa com número e barra
+    // de progresso, prazo em selo (vencida em vermelho) e sem a linha inteira pintada.
+    const etapasCat = this.catalogoEtapas().filter((s) => s && s.selectable !== false && !s.hasChildren);
+    const totalEtapas = this.folhasEtapa(this.catalogoEtapas()).length || 10;
+    const linhaHtml = ({ key, proc }) => {
       const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
       const vencida = ordem.has(String(key));
       const cliente = proc.customerName || proc.customerId || "—";
-      const etapa = this.etapaLabel(proc);
-      return `<tr class="is-clicavel${vencida ? " is-alerta" : ""}" tabindex="0" role="button" onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();FinanciamentoApp.abrirAberto('${safeKey}')}">
-        <td title="${this.esc(cliente)}" style="font-weight:700;">${this.esc(cliente)}</td>
-        <td>${this.esc(proc.contractNumber || proc.contractId || "—")}</td>
-        <td class="is-center" style="font-weight:700;">${this.esc(proc.titulo || "—")}</td>
-        <td>${this.esc(this.formatUnidade(proc.unit || "—"))}</td>
-        <td title="${this.esc(etapa)}">${this.esc(etapa)}${vencida ? '<span class="cc-selo-alerta">VENCIDA</span>' : ""}</td>
-        <td class="is-center">${this.esc(this.fmtDate(proc.updatedAt || proc.startedAt))}</td>
+      const rotulo = this.etapaLabel(proc);
+      const m = String(rotulo).match(/^(\d+)\.\s*(.*)$/);
+      const num = m ? Number(m[1]) : (this.numeroDaEtapa(proc.currentStageId) || 0);
+      const nomeEtapa = m ? m[2] : rotulo;
+      const pct = num ? Math.round(((num - 1) / totalEtapas) * 100) : 0;
+      const extrato = this.contratoCaixaExtrato(proc.contratoCaixa);
+      const etapaObj = etapasCat.find((s) => String(s.id) === String(proc.currentStageId));
+      let prazo = null;
+      try { prazo = etapaObj ? this.prazoEtapa(proc, etapaObj) : null; } catch (e) { prazo = null; }
+      const rest = prazo && Number.isFinite(Number(prazo.restantes)) ? Number(prazo.restantes) : null;
+      const selo = vencida
+        ? `<span class="fin-ab-prazo is-venc">Vencida${rest != null && rest < 0 ? " há " + Math.abs(rest) + "d" : ""}</span>`
+        : (rest != null ? `<span class="fin-ab-prazo${rest <= 2 ? " is-perto" : ""}">${rest === 0 ? "Vence hoje" : rest + (rest === 1 ? " dia" : " dias")}</span>` : '<span class="fin-ab-prazo">—</span>');
+      return `<tr class="is-clicavel fin-ab-linha${vencida ? " is-venc" : ""}" tabindex="0" role="button" onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();FinanciamentoApp.abrirAberto('${safeKey}')}">
+        <td title="${this.esc(cliente)}"><div class="fin-ab-nome">${this.esc(cliente)}</div><div class="fin-ab-sub">${this.esc(proc.contractNumber || proc.contractId || "—")}${extrato ? ` <span class="fin-ab-caixa" title="Contrato CAIXA ${this.esc(proc.contratoCaixa)}">CAIXA ${this.esc(extrato)}</span>` : ""}</div></td>
+        <td><div class="fin-ab-tit">${this.esc(proc.titulo || "—")}</div><div class="fin-ab-sub">${this.esc(this.formatUnidade(proc.unit || "—"))}</div></td>
+        <td title="${this.esc(rotulo)}"><div class="fin-ab-etapa"><span class="fin-ab-num">${num || "–"}</span><div class="fin-ab-etapa-txt"><div class="fin-ab-etapa-nome">${this.esc(nomeEtapa)}</div><div class="fin-ab-barra" aria-label="Etapa ${num} de ${totalEtapas}"><i style="width:${pct}%"></i></div></div></div></td>
+        <td class="is-center">${selo}</td>
+        <td class="is-center fin-ab-data">${this.esc(this.fmtDate(proc.updatedAt || proc.startedAt))}</td>
       </tr>`;
-    }).join("");
+    };
+    const empresas = new Map();
+    lista.forEach((row) => {
+      const obra = this.obraDoProc(row.proc || {});
+      const nEmp = obra.empresa || "—";
+      const nObra = this.empreendimentoCcTexto(obra) || "—";
+      if (!empresas.has(nEmp)) empresas.set(nEmp, new Map());
+      const obras = empresas.get(nEmp);
+      if (!obras.has(nObra)) obras.set(nObra, { obra, rows: [] });
+      obras.get(nObra).rows.push(row);
+    });
+    const porNome = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
+    const qtd = (n) => `<span class="fin-grp-qtd">${n} ${n === 1 ? "financiamento" : "financiamentos"}</span>`;
+    const nVencidas = (rs) => rs.filter((r) => ordem.has(String(r.key))).length;
+    const seloVenc = (n) => n ? `<span class="fin-grp-venc">${n} ${n === 1 ? "vencida" : "vencidas"}</span>` : "";
+    let html = "";
+    Array.from(empresas.keys()).sort(porNome).forEach((nEmp) => {
+      const obras = empresas.get(nEmp);
+      const todas = Array.from(obras.values()).reduce((acc, g) => acc.concat(g.rows), []);
+      html += `<tr class="fin-abertos-empresa"><td colspan="5"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nEmp)}">${this.esc(nEmp)}</span><span class="fin-grp-info">${qtd(todas.length)}${seloVenc(nVencidas(todas))}</span></div></td></tr>`;
+      Array.from(obras.keys()).sort(porNome).forEach((nObra) => {
+        const g = obras.get(nObra);
+        html += `<tr class="fin-abertos-obra"><td colspan="5"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nObra)}">${this.empreendimentoCcHtml(g.obra)}</span><span class="fin-grp-info">${qtd(g.rows.length)}${seloVenc(nVencidas(g.rows))}</span></div></td></tr>`;
+        html += g.rows.map(linhaHtml).join("");
+      });
+    });
+    tbody.innerHTML = html;
   },
 
   async abrirAberto(key) {
+    // 17/12/2026: guarda onde estava na esteira (coluna e cartão) para o "Voltar à esteira" voltar no mesmo lugar.
+    try {
+      const est = document.querySelector("#financiamento-root .fin-esteira");
+      FinanciamentoState._volta = est ? { key: String(key), left: est.scrollLeft, listas: Array.from(est.querySelectorAll(".fin-col-lista")).map((l) => l.scrollTop) } : null;
+    } catch (e) { FinanciamentoState._volta = null; }
     const all = this.loadAllProcesses();
     const proc = all[String(key)];
     if (!proc) return;
@@ -1713,6 +1813,31 @@ const FinanciamentoApp = {
     FinanciamentoState.view = "busca";
     FinanciamentoState.process = null;
     this.render();
+    this.restaurarPosicaoEsteira();
+  },
+
+  /** Volta a esteira para a coluna e o cartão que estavam abertos (guardados em abrirAberto). */
+  restaurarPosicaoEsteira() {
+    const v = FinanciamentoState._volta;
+    if (!v) return;
+    const aplicar = () => {
+      const est = document.querySelector("#financiamento-root .fin-esteira");
+      if (!est) return false;
+      est.scrollLeft = v.left || 0;
+      const listas = est.querySelectorAll(".fin-col-lista");
+      (v.listas || []).forEach((t, i) => { if (listas[i]) listas[i].scrollTop = t || 0; });
+      const card = Array.from(est.querySelectorAll(".fin-card[data-fin-key]")).find((c) => c.getAttribute("data-fin-key") === v.key);
+      if (card) {
+        card.scrollIntoView({ block: "center", inline: "center" });
+        card.classList.add("fin-card-voltou");
+        setTimeout(() => card.classList.remove("fin-card-voltou"), 2200);
+      }
+      return !!card;
+    };
+    // A esteira pode ser montada depois (leitura assíncrona): tenta algumas vezes.
+    let n = 0;
+    const tentar = () => { if (aplicar() || ++n > 20) { FinanciamentoState._volta = null; return; } setTimeout(tentar, 150); };
+    requestAnimationFrame(tentar);
   },
 
   hojeIso() {
@@ -1793,6 +1918,7 @@ const FinanciamentoApp = {
     return `<style>
       #financiamento-root .fin-abas { margin: 0 0 14px; }
       #financiamento-root .fin-esteira-resumo { margin: 0 0 12px; color: #64748b; font-size: 0.84rem; }
+      #financiamento-root .fin-card.fin-card-voltou { outline: 3px solid #f59e0b; outline-offset: 2px; transition: outline-color .4s; }
       #financiamento-root .fin-esteira { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; }
       #financiamento-root .fin-col { flex: 0 0 300px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; min-height: 180px; display: flex; flex-direction: column; max-height: calc(100vh - 220px); }
       #financiamento-root .fin-col-h { padding: 12px 12px 8px; border-bottom: 1px solid #e2e8f0; }
@@ -1902,6 +2028,42 @@ const FinanciamentoApp = {
     return (obra && obra.centroCusto ? obra.centroCusto + " - " : "") + (obra ? obra.empreendimento : "—");
   },
 
+  /** 17/12/2026: número do contrato CAIXA como aparece no extrato bancário.
+   *  Ex.: 1.4444.2730728-0 → 730728 (últimos 6 dígitos antes do dígito verificador). */
+  contratoCaixaExtrato(contrato) {
+    const txt = String(contrato || "").trim();
+    if (!txt) return "";
+    const base = txt.includes("-") ? txt.slice(0, txt.lastIndexOf("-")) : txt;
+    const dig = base.replace(/\D/g, "");
+    return dig.length >= 6 ? dig.slice(-6) : "";
+  },
+
+  /** Contrato e Proposta da Carta SIOPI, digitados no cabeçalho do processo. */
+  salvarCartaSiopiCampo(campo, valor) {
+    const proc = FinanciamentoState.process;
+    if (!proc || !["contratoCaixa", "propostaCaixa"].includes(campo)) return;
+    const novo = String(valor || "").trim();
+    if (String(proc[campo] || "") === novo) return;
+    proc[campo] = novo;
+    proc[campo + "AtualizadoEm"] = new Date().toISOString();
+    proc.updatedAt = proc[campo + "AtualizadoEm"];
+    this.saveProcess(proc);
+    const ext = document.getElementById("fin-caixa-extrato");
+    if (ext && campo === "contratoCaixa") {
+      const n = this.contratoCaixaExtrato(novo);
+      ext.textContent = n ? ("No extrato: " + n) : "";
+    }
+    if (typeof window.showToast === "function") window.showToast(campo === "contratoCaixa" ? "Contrato CAIXA salvo." : "Proposta salva.", "success");
+  },
+
+  /** Lê contrato e proposta no texto da Carta SIOPI (preenche só o que estiver vazio). */
+  lerContratoPropostaCarta(texto) {
+    const t = String(texto || "");
+    const prop = t.match(/(?:^|[^\d.])(\d{4}\.\d{4}\.\d{7}-\d)(?![\d])/);
+    const cont = t.match(/(?:^|[^\d.])(\d\.\d{4}\.\d{7}-\d)(?![\d])/);
+    return { proposta: prop ? prop[1] : "", contrato: cont ? cont[1] : "" };
+  },
+
   cardEsteiraHtml(row, etapa) {
     const proc = row.proc || {};
     const obra = this.obraDoProc(proc);
@@ -1925,7 +2087,7 @@ const FinanciamentoApp = {
     const quando = prazo.entrada ? ("Entrou em " + this.fmtDate(prazo.entrada)) : "Sem data de entrada";
     const limite = prazo.limite ? (" · prazo " + this.fmtDate(prazo.limite)) : "";
     const safeKey = String(row.key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    return `<button type="button" class="fin-card ${cls}" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
+    return `<button type="button" class="fin-card ${cls}" data-fin-key="${this.esc(String(row.key))}" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
       <div class="fin-card-nome" title="${this.esc(proc.customerName || "")}">${this.esc(proc.customerName || proc.customerId || "—")}</div>
       <div class="fin-card-linha" title="${this.esc(obra.empresa)}"><span>Empresa</span><b>${this.esc(obra.empresa)}</b></div>
       <div class="fin-card-linha" title="${this.esc(this.empreendimentoCcTexto(obra))}"><span>Empreendimento</span><b>${this.empreendimentoCcHtml(obra)}</b></div>
@@ -1985,8 +2147,9 @@ const FinanciamentoApp = {
     if (!u) return false;
     const imp = typeof window.crmImpersonacaoAtual === "function" ? window.crmImpersonacaoAtual() : null;
     const efetivo = imp || u;
-    if (!imp && typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u)) return true;
-    if (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(efetivo.profile_name || efetivo.profile || efetivo.role || "")) return true;
+    // 13/12/2026: do lado do administrador, só o ADMINISTRADOR PRINCIPAL recebe o alerta.
+    if (!imp && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()) return true;
+    if (typeof window.isCrmAdminPrincipalProfileName === "function" && window.isCrmAdminPrincipalProfileName(efetivo.profile_name || efetivo.profile || efetivo.role || "")) return true;
     return typeof window.isCobrancaBackOfficeUser === "function" && window.isCobrancaBackOfficeUser(efetivo);
   },
 
@@ -2431,7 +2594,17 @@ const FinanciamentoApp = {
   },
 
   tagEscolhida(stageId) {
+    const fixa = this.tagFixaEtapa(stageId);
+    if (fixa) return fixa;
     return String((this.tagUi(stageId).value) || "");
+  },
+
+  /* 21/12/2026: etapa 7 (Assinatura de Contrato) grava sempre como contrato de financiamento, sem lista de tags. */
+  tagFixaEtapa(stageId) {
+    if (this.regrasEtapa(stageId).numero !== 7) return "";
+    const nomes = ((this._tagsUnidade || []).map((t) => String(t.name || "")));
+    const acha = (re) => nomes.find((n) => re.test(n));
+    return acha(/^CONTRATO DE FINANCIAMENTO$/i) || acha(/^CONTRATO ASSINADO$/i) || "CONTRATO DE FINANCIAMENTO";
   },
 
   itensTag() {
@@ -2479,6 +2652,11 @@ const FinanciamentoApp = {
 
   pintarTag(stageId) {
     const box = document.getElementById("fin-tag-box-" + stageId);
+    const fixa = this.tagFixaEtapa(stageId);
+    if (box && fixa) {
+      box.innerHTML = `<label class="fin-anexo-label">Tag</label><div style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:600;">${this.esc(fixa)}</div>`;
+      return;
+    }
     if (!box || !window.MlEmpresaFilter) return;
     this.ligarTag(stageId);
     box.innerHTML = window.MlEmpresaFilter.html(this.opcoesTag(stageId));
@@ -2556,6 +2734,71 @@ const FinanciamentoApp = {
     return nomeSiopi || (tagSiopi && pdf && quantidade === 1);
   },
 
+  /* 21/12/2026: lê o PDF e diz se é o contrato do cliente e se tem assinatura.
+     Assinatura digital: campo de assinatura no PDF (/ByteRange, PKCS7/CAdES) ou carimbo de plataforma
+     (Clicksign, DocuSign, D4Sign, ZapSign, Autentique, assinatura gov.br, "assinado digitalmente por").
+     Assinatura manual: PDF digitalizado (páginas em imagem, quase sem texto) — aí pede a confirmação de quem envia.
+     PDF só com texto e sem assinatura (minuta) é recusado. */
+  async conferirContratoAssinado(file, proc) {
+    const nome = String(file && file.name || "arquivo");
+    if (!file || !(file.type === "application/pdf" || /\.pdf$/i.test(nome))) {
+      return { ok: false, motivo: "O contrato assinado precisa estar em PDF (" + nome + ")." };
+    }
+    const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ");
+    let bruto = "";
+    let texto = "";
+    let paginas = 0;
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 65536) bruto += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + 65536)));
+      const pdfjs = window["pdfjs-dist/build/pdf"] || window.pdfjsLib;
+      if (pdfjs && typeof pdfjs.getDocument === "function") {
+        const pdf = await pdfjs.getDocument({ data: buf.slice(0) }).promise;
+        try {
+          paginas = pdf.numPages;
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const pg = await pdf.getPage(p);
+            const itens = await pg.getTextContent();
+            texto += (itens.items || []).map((it) => String(it.str || "")).join(" ") + " ";
+          }
+        } finally {
+          if (typeof pdf.destroy === "function") await pdf.destroy();
+        }
+      }
+    } catch (e) {
+      return { ok: false, motivo: "Não consegui ler o PDF " + nome + ". Confira se o arquivo abre e envie de novo." };
+    }
+    const t = norm(texto);
+    const campoAssinatura = /\/ByteRange\s*\[/.test(bruto) && /\/Type\s*\/Sig\b|adbe\.pkcs7|ETSI\.CAdES/i.test(bruto);
+    const carimbo = /CLICKSIGN|DOCUSIGN|D4SIGN|ZAPSIGN|AUTENTIQUE|ASSINADO DIGITALMENTE (POR|COM)|ASSINADO ELETRONICAMENTE (POR|COM)|DOCUMENTO ASSINADO (DIGITALMENTE|ELETRONICAMENTE)|LOG DE ASSINATURAS?|ASSINATURA GOV\.BR|VALIDAR\.ITI\.GOV\.BR/.test(t);
+    const digitalizado = paginas > 0 && t.replace(/[^A-Z0-9]/g, "").length < paginas * 80;
+    // Cliente: nome (primeiro e último) ou CPF/CNPJ no texto.
+    const cliente = (FinanciamentoState && FinanciamentoState.customer) || {};
+    const doc = String(cliente.cpfCnpj || cliente.cpf || cliente.cnpj || (proc && proc.customerDoc) || "").replace(/\D/g, "");
+    const partes = norm(proc && proc.customerName || cliente.name || "").split(" ").filter((x) => x.length > 2 && !/^(DOS|DAS|DE|DA|DO)$/.test(x));
+    const soDigitos = t.replace(/\D/g, "");
+    const temDoc = doc.length >= 11 && soDigitos.includes(doc);
+    const temNome = partes.length >= 2 && t.includes(partes[0]) && t.includes(partes[partes.length - 1]);
+    if (digitalizado) {
+      return {
+        ok: true,
+        confirmar: "O arquivo " + nome + " é digitalizado (imagem): não dá para ler o nome do cliente nem a assinatura.\n\n"
+          + "Confirma que é o contrato de " + (proc && proc.customerName || "este cliente") + " e que está assinado à mão por todas as partes?"
+      };
+    }
+    if (!temNome && !temDoc) {
+      return { ok: false, motivo: "O PDF " + nome + " não traz o nome nem o CPF de " + (proc && proc.customerName || "este cliente") + ". Confira se é o contrato deste cliente." };
+    }
+    if (/MINUTA/.test(t + " " + norm(nome)) && !campoAssinatura && !carimbo) {
+      return { ok: false, motivo: "O PDF " + nome + " é a minuta, sem assinatura. Envie o contrato assinado." };
+    }
+    if (!campoAssinatura && !carimbo) {
+      return { ok: false, motivo: "Não achei assinatura no PDF " + nome + " (nem digital nem carimbo de plataforma). Se foi assinado à mão, envie o contrato digitalizado (escaneado)." };
+    }
+    return { ok: true };
+  },
+
   async extrairValorCaixaCartaSiopi(file) {
     const pdfjs = window["pdfjs-dist/build/pdf"] || window.pdfjsLib;
     if (!pdfjs || typeof pdfjs.getDocument !== "function") throw new Error("O leitor de PDF não está disponível nesta página.");
@@ -2572,6 +2815,7 @@ const FinanciamentoApp = {
       }
       const normalizado = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
         .toUpperCase().replace(/\s+([.,])/g, "$1").replace(/([.,])\s+/g, "$1").replace(/\s+/g, " ");
+      this._textoCartaSiopi = normalizado;
       const valorRegex = "((?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2})";
       const rotulos = [
         /VALOR\s+LIBERADO(?:\s+PELA\s+CAIXA)?/,
@@ -2672,6 +2916,22 @@ const FinanciamentoApp = {
         return false;
       }
     }
+    // Etapa 7: confere no PDF se é o contrato deste cliente e se está assinado (digital ou manual).
+    if (this.regrasEtapa(stageId).numero === 7) {
+      if (st) st.textContent = "Conferindo o contrato assinado…";
+      for (let i = 0; i < files.length; i++) {
+        const conf = await this.conferirContratoAssinado(files[i], proc);
+        if (!conf.ok) {
+          if (st) st.textContent = conf.motivo;
+          return false;
+        }
+        if (conf.confirmar && !window.confirm(conf.confirmar)) {
+          if (st) st.textContent = "Envio cancelado. Confira o contrato assinado e envie de novo.";
+          return false;
+        }
+      }
+      if (st) st.textContent = "";
+    }
     this._enviosAnexo.add(stageKey);
     if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
     if (st) st.textContent = "";
@@ -2683,6 +2943,7 @@ const FinanciamentoApp = {
       || pdfs.find((file) => this.ehCartaSiopi(file, tag, pdfs.length));
     let creditoCaixaCarta = null;
     let erroLeituraCarta = "";
+    this._textoCartaSiopi = "";
     if (cartaSiopi) {
       if (st) st.textContent = "Lendo a Carta SIOPI para identificar o valor liberado pela CAIXA…";
       try {
@@ -2700,7 +2961,7 @@ const FinanciamentoApp = {
         try {
           // Ambiente de teste: o arquivo fica só no Integra e não sobe para a unidade no Sienge.
           const resp = teste
-            ? Object.assign(await this.guardarArquivoNoIntegra(proc, stageId, file, "anexo"), { soIntegra: true })
+            ? Object.assign(await this.guardarArquivoNoIntegra(proc, stageId, file, "anexo", tag, files.length > 1 ? i + 1 : 0), { soIntegra: true })
             : await window.anexosUploadUnitAttachment({
               file: file,
               tagLabel: tag,
@@ -2715,7 +2976,8 @@ const FinanciamentoApp = {
                 costCenterId: proc.costCenterId || proc.empId,
                 unitName: proc.unitName || proc.unit
               },
-              context: "financiamento"
+              context: "financiamento",
+              sequencia: files.length > 1 ? i + 1 : 0
             });
           // Arquivo que já estava na unidade não vai de novo nem entra outra vez na lista.
           if (resp && resp.already) {
@@ -2727,7 +2989,7 @@ const FinanciamentoApp = {
             lista.push(Object.assign({
               id: "a-" + Date.now() + "-" + i,
               tag: tag,
-              fileName: resp.fileName || file.name,
+              fileName: resp.fileName || this.nomePadrao(proc, tag, "", this.extDoArquivo(file), files.length > 1 ? i + 1 : 0),
               em: new Date().toISOString(),
               unitId: resp.unitId || ""
             }, resp.soIntegra ? { semSienge: true, testeSemSienge: true, storagePath: resp.storagePath, url: resp.url } : {}));
@@ -2735,10 +2997,13 @@ const FinanciamentoApp = {
           }
           if (file === cartaSiopi) {
             cartaSiopiEnviada = true;
+            const lidos = this.lerContratoPropostaCarta(this._textoCartaSiopi);
+            if (lidos.contrato && !proc.contratoCaixa) proc.contratoCaixa = lidos.contrato;
+            if (lidos.proposta && !proc.propostaCaixa) proc.propostaCaixa = lidos.proposta;
             if (creditoCaixaCarta != null) {
               proc.valorLiberadoCaixa = creditoCaixaCarta;
               proc.valorLiberadoCaixaAtualizadoEm = new Date().toISOString();
-              proc.valorLiberadoCaixaArquivo = file.name || resp.fileName || "";
+              proc.valorLiberadoCaixaArquivo = resp.fileName || this.nomePadrao(proc, tag, "", this.extDoArquivo(file), files.length > 1 ? i + 1 : 0);
               proc.valorLiberadoCaixaErro = "";
             } else {
               proc.valorLiberadoCaixaErro = erroLeituraCarta || "Não consegui identificar o valor na Carta SIOPI.";
@@ -3044,8 +3309,8 @@ const FinanciamentoApp = {
   requisitosEtapaHtml(proc, stageId, sid) {
     const itens = this.requisitosEtapa(proc, stageId);
     return `<div class="fin-req" id="fin-req-${sid}" aria-label="O que é obrigatório para concluir a etapa">
-      <strong>Para concluir esta etapa</strong>
-      <ul>${itens.map((i) => `<li class="${i.ok ? "is-ok" : "is-falta"}"><span aria-hidden="true">${i.ok ? "✓" : "○"}</span> ${this.esc(i.texto)}</li>`).join("")}</ul>
+      <strong>Para concluir:</strong>
+      <ul>${itens.map((i) => `<li class="${i.ok ? "is-ok" : "is-falta"}"><span class="fin-req-ico" aria-hidden="true">${i.ok ? "✓" : ""}</span>${this.esc(i.texto)}</li>`).join("")}</ul>
       <p class="fin-req-msg" id="fin-req-msg-${sid}" role="alert"></p>
     </div>`;
   },
@@ -3074,8 +3339,31 @@ const FinanciamentoApp = {
     return /\.vercel\.app$/.test(host) && host !== "integra-mouraleite.vercel.app";
   },
 
+  /* 22/12/2026 (Israel): todo arquivo do Financiamento tem o nome do padrão do Assistente de Anexos
+     ("<centro de custo> <unidade> - <tag> <dd.mm.aaaa>.<ext>"), sem o nome original do arquivo nem o do cliente.
+     Mesma origem de centro de custo e unidade do envio à unidade no Sienge (anexosUploadUnitAttachment). */
+  nomePadrao(proc, tag, dateIso, ext, seq) {
+    const p = proc || {};
+    const n = Number(seq) || 0;
+    const tagArq = String(tag || "Documento").trim() + (n >= 2 ? " (" + n + ")" : "");
+    const iso = String(dateIso || "").slice(0, 10);
+    const o = { costCenterId: p.costCenterId || p.empId || "", unitName: p.unitName || p.unit || "", tag: tagArq, dateIso: iso, ext: String(ext || "pdf").toLowerCase() };
+    if (typeof window.anexosNomePadraoArquivo === "function") return window.anexosNomePadraoArquivo(o);
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const h = new Date();
+    const data = m ? m[3] + "." + m[2] + "." + m[1] : String(h.getDate()).padStart(2, "0") + "." + String(h.getMonth() + 1).padStart(2, "0") + "." + h.getFullYear();
+    const unidade = String(o.unitName).replace(/^Quadra-Lote:\s*/i, "").replace(/-/g, " ").trim();
+    const base = [String(o.costCenterId).trim(), unidade].filter(Boolean).join(" ");
+    const bruto = (base ? base + " - " : "") + tagArq.replace(/[\\/]+/g, " ") + " " + data + "." + o.ext;
+    return typeof anexosSafeFileName === "function" ? anexosSafeFileName(bruto) : bruto.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+  },
+  extDoArquivo(file) {
+    const e = ((String((file && file.name) || "").match(/\.([A-Za-z0-9]{1,8})$/) || [])[1] || "pdf").toLowerCase();
+    return e === "jpeg" ? "jpg" : e;
+  },
+
   /* Guarda o arquivo só no Integra (Storage), sem enviar ao Sienge. */
-  async guardarArquivoNoIntegra(proc, stageId, file, prefixo) {
+  async guardarArquivoNoIntegra(proc, stageId, file, prefixo, tag, seq) {
     const fc = window.firebaseCollections;
     if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) {
       throw new Error("O armazenamento do arquivo não está disponível.");
@@ -3089,7 +3377,8 @@ const FinanciamentoApp = {
     await fc.uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
     try {
       const url = await fc.getDownloadURL(storageRef);
-      return { id: id, storagePath: path, url: url, storageRef: storageRef, fileName: file.name };
+      const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+      return { id: id, storagePath: path, url: url, storageRef: storageRef, fileName: this.nomePadrao(proc, tag || "Documento", hoje, ext, seq) };
     } catch (e) {
       if (fc.deleteObject) { try { await fc.deleteObject(storageRef); } catch (e2) {} }
       throw e;
@@ -3112,7 +3401,7 @@ const FinanciamentoApp = {
     if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
     dizer("");
     try {
-      const guardado = await this.guardarArquivoNoIntegra(proc, stageId, file, "contrato");
+      const guardado = await this.guardarArquivoNoIntegra(proc, stageId, file, "contrato", "Contrato de financiamento");
       proc.anexos = proc.anexos || {};
       const lista = Array.isArray(proc.anexos[stageId]) ? proc.anexos[stageId] : [];
       lista.push({
@@ -3120,7 +3409,7 @@ const FinanciamentoApp = {
         tag: "Contrato de financiamento",
         tipo: "contrato-financiamento",
         semSienge: true,
-        fileName: file.name,
+        fileName: guardado.fileName,
         storagePath: guardado.storagePath,
         url: guardado.url,
         em: new Date().toISOString()
@@ -3140,6 +3429,24 @@ const FinanciamentoApp = {
       const atual = document.getElementById("fin-contrato-env-" + stageId);
       if (atual) { atual.disabled = false; atual.textContent = "Salvar contrato"; }
     }
+  },
+
+  /** Abre o arquivo que foi para a unidade no Sienge (anexo da etapa, pela posição na lista). */
+  abrirAnexoSienge(stageId, idx) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
+    const item = Array.isArray(lista) ? lista[Number(idx)] : null;
+    if (!item || !item.fileName) return false;
+    if (typeof window.anexosAbrirArquivoDaUnidade !== "function") { alert("Abertura de anexos indisponível agora. Recarregue a página."); return false; }
+    const janela = window.open("", "_blank");
+    return window.anexosAbrirArquivoDaUnidade({
+      janela: janela,
+      unitId: item.unitId || "",
+      fileName: item.fileName,
+      costCenterId: proc.costCenterId || proc.empId,
+      unitName: proc.unitName || proc.unit,
+      sale: { customerId: proc.customerId, id: proc.contractId, contractId: proc.contractId, contractNumber: proc.contractNumber, receivableBillId: proc.titulo, costCenterId: proc.costCenterId || proc.empId, unitName: proc.unitName || proc.unit }
+    });
   },
 
   async abrirContratoFinanciamento(stageId, anexoId) {
@@ -3186,6 +3493,119 @@ const FinanciamentoApp = {
       alert((e && e.message) || "Não foi possível excluir o arquivo.");
       return false;
     }
+  },
+
+  /* 22/12/2026: avanço automático pela quitação. Quando o título do financiamento aparece quitado no Sienge
+     (baixa feita), as etapas "Acompanhar desbloqueio do crédito" (fin-10) e "Realizar quitação do contrato"
+     (fin-11) são concluídas pelo sistema, cada uma com nota automática; o processo para em "Emitir Termo de
+     quitação por financiamento bancário" (fin-12), que precisa do documento. Roda ao abrir o módulo ou um
+     processo, no máximo a cada 15 minutos. */
+  ETAPAS_AUTO_QUITACAO: ["fin-10", "fin-11"],
+
+  /** Lê as parcelas do título no Sienge e diz se está quitado (todas pagas ou baixadas, com saldo zero). */
+  async tituloQuitadoNoSienge(titulo) {
+    const id = this.digitosProc(titulo);
+    if (!id || typeof window.siengeFetchWithRetry !== "function") return { quitado: false };
+    const res = await window.siengeFetchWithRetry("/accounts-receivable/receivable-bills/" + encodeURIComponent(id) + "/installments?limit=500", 1);
+    return this.avaliarQuitacaoParcelas(Array.isArray(res) ? res : ((res && (res.results || res.data)) || []));
+  },
+
+  avaliarQuitacaoParcelas(rows) {
+    let validas = 0, ultima = "";
+    const data = (v) => { const t = String(v || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : ""; };
+    for (const item of rows || []) {
+      if (!item || typeof item !== "object") continue;
+      const sit = String(item.situation || item.status || item.installmentSituation || "").toLowerCase();
+      if (/cancel|revog|reparcel|renegoc|substitu/.test(sit)) continue;
+      validas++;
+      const pagaPelaSituacao = /paid|pago|paga|baixad|quitad|liquidad/.test(sit);
+      const campos = [item.currentBalance, item.currentBalanceWithAddition, item.balanceDue, item.remainingBalance, item.openBalance, item.balance]
+        .filter((v) => v != null && String(v).trim() !== "").map(Number).filter(Number.isFinite);
+      const saldoZero = campos.length > 0 && campos.every((v) => v <= 0.009);
+      if (!pagaPelaSituacao && !saldoZero) return { quitado: false };
+      (Array.isArray(item.receipts) ? item.receipts : []).concat([item]).forEach((r) => {
+        const d = data(r && (r.receiptDate || r.paymentDate || r.dischargeDate));
+        if (d && d > ultima) ultima = d;
+      });
+    }
+    return { quitado: validas > 0, ultimaBaixa: ultima };
+  },
+
+  /** Conclui a etapa atual sem a tela, com nota automática do sistema. Devolve false se a etapa não é a atual. */
+  concluirAutomatico(proc, stageId, texto) {
+    if (!proc || String(proc.currentStageId || "") !== String(stageId)) return false;
+    const folhas = this.folhasEtapa(this.catalogoEtapas());
+    const idx = folhas.findIndex((s) => String(s.id) === String(stageId));
+    if (idx < 0) return false;
+    const proxima = folhas[idx + 1];
+    const quando = new Date().toISOString();
+    proc.notas = proc.notas || {};
+    const lista = Array.isArray(proc.notas[stageId]) ? proc.notas[stageId].filter((n) => n && !n.rascunho) : [];
+    lista.push({ id: "n-auto-" + Date.now() + "-" + stageId, texto, data: this.hojeIso(), em: quando, auto: true, por: "Sistema (automático)" });
+    proc.notas[stageId] = lista;
+    proc.notasFechadas = proc.notasFechadas || {};
+    proc.notasFechadas[stageId] = quando;
+    const tinhaDone = !!(proxima && proc.done && (proc.done[proxima.id] || proc.done[String(proxima.id)]));
+    proc.concluidas = proc.concluidas || {};
+    proc.concluidas[stageId] = quando;
+    if (proc.desfeitos) { delete proc.desfeitos[stageId]; delete proc.desfeitos[String(stageId)]; }
+    proc.avancos = Array.isArray(proc.avancos) ? proc.avancos : [];
+    proc.avancos.push({
+      stageId: String(stageId), nome: (folhas[idx] && (folhas[idx].nome || folhas[idx].label)) || "etapa", em: quando,
+      por: "sistema", nomeOperador: "Sistema (automático)", automatico: true,
+      proximaId: proxima ? String(proxima.id) : "", criouDoneProxima: !!(proxima && !tinhaDone),
+      statusAntes: proc.status || "", finishedAtAntes: proc.finishedAt || ""
+    });
+    if (proxima) {
+      proc.currentStageId = proxima.id;
+      proc.done = proc.done || {};
+      if (!proc.done[proxima.id]) proc.done[proxima.id] = quando;
+      if (String(proc.status || "") === "concluido") proc.status = "";
+      proc.finishedAt = "";
+    } else {
+      proc.status = "concluido";
+      proc.finishedAt = quando;
+    }
+    proc.updatedAt = quando;
+    return true;
+  },
+
+  async verificarQuitacoesAutomaticas(forcar) {
+    const agora = Date.now();
+    if (this._quitAuto && (this._quitAuto.rodando || (!forcar && agora - this._quitAuto.em < 15 * 60 * 1000))) return 0;
+    this._quitAuto = { em: agora, rodando: true };
+    let avancados = 0;
+    try {
+      const alvos = this.listOpenProcesses().filter(({ proc }) => proc && proc.titulo && this.ETAPAS_AUTO_QUITACAO.indexOf(String(proc.currentStageId || "")) >= 0);
+      const fila = alvos.slice();
+      const br = (d) => d ? d.split("-").reverse().join("/") : "";
+      const trabalhar = async () => {
+        while (fila.length) {
+          const { proc } = fila.shift();
+          let r;
+          try { r = await this.tituloQuitadoNoSienge(proc.titulo); } catch (e) { continue; }
+          if (!r || !r.quitado) continue;
+          const atual = this.getProcess(proc.customerId, proc.contractId) || proc;
+          const base = "Baixa identificada no Sienge: título " + this.digitosProc(atual.titulo) + " quitado" + (r.ultimaBaixa ? " (última baixa em " + br(r.ultimaBaixa) + ")" : "") + ".";
+          let mexeu = false;
+          if (String(atual.currentStageId) === "fin-10") mexeu = this.concluirAutomatico(atual, "fin-10", base + " Crédito liberado; etapa concluída automaticamente pelo sistema.") || mexeu;
+          if (String(atual.currentStageId) === "fin-11") mexeu = this.concluirAutomatico(atual, "fin-11", base + " Quitação do contrato confirmada; etapa concluída automaticamente pelo sistema.") || mexeu;
+          if (!mexeu) continue;
+          this.saveProcess(atual);
+          const mem = FinanciamentoState.process;
+          if (mem && String(mem.customerId) === String(atual.customerId) && String(mem.contractId) === String(atual.contractId)) FinanciamentoState.process = atual;
+          avancados++;
+        }
+      };
+      await Promise.all([trabalhar(), trabalhar(), trabalhar()]);
+    } finally {
+      this._quitAuto.rodando = false;
+    }
+    if (avancados) {
+      if (typeof window.showToast === "function") window.showToast(avancados + (avancados === 1 ? " financiamento quitado avançou" : " financiamentos quitados avançaram") + " para Emitir Termo de quitação.", "success");
+      this.render();
+    }
+    return avancados;
   },
 
   async concluirEtapa(stageId) {
@@ -3327,7 +3747,7 @@ const FinanciamentoApp = {
       const texto = String(nota.texto || "").trim();
       const data = nota.data || nota.em || "";
       if (!texto && !data) return;
-      eventos.push({ data: data, horario: Date.parse(nota.em || nota.data || 0) || 0, tipo: "Nota interna", texto: texto || "Anotação sem texto.", detalhe: "" });
+      eventos.push({ data: data, horario: Date.parse(nota.em || nota.data || 0) || 0, tipo: nota.auto ? "🤖 Automático" : "Nota interna", texto: texto || "Anotação sem texto.", detalhe: "" });
     });
     const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
     (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
@@ -3363,41 +3783,30 @@ const FinanciamentoApp = {
     </section>`;
   },
 
-  historicoProcessoHtml(proc, folhas, etapaAtualId) {
+  /* 22/12/2026 (modelo B): histórico de todas as etapas numa linha do tempo, na coluna da direita. */
+  historicoProcessoHtml(proc, folhas) {
     const eventos = [];
-    (folhas || []).forEach((etapa) => {
+    (folhas || []).forEach((etapa, idx) => {
       const stageId = String(etapa.id);
-      if (stageId === String(etapaAtualId || "")) return;
-      const nomeEtapa = etapa.label || etapa.nome || stageId;
-      this.listaNotas(proc, stageId)
-        .filter((nota) => !nota.rascunho)
-        .forEach((nota) => {
-          const texto = String(nota.texto || "").trim();
-          if (!texto && !nota.data) return;
-          const data = nota.data || nota.em || "";
-          eventos.push({ data: data, horario: Date.parse(data) || 0, etapa: nomeEtapa, tipo: "Nota", texto: texto });
-        });
+      const rotulo = etapa.label || ((etapa.prefix || String(idx + 1)) + ". " + (etapa.nome || "Etapa"));
+      this.eventosEtapa(proc, stageId).forEach((ev) => {
+        const tipo = ev.tipo === "Documento anexado" ? "Anexo" : (ev.tipo === "Documento gerado" ? "Gerado" : (/Autom/.test(ev.tipo) ? "Automático" : "Nota"));
+        eventos.push({ data: ev.data, horario: ev.horario, etapa: rotulo, tipo: tipo, texto: ev.texto, detalhe: ev.detalhe });
+      });
+      const fim = this.concluidaEm(proc, stageId);
+      if (fim) eventos.push({ data: fim, horario: Date.parse(fim) || 0, etapa: rotulo, tipo: "Concluída", texto: "Etapa concluída.", detalhe: "" });
     });
-    // 03/12/2026: linha do tempo — data, etapa e uma etiqueta por tipo (Nota / Documento), do mais novo ao mais antigo.
-    const ordenados = eventos.sort((a, b) => b.horario - a.horario);
-    const linhas = ordenados.map((evento) => {
-      const doc = evento.tipo === "Documento anexado";
-      return `
-      <article class="fin-historico-item${doc ? " is-doc" : ""}">
-        <div class="fin-historico-data">${this.esc(evento.data ? this.fmtDate(evento.data) : "Sem data")}</div>
-        <div class="fin-historico-ponto" aria-hidden="true"></div>
-        <div class="fin-historico-corpo">
-          <div class="fin-historico-meta"><span class="fin-historico-tipo">${doc ? "Documento" : "Nota"}</span>${this.esc(evento.etapa)}</div>
-          <p>${this.esc(evento.texto)}</p>
-        </div>
-      </article>`;
-    }).join("");
-    if (!linhas) return "";
-    const nNotas = ordenados.length;
-    return `<section class="fin-historico" aria-label="Notas das outras etapas">
-      <div class="fin-historico-cab"><h4>Notas das outras etapas</h4>
-        <span>${nNotas} ${nNotas === 1 ? "nota" : "notas"}</span></div>
-      <div class="fin-historico-lista">${linhas}</div>
+    eventos.sort((a, b) => b.horario - a.horario);
+    const classe = { Nota: "is-nota", Anexo: "is-doc", Gerado: "is-doc", "Automático": "is-auto", "Concluída": "is-ok" };
+    const itens = eventos.map((ev) => `
+      <li class="fin-tl-item ${classe[ev.tipo] || ""}">
+        <div class="fin-tl-topo"><time>${this.esc(ev.data ? this.fmtDate(ev.data) : "Sem data")}</time><span class="fin-tl-tipo">${this.esc(ev.tipo)}</span><span class="fin-tl-etapa" title="${this.esc(ev.etapa)}">${this.esc(ev.etapa)}</span></div>
+        <p>${this.esc(ev.texto)}</p>
+        ${ev.detalhe ? `<small>${this.esc(ev.detalhe)}</small>` : ""}
+      </li>`).join("");
+    return `<section class="fin-lado-card" aria-label="Histórico do processo">
+      <div class="fin-lado-cab"><h4><i data-lucide="history"></i> Histórico do processo</h4><span>${eventos.length}</span></div>
+      ${itens ? `<ul class="fin-tl">${itens}</ul>` : '<p class="fin-hist-vazio">Nada registrado ainda. Notas, documentos e avanços aparecem aqui.</p>'}
     </section>`;
   },
 
@@ -3434,9 +3843,11 @@ const FinanciamentoApp = {
       });
       const anexos = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[sid]);
       (Array.isArray(anexos) ? anexos : []).forEach((anexo) => {
-        const nome = String(anexo && anexo.fileName || "").trim();
-        if (!nome) return;
+        const nomeGuardado = String(anexo && anexo.fileName || "").trim();
+        if (!nomeGuardado) return;
         const soIntegra = anexo.tipo === "contrato-financiamento" || anexo.semSienge === true;
+        // Arquivo só no Integra: mostra o nome do padrão (os antigos guardavam o nome original, às vezes com o do cliente).
+        const nome = soIntegra ? this.nomePadrao(proc, anexo.tag || "Documento", String(anexo.em || "").slice(0, 10), (nomeGuardado.match(/\.([A-Za-z0-9]{1,8})$/) || [])[1] || "pdf") : nomeGuardado;
         const idAnexo = /^[a-zA-Z0-9_-]+$/.test(String(anexo.id || "")) ? this.esc(anexo.id) : "";
         linhas.push({
           etapa: rotuloEtapa,
@@ -3451,33 +3862,26 @@ const FinanciamentoApp = {
           acoes: soIntegra && idAnexo ? botoesAcaoHtml([
             { tipo: "ver", title: "Abrir arquivo", onclick: `FinanciamentoApp.abrirContratoFinanciamento('${sid}','${idAnexo}')` },
             String(proc.currentStageId || "") === stageId ? { tipo: "excluir", title: "Excluir arquivo", onclick: `FinanciamentoApp.removerContratoFinanciamento('${sid}','${idAnexo}')` } : null
-          ]) : ""
+          ]) : botoesAcaoHtml([
+            // 17/12/2026: abre aqui o arquivo que está na unidade do Sienge.
+            { tipo: "ver", title: "Abrir arquivo (baixa da unidade no Sienge)", onclick: `FinanciamentoApp.abrirAnexoSienge('${sid}',${anexos.indexOf(anexo)})` }
+          ])
         });
       });
     });
-    const corpo = linhas.length
-      ? linhas.map((l) => `<tr>
-          <td title="${this.esc(l.etapa)}">${this.esc(l.etapa)}</td>
-          <td title="${this.esc(l.nome)}">${this.esc(l.nome)}</td>
-          <td title="${this.esc(l.tag)}">${this.esc(l.tag || "—")}</td>
-          <td class="is-center"><span class="fin-docs-origem ${l.origemClasse}">${l.origem}</span></td>
-          <td class="is-center">${this.esc(l.data ? this.fmtDate(l.data) : "—")}</td>
-          <td class="fin-docs-sit">${l.situacao}</td>
-          <td class="is-right tvig-acoes">${l.acoes}</td>
-        </tr>`).join("")
-      : `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">Nenhum documento gerado ou anexado neste financiamento.</td></tr>`;
-    return `<section class="fin-docs" aria-label="Documentos gerados e anexados">
-      <h4>Documentos gerados e anexados</h4>
-      <p class="fin-docs-ajuda">Reúne os documentos de todas as etapas. Os gerados aqui seguem o nome e a tag do Assistente de Anexos.</p>
-      <div class="cc-scroll">
-        <table class="cc-table is-confortavel fin-docs-table">
-          <colgroup>
-            <col style="width:17%"><col><col style="width:19%"><col style="width:84px"><col style="width:84px"><col style="width:19%"><col style="width:116px">
-          </colgroup>
-          <thead><tr><th>Etapa</th><th>Documento</th><th>Tag</th><th class="is-center">Origem</th><th class="is-center">Data</th><th>Situação</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${corpo}</tbody>
-        </table>
-      </div>
+    /* 22/12/2026 (modelo B): lista compacta na coluna da direita, com as mesmas ações de antes. */
+    const itensDoc = linhas.map((l) => `<li class="fin-doc-item">
+        <span class="fin-doc-ico ${l.origemClasse}" aria-hidden="true"><i data-lucide="file-text"></i></span>
+        <div class="fin-doc-txt">
+          <b title="${this.esc(l.nome)}">${this.esc(l.nome)}</b>
+          <small title="${this.esc(l.etapa)}">${this.esc(l.etapa)} · ${l.origem} · ${this.esc(l.data ? this.fmtDate(l.data) : "sem data")}${l.tag ? " · " + this.esc(l.tag) : ""}</small>
+          <div class="fin-doc-sit">${l.situacao}</div>
+        </div>
+        <div class="fin-doc-acoes tvig-acoes">${l.acoes}</div>
+      </li>`).join("");
+    return `<section class="fin-lado-card fin-docs" aria-label="Documentos gerados e anexados">
+      <div class="fin-lado-cab"><h4><i data-lucide="folder-open"></i> Documentos</h4><span>${linhas.length}</span></div>
+      ${itensDoc ? `<ul class="fin-doc-lista">${itensDoc}</ul>` : '<p class="fin-hist-vazio">Nenhum documento gerado ou anexado neste financiamento.</p>'}
     </section>`;
   },
 
@@ -3700,10 +4104,14 @@ const FinanciamentoApp = {
     }).filter(Boolean).sort((a, b) => a.vencimento.localeCompare(b.vencimento)
       || String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }));
     const futuras = todas.filter((p) => p.vencimento >= hoje);
-    const base = futuras.length ? futuras : todas;
-    const escolhidas = base.slice(0, limite);
+    /* 22/12/2026: a parcela vencida que ainda está em aberto também entra na declaração (antes ficava de fora
+       e o período começava só na próxima a vencer). Vencidas primeiro, depois as próximas a vencer. */
+    const vencidas = todas.filter((p) => p.vencimento < hoje);
+    vencidas.forEach((p) => { p.vencida = true; });
+    const escolhidas = vencidas.concat(futuras.slice(0, limite));
     escolhidas.forEach((parcela, index) => { parcela.indice = index; });
     return {
+      vencidas: vencidas.length,
       parcelas: escolhidas,
       inicio: escolhidas[0] ? escolhidas[0].vencimento : "",
       fim: escolhidas.length ? escolhidas[escolhidas.length - 1].vencimento : "",
@@ -3780,7 +4188,7 @@ const FinanciamentoApp = {
       document.body.insertAdjacentHTML("beforeend", `<div class="fin-declaracao-overlay" id="fin-boituva-modal">
         <section class="fin-declaracao-dialog" role="dialog" aria-modal="true" aria-labelledby="fin-boituva-titulo" style="width:min(480px,100%)">
           <header><div><span>BOITUVA · VALOR COMERCIAL</span><h2 id="fin-boituva-titulo">Informe o valor do m²</h2></div>
-            <button type="button" class="fin-declaracao-fechar" aria-label="Fechar" onclick="FinanciamentoApp.fecharModalBoituvaM2(null)">×</button></header>
+            <button type="button" class="btn btn-fechar" onclick="FinanciamentoApp.fecharModalBoituvaM2(null)">Fechar</button></header>
           <div class="fin-declaracao-conteudo">
             <p>Este empreendimento de Boituva ainda não consta na planilha de valor padrão m². Informe o valor do metro quadrado para calcular o valor comercial.</p>
             <p class="fin-declaracao-ajuda" style="margin:0 0 12px">Empreendimento: <strong>${emp}</strong></p>
@@ -3873,7 +4281,7 @@ const FinanciamentoApp = {
     const periodoCampos = (auto || !lista.length) ? `
       <div class="fin-declaracao-periodo-manual">
         <p class="fin-declaracao-ajuda">${auto
-          ? "Período das próximas 3 parcelas a vencer (preenchido automaticamente)."
+          ? (Number(opt.vencidas) ? "Período da parcela vencida em aberto até a 3ª próxima a vencer (preenchido automaticamente)." : "Período das próximas 3 parcelas a vencer (preenchido automaticamente).")
           : "Informe o período de congelamento que entrará no texto da declaração."}</p>
         <div class="fin-declaracao-periodo-campos">
           <label for="fin-declaracao-inicio">Data inicial
@@ -3893,18 +4301,27 @@ const FinanciamentoApp = {
     const detalheCalc = opt.detalheCalc
       ? `<p class="fin-declaracao-ajuda" style="margin:0 0 12px">${this.esc(opt.detalheCalc)}</p>`
       : "";
+    const qtdVencidas = Number(opt.vencidas) || 0;
+    const quitacaoHoje = Number.isFinite(Number(dados.saldoPresente)) ? `
+      <div class="fin-declaracao-quitacao">
+        <span>Valor de quitação hoje (${this.esc(this.fmtDate(dados.emissao))})<small>Consultado agora no Sienge · é o valor que entra na declaração</small></span>
+        <b>${this.esc(this.fmtMoney(dados.saldoPresente))}</b>
+      </div>` : "";
     const intro = auto
-      ? "Revise o valor comercial e o período das próximas 3 parcelas e gere a declaração."
+      ? (qtdVencidas
+        ? "Revise o valor comercial e o período: " + qtdVencidas + " parcela(s) vencida(s) em aberto + as próximas 3 a vencer."
+        : "Revise o valor comercial e o período das próximas 3 parcelas e gere a declaração.")
       : ("Confirme o valor comercial e " + (lista.length
         ? "selecione as parcelas que ficarão abrangidas pelo congelamento temporário."
         : "informe o período de congelamento temporário."));
     return `<div class="fin-declaracao-overlay" id="fin-declaracao-modal">
       <section class="fin-declaracao-dialog" role="dialog" aria-modal="true" aria-labelledby="fin-declaracao-titulo">
         <header><div><span>ETAPA 4 · FINANCIAMENTO</span><h2 id="fin-declaracao-titulo">Gerar declaração de saldo devedor</h2></div>
-          <button type="button" class="fin-declaracao-fechar" aria-label="Fechar" onclick="FinanciamentoApp.fecharModalDeclaracaoSaldo()">×</button></header>
+          <button type="button" class="btn btn-fechar" onclick="FinanciamentoApp.fecharModalDeclaracaoSaldo()">Fechar</button></header>
         <div class="fin-declaracao-conteudo">
           <p>${intro}</p>
           ${aviso}
+          ${quitacaoHoje}
           ${detalheCalc}
           <label class="fin-declaracao-valor" for="fin-declaracao-valor">Valor comercial de compra e venda (R$)
             <input id="fin-declaracao-valor" type="text" inputmode="decimal" autocomplete="off" value="${this.esc(valorInicial)}"${readonlyAttr} oninput="FinanciamentoApp.atualizarSelecaoDeclaracao()">
@@ -3933,6 +4350,10 @@ const FinanciamentoApp = {
         .fin-declaracao-fechar { border:0; padding:0 4px; color:#fff; background:transparent; font-size:1.65rem; line-height:1; cursor:pointer; }
         .fin-declaracao-conteudo { overflow:auto; padding:18px 20px; }
         .fin-declaracao-conteudo > p:first-child { margin:0 0 14px; color:#475569; font-size:.82rem; }
+        .fin-declaracao-quitacao { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 14px; padding:12px 14px; border:1px solid #bfe3cc; border-radius:10px; background:#eef8f2; }
+        .fin-declaracao-quitacao span { display:flex; flex-direction:column; gap:2px; color:#105436; font-size:.8rem; font-weight:800; }
+        .fin-declaracao-quitacao small { color:#4b6b5a; font-size:.7rem; font-weight:500; }
+        .fin-declaracao-quitacao b { color:#105436; font-size:1.15rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
         .fin-declaracao-aviso { margin:0 0 14px; padding:10px 12px; border:1px solid #fde68a; border-radius:8px; background:#fffbeb; color:#92400e; font-size:.78rem; line-height:1.4; }
         .fin-declaracao-valor { display:flex; flex-direction:column; gap:6px; color:#334155; font-size:.76rem; font-weight:700; }
         .fin-declaracao-valor input { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; }
@@ -3984,7 +4405,8 @@ const FinanciamentoApp = {
     document.body.insertAdjacentHTML("beforeend", this.declaracaoModalHtml(dados, state.auto ? [] : state.parcelas, state.avisoParcelas, {
       auto: state.auto,
       periodo: state.periodo || {},
-      detalheCalc: opt.detalheCalc || ""
+      detalheCalc: opt.detalheCalc || "",
+      vencidas: opt.vencidas || 0
     }));
     const overlay = document.getElementById("fin-declaracao-modal");
     if (overlay) {
@@ -4177,6 +4599,7 @@ const FinanciamentoApp = {
         + "/m² (" + (resolucao.fonte === "boituva-manual" ? "Boituva, valor informado" : "tabela Comercial") + ").";
       this.abrirModalDeclaracaoSaldo(stageId, dados, periodo.parcelas || [], avisoParcelas, {
         auto: auto,
+        vencidas: periodo.vencidas || 0,
         periodo: {
           inicio: periodo.inicio || "",
           fim: periodo.fim || "",
@@ -4186,7 +4609,7 @@ const FinanciamentoApp = {
       });
       if (status) {
         status.textContent = auto
-          ? "Revise o valor comercial e o período das próximas 3 parcelas."
+          ? (periodo.vencidas ? "Revise o valor de quitação de hoje e o período (inclui a parcela vencida em aberto)." : "Revise o valor comercial e o período das próximas 3 parcelas.")
           : "Confirme o valor comercial e informe o período das parcelas.";
       }
       return true;
@@ -4225,6 +4648,10 @@ const FinanciamentoApp = {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
       }) + " (" + window.valorPorExtensoBRL(valorComercial) + ")";
+      /* 22/12/2026: a declaração mostra que o saldo é o valor de quitação do dia da emissão. */
+      if (dados.saldoPresenteTexto && dados.emissao && !/valor de quitação em/.test(dados.saldoPresenteTexto)) {
+        dados.saldoPresenteTexto += ", valor de quitação em " + this.fmtDate(dados.emissao);
+      }
       dados.parcelasCongeladas = (selecao.selecionadas && selecao.selecionadas.length)
         ? selecao.selecionadas.map((parcela) => ({
           id: parcela.id,
@@ -5110,8 +5537,7 @@ const FinanciamentoApp = {
     if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) {
       throw new Error("O armazenamento do PDF não está disponível.");
     }
-    const numero = String(proc.contractNumber || proc.contractId).replace(/[^\w.-]+/g, "-");
-    const nome = options.fileName || ("termo-simulacao-saldo-devedor-" + numero + "-" + dados.emissao + ".pdf");
+    const nome = options.fileName || this.nomePadrao(proc, options.siengeTag || "Termo de simulação de saldo devedor", dados.emissao, "pdf");
     const id = "termo-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     const path = "financiamentos/" + encodeURIComponent(String(proc.customerId))
       + "/" + encodeURIComponent(String(proc.contractId))
@@ -5333,31 +5759,36 @@ const FinanciamentoApp = {
     const nome = etapa.nome || etapa.label || "Etapa";
     const config = (window.EtapasFinanciamentoState || []).find((item) => String(item.id) === stageId) || {};
     const descricao = String(config.descricao || config.explicacao || etapa.descricao || "").trim();
-    const orientacao = `<div class="fin-etapa-orientacao">
-      <strong>Informações desta etapa</strong>
-      <p>${this.esc(descricao || "Registre as informações na nota interna e anexe os documentos necessários para esta etapa.")}</p>
-    </div>`;
+    const orientacao = `<p class="fin-et-desc">${this.esc(descricao || "Registre as informações na nota interna e anexe os documentos necessários para esta etapa.")}</p>`;
     const status = encerrada ? "Financiamento concluído" : (atual ? "Etapa atual" : "A iniciar");
     const statusClasse = encerrada ? "is-feita" : (atual ? "is-atual" : "is-espera");
     const dataConclusao = this.concluidaEm(proc, stageId) || (proc.done && proc.done[stageId]) || "";
     const desde = atual && proc.done && proc.done[stageId] ? " · desde " + this.fmtDate(proc.done[stageId]) : "";
     const desfazer = (atual || encerrada) && this.podeDesfazer(proc)
-      ? `<button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.desfazerAvanco()">Desfazer avanço</button>`
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="FinanciamentoApp.desfazerAvanco()"><i data-lucide="undo-2"></i> Desfazer avanço</button>`
       : "";
     const acao = atual
-      ? `<button type="button" class="btn btn-primary btn-sm" id="fin-concluir-${sid}" onclick="FinanciamentoApp.concluirEtapa('${sid}')">Concluir etapa</button>`
+      ? `<button type="button" class="btn btn-primary btn-sm" id="fin-concluir-${sid}" onclick="FinanciamentoApp.concluirEtapa('${sid}')"><i data-lucide="check"></i> Concluir etapa</button>`
       : (encerrada ? "" : `<button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.iniciarEtapa('${sid}')">Iniciar etapa</button>`);
     const classe = encerrada ? "is-feita" : (atual ? "is-atual" : "is-espera");
-    // 03/12/2026: nome e situação juntos à esquerda, ações à direita.
-    const cabecalho = `<div class="fin-etapa-linha">
-      <div class="fin-etapa-titulo">
-        <span class="fin-etapa-sinal" aria-label="Etapa ${this.esc(numero)}">${this.esc(numero)}</span>
-        <div>
-          <div class="fin-etapa-nome">${this.esc(nome)} <span class="fin-etapa-status ${statusClasse}">${status}</span></div>
-          <div class="fin-etapa-meta">${encerrada
+    // 22/12/2026 (modelo B): número, nome (pode quebrar linha sem encostar em nada), prazo embaixo e ações à direita.
+    let prazoSelo = "";
+    if (atual) {
+      let pz = null;
+      try { pz = this.prazoEtapa(proc, etapa); } catch (e) { pz = null; }
+      if (pz && pz.restantes != null) {
+        const r = pz.restantes;
+        const txt = r < 0 ? ("vencida há " + Math.abs(r) + (Math.abs(r) === 1 ? " dia" : " dias")) : (r === 0 ? "vence hoje" : ("vence em " + r + (r === 1 ? " dia" : " dias")));
+        prazoSelo = `<span class="fin-et-prazo ${r < 0 ? "is-venc" : (r <= 2 ? "is-perto" : "")}">${this.esc(txt)}</span>`;
+      }
+    }
+    const cabecalho = `<div class="fin-etapa-linha fin-et-cab">
+      <span class="fin-etapa-sinal" aria-label="Etapa ${this.esc(numero)}">${this.esc(numero)}</span>
+      <div class="fin-et-cab-txt">
+        <div class="fin-etapa-nome">${this.esc(nome)}</div>
+        <div class="fin-etapa-meta"><span class="fin-etapa-status ${statusClasse}">${status}</span><span>${encerrada
             ? this.esc(dataConclusao ? "Concluída em " + this.fmtDate(dataConclusao) : "Etapa concluída")
-            : this.esc("Prazo de " + (etapa.dias || 0) + " dias" + desde)}</div>
-        </div>
+            : this.esc("Prazo de " + (etapa.dias || 0) + " dias" + desde)}</span>${prazoSelo}</div>
       </div>
       <div class="fin-etapa-acoes">${desfazer}${acao}</div>
     </div>`;
@@ -5392,41 +5823,36 @@ const FinanciamentoApp = {
       <div class="fin-etapa-corpo">
         ${orientacao}
         ${this.requisitosEtapaHtml(proc, stageId, sid)}
-        <div class="fin-etapa-grid">
-          <div class="fin-etapa-principal">
+        <div class="fin-et-blocos${termoGerar || contratoBloco ? "" : " is-so-nota"}">
             ${termoGerar}
             ${contratoBloco}
-            <section class="fin-bloco" aria-label="Nota interna">
-              <h5 class="fin-bloco-titulo">Nota interna</h5>
+            <section class="fin-bloco fin-bloco-nota" aria-label="Nota interna">
+              <h5 class="fin-bloco-titulo"><i data-lucide="sticky-note"></i> Nota interna</h5>
               <div class="fin-nota">
                 <textarea id="fin-nota-${sid}" rows="3" aria-label="Nota interna" placeholder="Registre a informação desta etapa">${this.esc(rascunho.texto || "")}</textarea>
                 <div class="fin-nota-linha">
-                  <div>
-                    <label for="fin-nota-data-${sid}">Data</label>
-                    <input type="date" id="fin-nota-data-${sid}" value="${this.esc(String(rascunho.data || "").slice(0, 10))}">
-                  </div>
+                  <input type="date" id="fin-nota-data-${sid}" aria-label="Data da nota" value="${this.esc(String(rascunho.data || "").slice(0, 10))}">
                   <button type="button" class="btn btn-primary btn-sm" onclick="FinanciamentoApp.salvarNota('${sid}')">Salvar nota</button>
-                  <p id="fin-nota-st-${sid}" class="fin-nota-st"></p>
                 </div>
+                <p id="fin-nota-st-${sid}" class="fin-nota-st"></p>
               </div>
             </section>
-            <section class="fin-bloco" aria-label="Anexar arquivo">
-              <h5 class="fin-bloco-titulo">Anexar arquivo à unidade</h5>
+            <section class="fin-bloco fin-bloco-anexo" aria-label="Anexar arquivo">
+              <h5 class="fin-bloco-titulo"><i data-lucide="paperclip"></i> ${regras.numero === 7 ? "Anexar contrato assinado à unidade" : "Anexar à unidade"}</h5>
               <div class="fin-anexo">
-                <div class="fin-anexo-arquivo">
-                  <label class="fin-anexo-label" for="fin-arq-${sid}">Arquivo</label>
-                  <input type="file" id="fin-arq-${sid}" multiple>
+                <div class="fin-anexo-campos">
+                  <div class="fin-anexo-arquivo">
+                    <input type="file" id="fin-arq-${sid}" multiple aria-label="Arquivo">
+                  </div>
+                  <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
                 </div>
-                <div id="fin-tag-box-${sid}" class="fin-tag-box"></div>
-                <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')">Enviar para a unidade</button>
-                <p style="margin:0;flex-basis:100%;color:#64748b;font-size:0.75rem;">${this.esc(ajudaAnexo)}</p>
-                <p id="fin-st-${sid}" style="margin:0;flex-basis:100%;color:#b45309;font-size:0.78rem;"></p>
+                <div class="fin-anexo-rodape">
+                  <button type="button" class="btn btn-primary btn-sm" id="fin-env-${sid}" onclick="FinanciamentoApp.enviarAnexo('${sid}')"><i data-lucide="upload"></i> Enviar para a unidade</button>
+                  <span class="fin-anexo-ajuda">${this.esc(ajudaAnexo)}</span>
+                </div>
+                <p id="fin-st-${sid}" class="fin-anexo-st"></p>
               </div>
             </section>
-          </div>
-          <aside class="fin-etapa-lateral">
-            ${this.blocoHistoricoHtml(proc, stageId, "Nada registrado nesta etapa ainda. Notas, documentos gerados e anexos aparecem aqui.")}
-          </aside>
         </div>
       </div>
     </div>`;
@@ -5473,17 +5899,20 @@ const FinanciamentoApp = {
     const etapaAtualId = ativoIdx >= 0 && etapaExibida
       && String(proc.currentStageId || "") === String(etapaExibida.id) ? etapaExibida.id : "";
     const etapaHtml = this.etapaFluxoHtml(proc, etapaExibida, etapaExibidaIdx, ativoIdx < 0);
-    const historicoProcesso = this.historicoProcessoHtml(proc, folhas, etapaAtualId);
+    const historicoProcesso = this.historicoProcessoHtml(proc, folhas);
     const documentosHtml = this.documentosProcessoHtml(proc, folhas);
+    // 22/12/2026 (modelo B): etapas numa linha só, ligadas por uma barra de progresso.
     const progresso = folhas.map((etapa, idx) => {
       const estado = ativoIdx < 0 || idx < ativoIdx ? "is-feita" : (idx === ativoIdx ? "is-atual" : "is-espera");
       const numero = etapa.prefix || String(idx + 1);
       const estadoTexto = estado === "is-feita" ? "concluída" : (estado === "is-atual" ? "atual" : "aguardando");
-      return `<span class="fin-stage-chip ${estado}" title="Etapa ${this.esc(numero)} · ${estadoTexto}" aria-label="Etapa ${this.esc(numero)} ${estadoTexto}">
-        <span class="fin-stage-chip-num" aria-hidden="true">${this.esc(numero)}</span>
-        ${this.esc(etapa.nome || etapa.label)}
-      </span>`;
+      const nomeEt = etapa.nome || etapa.label || "";
+      return `<li class="fin-step ${estado}" title="${this.esc(numero + ". " + nomeEt + " · " + estadoTexto)}">
+        <span class="fin-step-bola">${estado === "is-feita" ? '<i data-lucide="check"></i>' : this.esc(numero)}</span>
+        <span class="fin-step-nome">${this.esc(nomeEt)}</span>
+      </li>`;
     }).join("");
+    const pctFluxo = folhas.length > 1 ? Math.max(0, Math.min(100, ((ativoIdx < 0 ? folhas.length - 1 : ativoIdx) / (folhas.length - 1)) * 100)) : 0;
     const clienteNome = customer.name || customer.nome || proc.customerName || "—";
     const unidade = this.formatUnidade(proc.unit || proc.unitName || "—");
     const responsavel = proc.responsavelNome || proc.responsavel || proc.assignedToName || proc.assignedTo || "Não informado";
@@ -5512,6 +5941,7 @@ const FinanciamentoApp = {
             })()}
               <li><i data-lucide="user-check"></i><span>Responsável: <b>${this.esc(responsavel)}</b></span></li>
             </ul>
+            <button type="button" class="btn btn-outline btn-sm fin-cab-mais" onclick="(function(d){if(d){d.open=!d.open;}})(document.getElementById('fin-dados-cli'))"><i data-lucide="user"></i> Mais dados do cliente</button>
           </div>
           <div class="fin-cab-col fin-cab-contrato">
             <div class="fin-cab-titulo">Contrato</div>
@@ -5539,22 +5969,26 @@ const FinanciamentoApp = {
               <div><span>Crédito liberado pela CAIXA</span><small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small></div>
               <strong class="${credito == null ? "is-aguardando" : ""}">${credito == null ? "Aguardando" : this.esc(this.fmtMoney(credito))}</strong>
             </div>
+            <div class="fin-cab-siopi">
+              <label><span>Contrato CAIXA</span><input type="text" inputmode="numeric" value="${this.esc(proc.contratoCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('contratoCaixa', this.value)"></label>
+              <label><span>Proposta</span><input type="text" inputmode="numeric" value="${this.esc(proc.propostaCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('propostaCaixa', this.value)"></label>
+              <small id="fin-caixa-extrato" title="Parte do contrato que aparece no extrato bancário (ex.: 730728 CR DESBLOQ)">${this.contratoCaixaExtrato(proc.contratoCaixa) ? ("No extrato: " + this.esc(this.contratoCaixaExtrato(proc.contratoCaixa))) : ""}</small>
+            </div>
           </div>
         </div>
         <div class="fin-visao-fluxo">
-          <div class="fin-visao-fluxo-titulo"><strong>Progresso das etapas</strong><span>${concluidas} de ${folhas.length} concluídas · atual: <b>${this.esc(etapaAtual)}</b></span></div>
-          <div class="fin-stage-chips">${progresso || '<span class="fin-stage-chip is-espera">Etapas não cadastradas</span>'}</div>
+          <div class="fin-visao-fluxo-titulo"><span><strong>Progresso:</strong> ${concluidas} de ${folhas.length} concluídas</span><span>Etapa atual: <b>${this.esc(etapaAtual)}</b></span></div>
+          ${progresso
+            ? `<ol class="fin-steps" style="--fin-steps-n:${folhas.length};--fin-steps-pct:${pctFluxo.toFixed(2)}%">${progresso}</ol>`
+            : '<span class="fin-stage-chip is-espera">Etapas não cadastradas</span>'}
         </div>
       </section>
-      <details class="fin-dados-completos">
+      <details class="fin-dados-completos" id="fin-dados-cli">
         <summary>Mais dados do cliente (idade, profissão e endereço)</summary>
         <div class="fin-dados-completos-conteudo">${this.customerCardHtml(customer, { semNome: true, semContato: true })}</div>
       </details>
-      <div class="crm-card">
-        <div class="crm-card-header" style="background:#f3f4f6;padding:12px 20px;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;">
-          <h3 style="margin:0;font-size:1.05rem;color:var(--color-primary);">Etapa atual do financiamento</h3>
-        </div>
-        <div class="crm-card-content">
+      <div class="fin-mb">
+        <div>
           <style>
             #financiamento-root .fin-visao-geral { background: #f1f5f4; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px; margin-bottom: 16px; }
             #financiamento-root .fin-visao-identificacao { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 4px 4px 14px; }
@@ -5656,6 +6090,42 @@ const FinanciamentoApp = {
             #financiamento-root .fin-anexo-arquivo input[type="file"] { height: 40px; box-sizing: border-box; }
             #financiamento-root .fin-etapa-nota { margin: 0; padding: 0 12px 6px; color: #334155; font-size: 0.78rem; white-space: pre-wrap; line-height: 1.4; }
             #financiamento-root .fin-etapa-corpo { padding: 0 12px 12px; }
+            #financiamento-root .fin-cab-siopi { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-top: 9px; border-top: 1px dashed #dbe5df; }
+            #financiamento-root .fin-cab-siopi label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+            #financiamento-root .fin-cab-siopi span { color: #334155; font-size: 0.72rem; font-weight: 700; }
+            #financiamento-root .fin-cab-siopi input { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 8px; font-size: 0.82rem; font-weight: 700; color: #1c2e24; background: #fff; }
+            #financiamento-root .fin-cab-siopi small { grid-column: 1 / -1; color: #105436; font-size: 0.72rem; font-weight: 800; }
+            #financiamento-root .fin-cab-siopi small:empty { display: none; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-empresa td { background: #fff; color: #105436; font-weight: 800; font-size: 0.74rem; text-transform: uppercase; letter-spacing: .05em; padding: 14px 14px 6px; border-top: 0; border-bottom: 2px solid #105436; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-empresa:hover td { background: #fff; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-obra td { background: #f6faf8; color: #1f3b2d; font-weight: 700; font-size: 0.8rem; padding: 7px 14px; border-bottom: 1px solid #e3ece6; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-abertos-obra:hover td { background: #f6faf8; }
+            #financiamento-root .fin-abertos-table .fin-grp-nome .fin-cc-id { background: #e3f1e8; color: #105436; border-radius: 6px; padding: 1px 7px; margin-right: 6px; font-size: 0.72rem; }
+            #financiamento-root .fin-abertos-table .fin-grp-qtd { background: #f1f5f9; color: #475569; border: 0; }
+            #financiamento-root .fin-abertos-table .fin-grp-venc { background: #fde2e0; color: #b91c1c; border: 0; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha td { background: #fff; color: #1f2937; padding: 9px 14px; vertical-align: middle; border-bottom: 1px solid #eef2f0; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha:hover td { background: #f4faf6; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha td:first-child { padding-left: 22px; box-shadow: none; }
+            #financiamento-root .fin-abertos-table tbody tr.fin-ab-linha.is-venc td:first-child { box-shadow: inset 3px 0 0 #e74c3c; }
+            #financiamento-root .fin-ab-nome { font-weight: 700; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-ab-sub { font-size: 0.72rem; color: #6b7280; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-ab-caixa { display: inline-block; background: #e3f1e8; color: #105436; font-weight: 800; border-radius: 5px; padding: 0 6px; margin-left: 4px; font-size: 0.68rem; }
+            #financiamento-root .fin-ab-tit { font-weight: 800; color: #105436; font-variant-numeric: tabular-nums; }
+            #financiamento-root .fin-ab-etapa { display: flex; align-items: center; gap: 10px; min-width: 0; }
+            #financiamento-root .fin-ab-num { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #105436; color: #fff; font-weight: 800; font-size: 0.76rem; display: inline-flex; align-items: center; justify-content: center; }
+            #financiamento-root .fin-ab-linha.is-venc .fin-ab-num { background: #e74c3c; }
+            #financiamento-root .fin-ab-etapa-txt { min-width: 0; flex: 1; }
+            #financiamento-root .fin-ab-etapa-nome { font-size: 0.8rem; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-ab-barra { height: 4px; background: #e5e7eb; border-radius: 99px; margin-top: 5px; overflow: hidden; max-width: 260px; }
+            #financiamento-root .fin-ab-barra i { display: block; height: 100%; background: linear-gradient(90deg, #6cc794, #105436); border-radius: 99px; }
+            #financiamento-root .fin-ab-prazo { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; background: #eef6f1; color: #105436; white-space: nowrap; }
+            #financiamento-root .fin-ab-prazo.is-perto { background: #fff1e6; color: #c2410c; }
+            #financiamento-root .fin-ab-prazo.is-venc { background: #fde2e0; color: #b91c1c; }
+            #financiamento-root .fin-ab-data { color: #6b7280; font-size: 0.78rem; }
+            #financiamento-root .fin-abertos-empresa span, #financiamento-root .fin-abertos-obra span { float: right; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: .9; }
+            #financiamento-root .fin-grupo-venc { color: #fecaca; }
+            #financiamento-root .fin-abertos-obra .fin-grupo-venc { color: #b91c1c; }
+            #financiamento-root .fin-abertos-caixa { display: block; color: #105436; font-size: 0.68rem; font-weight: 800; }
             #financiamento-root .fin-grupo { margin: 14px 0 6px; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }
             #financiamento-root .fin-nota label { display: block; font-size: 0.72rem; font-weight: 700; color: #64748b; margin-bottom: 4px; }
             #financiamento-root .fin-nota textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; background: #fff; min-height: 52px; resize: vertical; }
@@ -5669,6 +6139,9 @@ const FinanciamentoApp = {
             #financiamento-root .fin-tag-box { flex: 1 1 260px; min-width: 240px; max-width: 420px; position: relative; z-index: 30; overflow: visible; }
             #financiamento-root .fin-tag-box .ml-emp-filter { width: 100%; position: relative; overflow: visible; z-index: 30; }
             #financiamento-root .fin-tag-box .ml-emp-filter.is-open { z-index: 80; }
+            /* 22/12/2026: com a lista de tags aberta, o bloco (e os blocos acima dele) sobe de camada, para a lista
+               não ficar por baixo do cabeçalho da tabela "Documentos gerados e anexados". */
+            #financiamento-root :is(.fin-anexo, .fin-bloco, .fin-etapa, .fin-etapa-corpo, section, .crm-card):has(.fin-tag-box .ml-emp-filter.is-open) { position: relative; z-index: 60; }
             #financiamento-root .fin-tag-box .ml-emp-filter-btn { height:40px; min-height:40px; box-sizing:border-box; }
             #financiamento-root .fin-tag-box .ml-emp-filter-panel {
               display: none;
@@ -5806,11 +6279,119 @@ const FinanciamentoApp = {
               #financiamento-root .fin-etapa-linha > div:last-child { flex-wrap: wrap; }
               #financiamento-root .fin-historico-item { grid-template-columns: 1fr; gap: 3px; }
             }
+            /* ===== 22/12/2026 · Modelo B: etapa à esquerda, histórico e documentos à direita ===== */
+            #financiamento-root .fin-cab-mais { margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; }
+            #financiamento-root .fin-cab-mais svg, #financiamento-root .fin-etapa-acoes svg, #financiamento-root .fin-bloco-titulo svg, #financiamento-root .fin-anexo-rodape .btn svg { width: 15px; height: 15px; }
+            #financiamento-root .fin-dados-completos:not([open]) { display: none; }
+            #financiamento-root .fin-visao-fluxo { padding: 14px 18px 12px; }
+            #financiamento-root .fin-visao-fluxo-titulo { margin-bottom: 14px; font-size: 0.8rem; }
+            #financiamento-root .fin-visao-fluxo-titulo b { color: #105436; }
+            #financiamento-root .fin-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--fin-steps-n), minmax(0, 1fr)); position: relative; }
+            #financiamento-root .fin-steps::before, #financiamento-root .fin-steps::after { content: ""; position: absolute; top: 15px; height: 3px; border-radius: 3px; left: calc(50% / var(--fin-steps-n)); }
+            #financiamento-root .fin-steps::before { right: calc(50% / var(--fin-steps-n)); background: #e5e7eb; }
+            #financiamento-root .fin-steps::after { width: calc((100% - 100% / var(--fin-steps-n)) * var(--fin-steps-pct) / 100%); background: linear-gradient(90deg, #6cc794, #105436); }
+            #financiamento-root .fin-step { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 4px; min-width: 0; text-align: center; }
+            #financiamento-root .fin-step-bola { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; background: #fff; border: 2px solid #d1d5db; color: #9ca3af; font-weight: 800; font-size: 0.8rem; }
+            #financiamento-root .fin-step-bola svg { width: 16px; height: 16px; stroke-width: 3; }
+            #financiamento-root .fin-step-nome { font-size: 0.7rem; line-height: 1.25; color: #6b7280; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+            #financiamento-root .fin-step.is-feita .fin-step-bola { background: #1b8253; border-color: #1b8253; color: #fff; }
+            #financiamento-root .fin-step.is-feita .fin-step-nome { color: #105436; }
+            #financiamento-root .fin-step.is-atual .fin-step-bola { background: #f37021; border-color: #f37021; color: #fff; box-shadow: 0 0 0 5px #ffe3cf; }
+            #financiamento-root .fin-step.is-atual .fin-step-nome { color: #c2410c; font-weight: 800; }
+            #financiamento-root .fin-mb { margin-top: 4px; }
+            #financiamento-root .fin-mb-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: 14px; align-items: start; }
+            #financiamento-root .fin-mb-principal, #financiamento-root .fin-mb-lado { min-width: 0; }
+            #financiamento-root .fin-mb-lado { display: flex; flex-direction: column; gap: 14px; }
+            #financiamento-root .fin-mb-principal .fin-etapa { margin: 0; border-radius: 14px; }
+            #financiamento-root .fin-mb-principal .fin-etapa.is-atual { border: 2px solid #f37021; background: #fffaf5; box-shadow: none; }
+            #financiamento-root .fin-et-cab { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 14px 16px 6px; }
+            #financiamento-root .fin-et-cab .fin-etapa-sinal { min-width: 30px; height: 30px; margin: 0; font-size: 0.8rem; }
+            #financiamento-root .fin-etapa.is-atual .fin-etapa-sinal { background: #f37021; }
+            #financiamento-root .fin-et-cab-txt { min-width: 0; }
+            #financiamento-root .fin-et-cab .fin-etapa-nome { display: block; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+            #financiamento-root .fin-et-cab .fin-etapa-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 5px; }
+            #financiamento-root .fin-et-prazo { border-radius: 999px; padding: 2px 9px; font-size: 0.68rem; font-weight: 800; background: #eef6f1; color: #105436; white-space: nowrap; }
+            #financiamento-root .fin-et-prazo.is-perto { background: #fff1e6; color: #c2410c; }
+            #financiamento-root .fin-et-prazo.is-venc { background: #fde2e0; color: #b91c1c; }
+            #financiamento-root .fin-et-cab .fin-etapa-acoes { flex-wrap: nowrap; }
+            #financiamento-root .fin-et-cab .fin-etapa-acoes .btn { gap: 6px; }
+            #financiamento-root .fin-et-desc { margin: 0 0 12px 42px; color: #4b5563; font-size: 0.8rem; line-height: 1.45; }
+            #financiamento-root .fin-etapa-corpo { padding: 0 16px 16px; }
+            #financiamento-root .fin-req { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 9px 12px; background: #fff; border: 1px solid #f5d0b5; border-radius: 10px; font-size: 0.8rem; }
+            #financiamento-root .fin-req > strong { color: #c2410c; font-size: 0.8rem; }
+            #financiamento-root .fin-req ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+            #financiamento-root .fin-req li { display: flex; align-items: center; gap: 6px; color: #6b7280; }
+            #financiamento-root .fin-req li.is-ok { color: #1b8253; font-weight: 700; }
+            #financiamento-root .fin-req-ico { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid currentColor; display: inline-flex; align-items: center; justify-content: center; font-size: 0.62rem; font-weight: 900; flex: 0 0 16px; box-sizing: border-box; }
+            #financiamento-root .fin-req li.is-ok .fin-req-ico { background: #1b8253; border-color: #1b8253; color: #fff; }
+            #financiamento-root .fin-req-msg { flex-basis: 100%; margin: 0; color: #b91c1c; font-size: 0.78rem; font-weight: 700; }
+            #financiamento-root .fin-req-msg:empty { display: none; }
+            #financiamento-root .fin-req.is-erro { border-color: #f87171; }
+            #financiamento-root .fin-et-blocos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+            #financiamento-root .fin-et-blocos.is-so-nota .fin-bloco-nota, #financiamento-root .fin-et-blocos .fin-bloco-anexo { grid-column: 1 / -1; }
+            #financiamento-root .fin-et-blocos > .fin-bloco { border-color: #e5e7eb; margin: 0; height: 100%; box-sizing: border-box; }
+            #financiamento-root .fin-bloco-titulo { display: flex; align-items: center; gap: 6px; }
+            #financiamento-root .fin-bloco .fin-termo-gerar { flex-direction: column; align-items: flex-start; gap: 8px; }
+            #financiamento-root .fin-bloco .fin-termo-st { line-height: 1.4; }
+            #financiamento-root .fin-bloco-nota .fin-nota { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+            #financiamento-root .fin-bloco-nota textarea, #financiamento-root .fin-bloco-nota input[type="date"] { font-size: 0.84rem; }
+            #financiamento-root .fin-bloco-nota textarea { flex: 1; min-height: 64px; }
+            #financiamento-root .fin-bloco-nota .fin-nota-linha { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
+            #financiamento-root .fin-bloco-nota .fin-nota-linha input[type="date"] { width: 170px; flex: 0 0 170px; }
+            #financiamento-root .fin-bloco-anexo .fin-anexo { display: flex; flex-direction: column; gap: 10px; margin: 0; align-items: stretch; flex-wrap: nowrap; }
+            #financiamento-root .fin-anexo-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+            #financiamento-root .fin-bloco-anexo .fin-anexo-arquivo { display: flex; min-width: 0; max-width: none; flex: none; }
+            #financiamento-root .fin-bloco-anexo .fin-anexo-arquivo input[type="file"] { width: 100%; height: 40px; box-sizing: border-box; padding: 7px 10px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; font-size: 0.8rem; }
+            #financiamento-root .fin-bloco-anexo .fin-tag-box { min-width: 0; max-width: none; flex: none; }
+            #financiamento-root .fin-anexo-rodape { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+            #financiamento-root .fin-anexo-rodape .btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; margin: 0; white-space: nowrap; }
+            #financiamento-root .fin-anexo-rodape .fin-anexo-ajuda { flex: 1 1 220px; color: #6b7280; font-size: 0.74rem; line-height: 1.35; }
+            #financiamento-root .fin-lado-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 14px 16px; margin: 0; }
+            #financiamento-root .fin-lado-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+            #financiamento-root .fin-lado-cab h4 { margin: 0; display: flex; align-items: center; gap: 6px; color: #105436; font-size: 0.9rem; }
+            #financiamento-root .fin-lado-cab h4 svg { width: 16px; height: 16px; }
+            #financiamento-root .fin-lado-cab > span { background: #eef2f0; color: #4b5563; border-radius: 999px; padding: 1px 9px; font-size: 0.72rem; font-weight: 800; }
+            #financiamento-root .fin-tl { list-style: none; margin: 0; padding: 0 0 0 20px; position: relative; max-height: 460px; overflow-y: auto; }
+            #financiamento-root .fin-tl::before { content: ""; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 2px; background: #e3ece6; }
+            #financiamento-root .fin-tl-item { position: relative; padding: 0 0 12px; min-width: 0; }
+            #financiamento-root .fin-tl-item::before { content: ""; position: absolute; left: -19px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #1b8253; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #1b8253; }
+            #financiamento-root .fin-tl-item.is-doc::before { background: #f37021; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #f37021; }
+            #financiamento-root .fin-tl-item.is-ok::before { background: #fff; }
+            #financiamento-root .fin-tl-topo { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.72rem; }
+            #financiamento-root .fin-tl-topo time { color: #105436; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+            #financiamento-root .fin-tl-tipo { flex: 0 0 auto; border-radius: 999px; padding: 1px 8px; font-weight: 800; font-size: 0.66rem; background: #e3f1e8; color: #105436; }
+            #financiamento-root .fin-tl-item.is-doc .fin-tl-tipo { background: #fff1e6; color: #c2410c; }
+            #financiamento-root .fin-tl-item.is-ok .fin-tl-tipo, #financiamento-root .fin-tl-item.is-auto .fin-tl-tipo { background: #fef3c7; color: #92400e; }
+            #financiamento-root .fin-tl-etapa { min-width: 0; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-tl-item p { margin: 3px 0 0; color: #1f2937; font-size: 0.8rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+            #financiamento-root .fin-tl-item small { display: block; margin-top: 2px; color: #6b7280; font-size: 0.7rem; overflow-wrap: anywhere; }
+            #financiamento-root .fin-doc-lista { list-style: none; margin: 0; padding: 0; }
+            #financiamento-root .fin-doc-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #f1f5f4; }
+            #financiamento-root .fin-doc-item:first-child { border-top: 0; padding-top: 2px; }
+            #financiamento-root .fin-doc-ico { width: 32px; height: 32px; border-radius: 8px; background: #e3f1e8; color: #105436; display: inline-flex; align-items: center; justify-content: center; }
+            #financiamento-root .fin-doc-ico.is-anexado { background: #e0f2fe; color: #075985; }
+            #financiamento-root .fin-doc-ico svg { width: 16px; height: 16px; }
+            #financiamento-root .fin-doc-txt { min-width: 0; }
+            #financiamento-root .fin-doc-txt b { display: block; color: #1f2937; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #financiamento-root .fin-doc-txt small { display: block; color: #6b7280; font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+            #financiamento-root .fin-doc-sit { font-size: 0.7rem; margin-top: 2px; }
+            #financiamento-root .fin-doc-sit .fin-termo-st:empty { display: none; }
+            #financiamento-root .fin-doc-acoes { display: flex; gap: 4px; white-space: nowrap; }
+            @media (max-width: 1200px) { #financiamento-root .fin-mb-grid { grid-template-columns: 1fr; } }
+            @media (max-width: 760px) {
+              #financiamento-root .fin-et-cab { grid-template-columns: auto minmax(0, 1fr); }
+              #financiamento-root .fin-et-cab .fin-etapa-acoes { grid-column: 1 / -1; flex-wrap: wrap; }
+              #financiamento-root .fin-et-blocos, #financiamento-root .fin-anexo-campos { grid-template-columns: 1fr; }
+              #financiamento-root .fin-steps { grid-template-columns: repeat(var(--fin-steps-n), minmax(64px, 1fr)); overflow-x: auto; }
+            }
           </style>
-          <p style="margin:0 0 12px;color:#64748b;font-size:0.82rem;">Somente a etapa atual fica aberta para edição. Etapas concluídas ficam em somente leitura. Quem concluiu pode desfazer o avanço no mesmo dia. Os documentos gerados e anexados em todas as etapas ficam no bloco no fim da página.</p>
-          ${etapaHtml}
-          ${historicoProcesso}
-          ${documentosHtml}
+          <div class="fin-mb-grid">
+            <div class="fin-mb-principal">${etapaHtml}</div>
+            <aside class="fin-mb-lado">
+              ${historicoProcesso}
+              ${documentosHtml}
+            </aside>
+          </div>
         </div>
       </div>`;
   }

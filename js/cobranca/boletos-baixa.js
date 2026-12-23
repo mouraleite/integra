@@ -205,7 +205,7 @@ const BoletoBaixa = {
         <input type="file" id="bolbx-arquivo" accept="image/png,image/jpeg,application/pdf" onchange="BoletoBaixa.lerArquivo(this)">
         <div id="bolbx-resultado" class="bolbx-resultado"></div>
         <div class="tagsol-acoes" style="margin-top:12px;">
-          <button type="button" class="btn btn-cancel" onclick="BoletoBaixa.fechar()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="BoletoBaixa.fechar()">Cancelar</button>
           <button type="button" class="btn btn-primary" id="bolbx-confirmar" disabled onclick="BoletoBaixa.confirmar()"><i data-lucide="check" style="width:15px;"></i> Registrar baixa</button>
         </div>
       </div>

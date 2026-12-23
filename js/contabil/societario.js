@@ -321,7 +321,7 @@ const SocietarioApp = {
   },
 
   sincronizarEmpresasCadastro() {
-    if (this.aba === "parceria" || !this.cadastroPronto()) return;
+    if (this.aba === "parceria" || this.aba === "intercompany" || !this.cadastroPronto()) return;
     let mudou = this.fundirCaixasRepetidas();
     (this.graph.entities || []).forEach((ent) => {
       if (this.aplicarNomeDoCadastro(ent)) mudou = true;
@@ -1764,7 +1764,7 @@ const SocietarioApp = {
   },
 
   setAba(id) {
-    this.aba = id === "parceria" ? "parceria" : "estrutura";
+    this.aba = id === "parceria" ? "parceria" : (id === "intercompany" ? "intercompany" : "estrutura");
     this.render();
   },
 
@@ -1774,9 +1774,9 @@ const SocietarioApp = {
   },
 
   abasHtml() {
-    const aba = this.aba === "parceria" ? "parceria" : "estrutura";
+    const aba = this.aba === "parceria" || this.aba === "intercompany" ? this.aba : "estrutura";
     const tab = (id, icon, label) => `<button type="button" role="tab" aria-selected="${aba === id}" class="ml-tab${aba === id ? " is-active" : ""}" onclick="SocietarioApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${label}</button>`;
-    return `<div class="ml-tabs soc-view-tabs" role="tablist">${tab("estrutura", "git-fork", "Estrutura societária")}${tab("parceria", "handshake", "Parceria / Sociedade")}</div>`;
+    return `<div class="ml-tabs soc-view-tabs" role="tablist">${tab("estrutura", "git-fork", "Estrutura societária")}${tab("parceria", "handshake", "Parceria / Sociedade")}${window.IntercompanyApp && IntercompanyApp.ehAdmin() ? tab("intercompany", "arrow-left-right", "Operações intercompany") : ""}</div>`;
   },
 
   parcerias() {
@@ -2332,6 +2332,11 @@ const SocietarioApp = {
   render() {
     const root = document.getElementById("estrutura-societaria-root");
     if (!root) return;
+    if (this.aba === "intercompany") {
+      root.innerHTML = `<div class="soc-shell is-parceria">${this.abasHtml()}${window.IntercompanyApp ? IntercompanyApp.html() : ""}</div>`;
+      if (window.lucide) lucide.createIcons();
+      return;
+    }
     if (this.aba !== "parceria" && !this.verPosicao) this.sincronizarEmpresasCadastro();
     if (this.aba === "parceria") {
       root.innerHTML = `<div class="soc-shell is-parceria">${this.abasHtml()}${this.parceriaHtml()}</div>`;

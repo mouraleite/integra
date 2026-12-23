@@ -60,12 +60,14 @@
       };
       const res = aba('Resumo', true);
       if (!res.length || !('A_Areas' in res[0])) throw new Error('A aba Resumo não está no formato da carga.');
-      const D = { v: 1, arquivo: nomeArq, empresas: [], cad: {}, res: [], cc: [], ob: [], cx: [], dist: [], notas: [] };
+      const D = { v: 1, arquivo: nomeArq, empresas: [], cad: {}, res: [], cc: [], ob: [], cx: [], cp: [], dist: [], notas: [] };
       aba('Empresas').forEach((r) => D.empresas.push([cod(r.Id), s(r.Nome), n(r.Perc)]));
-      aba('Centros de custo').forEach((r) => { const id = cod(r.Id); if (id) D.cad[id] = [s(r.Nome), cod(r.Empresa), s(r.Projeto), s(r.Categoria)]; });
+      aba('Centros de custo').forEach((r) => { const id = cod(r.Id); if (id) D.cad[id] = [s(r.Nome), cod(r.Empresa), s(r.Projeto), s(r.Categoria), r.Rateio == null ? null : n(r.Rateio), cod(r.Obra)]; });
       res.forEach((r) => { const m = mesDe(r.Mes); if (!m) return; D.res.push([m, tipo(r.Tipo), s(r.Carteira) === 'VF' ? 1 : 0, cod(r.Empresa)].concat(ITENS.map((k) => n(r[k])), [n(r.Dist), n(r.Lotes)])); });
       aba('Empreendimentos').forEach((r) => { const m = mesDe(r.Mes); if (!m) return; D.cc.push([m, tipo(r.Tipo), cod(r.Empresa), cod(r.CC)].concat(CCV.map((k) => n(r[k])))); });
       aba('Obras').forEach((r) => { const m = mesDe(r.Mes); if (m) D.ob.push([m, tipo(r.Tipo), cod(r.Empresa), cod(r.Obra), s(r.Produto), n(r.P_Obras)]); });
+      // 16/12/2026: contas a pagar por tipo (Distratos, Obras, Repasse, Aquisição de áreas), como a tela Contas a Pagar do Power BI
+      aba('ContasPagar').forEach((r) => { const m = mesDe(r.Mes); if (m) D.cp.push([m, tipo(r.Tipo), cod(r.Empresa), cod(r.CC), s(r.Descricao), n(r.P_Pagar)]); });
       aba('Contas').forEach((r) => { const m = mesDe(r.Mes); if (m) D.cx.push([m, tipo(r.Tipo), cod(r.Empresa), s(r.Banco), s(r.Conta), s(r.TipoConta), n(r.A_Disp)]); });
       aba('Distribuicoes').forEach((r) => D.dist.push([dataDe(r.Data), cod(r.Empresa), s(r.Plano), s(r.Credor), s(r.Documento), s(r.Titulo), s(r.Observacao), n(r.Valor), s(r.Socio)]));
       aba('Notas').forEach((r) => D.notas.push([cod(r.CC), dataDe(r.Data), s(r.Ocorrencia), s(r.Ativo), s(r.Impacto), s(r.Passivo)]));
@@ -157,7 +159,7 @@
         const linhas = pv.difs.slice(0, 400).map((x) => `<tr><td class="is-center">${rotM(x.m)}</td>${[0, 1, 2].map((i) => `<td class="is-right">${x.atual ? fmt(x.atual[i]) : '–'}</td><td class="is-right">${fmt(x.novo[i])}</td>`).join('')}</tr>`).join('');
         previa = `<div class="bp-card bp-previa">
           <h4>Conferência antes de gravar · ${esc(pv.D.arquivo)}</h4>
-          <p>Período do arquivo: <b>${rotM(pv.D.de)} a ${rotM(pv.D.ate)}</b> · ${pv.D.res.length.toLocaleString('pt-BR')} linhas no resumo, ${pv.D.cc.length.toLocaleString('pt-BR')} por empreendimento, ${pv.D.dist.length.toLocaleString('pt-BR')} distribuições.</p>
+          <p>Período do arquivo: <b>${rotM(pv.D.de)} a ${rotM(pv.D.ate)}</b> · ${pv.D.res.length.toLocaleString('pt-BR')} linhas no resumo, ${pv.D.cc.length.toLocaleString('pt-BR')} por empreendimento, ${pv.D.dist.length.toLocaleString('pt-BR')} distribuições${pv.D.cp.length ? `, ${pv.D.cp.length.toLocaleString('pt-BR')} de contas a pagar por tipo` : ' (sem as contas a pagar por tipo: gere o arquivo de novo)'}.</p>
           <p>${!pv.temAtual ? 'Primeira carga: todos os meses entram.' : pv.difs.length ? `<b>${pv.difs.length} ${pv.difs.length === 1 ? 'mês muda' : 'meses mudam'}</b> em relação à versão em uso (Individual, valor presente, todas as empresas).` : '<b>Nada muda</b> em relação à versão em uso.'}</p>
           ${pv.difs.length ? `<div class="cc-scroll" style="max-height:320px;"><table class="cc-table bp-tab"><colgroup><col style="width:70px"></colgroup>
             <thead><tr><th class="is-center">Mês</th><th class="is-right">Ativo em uso</th><th class="is-right">Ativo novo</th><th class="is-right">Passivo em uso</th><th class="is-right">Passivo novo</th><th class="is-right">Saldo em uso</th><th class="is-right">Saldo novo</th></tr></thead>

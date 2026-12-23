@@ -1506,7 +1506,7 @@ const ComprasPrevisoesApp = {
     if (this.isPagadoriaProfile(profile)) return null;
     if (typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u)) return null;
     const folded = String(profile).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-    if (folded === "ADMINISTRADOR") return null;
+    if (folded === "ADMINISTRADOR" || folded === "ADMINISTRADOR PRINCIPAL") return null;
     const hist = Array.isArray(u.department_history) ? u.department_history : [];
     return hist.map((h) => ({
       id: String(h && h.id != null ? h.id : ""),
@@ -3406,7 +3406,11 @@ const ComprasPrevisoesApp = {
             <button type="button" class="btn btn-primary" onclick="ComprasPrevisoesApp.savePrazoConfig()">Salvar</button>
           </div>
         </div>
+        <div id="cpol-root"></div>
       </div>`;
+    if (window.ComprasPoliticaConfig) {
+      if (ComprasPoliticaConfig._est.pol) ComprasPoliticaConfig.pintar(); else ComprasPoliticaConfig.abrir();
+    }
     if (window.lucide) lucide.createIcons();
   },
 

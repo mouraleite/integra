@@ -319,7 +319,7 @@
         else if (typeof res === "string" && res.startsWith("http")) url = res;
         if (!url) {
           if (janela) janela.close();
-          this.aviso("Extrato em PDF não disponível para este título.", "erro");
+          this.aviso(typeof window.extratoPdfMotivo === "function" ? window.extratoPdfMotivo(res, "título") : "Extrato em PDF não disponível para este título.", "erro");
           return;
         }
         const nome = typeof window.buildFichaPdfFilename === "function"
@@ -403,7 +403,7 @@
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
-          <button type="button" class="btn btn-cancel" onclick="FollowupGestor.fecharModal('fg-pedido')">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="FollowupGestor.fecharModal('fg-pedido')">Cancelar</button>
           <button type="button" class="btn btn-primary" id="fg-enviar" onclick="FollowupGestor.enviarPedido()"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar ao operador</button>
         </div>`);
       this.desenharGauge("fg-ped");

@@ -208,7 +208,7 @@ const PermutaApp = {
         <div class="cessao-popup-body" id="permuta-popup-body"></div>
         <footer>
           <span class="cessao-pop-aviso" id="permuta-popup-aviso"></span>
-          <button type="button" class="btn btn-cancel" onclick="PermutaApp.fechar()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="PermutaApp.fechar()">Cancelar</button>
           <button type="button" class="btn btn-outline" id="permuta-popup-voltar" onclick="PermutaApp.voltar()">Voltar</button>
           <button type="button" class="btn btn-primary" id="permuta-popup-proximo" onclick="PermutaApp.proximo()"></button>
         </footer>
@@ -705,7 +705,22 @@ const PermutaApp = {
       const nome = typeof window.buildFichaPdfFilename === "function"
         ? window.buildFichaPdfFilename("Permuta", { contrato: unidade, costCenterId: String(cod).replace(/\D/g, ""), titulo: st.titulo, nome: cliente })
         : "Permuta | Título " + String(st.titulo || "") + ".pdf";
-      await rel._baixarPaginasPdf(paginas, nome);
+      const pdf = await rel._baixarPaginasPdf(paginas, nome, { retornar: true });
+      if (pdf && typeof pdf.save === "function") pdf.save(nome);
+      // 19/12/2026: com a assinatura digital ligada no modelo (Documentos padrões), abre o envio para a Clicksign:
+      // permutantes (cliente, cônjuge e demais compradores), representante e as 2 testemunhas escolhidas aqui, por último.
+      try {
+        if (pdf && window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel("permuta")) {
+          const cliDoc = st._docCustomer || st.customer || {};
+          DocAssinaturaEnvio.abrir({
+            tipo: "permuta", bytes: pdf.output("arraybuffer"), nomeArquivo: nome, nome: "Instrumento de permuta",
+            cliente, titulo: String(st.titulo || ""), unidade, centroId: String(cod).replace(/\D/g, ""),
+            titularId: String(cliDoc.id || ""),
+            pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(cliDoc) : [],
+            testemunhas: [st.testemunha1, st.testemunha2].filter(Boolean).map((id) => ({ id }))
+          });
+        }
+      } catch (eCs) { console.warn("[Permuta] envio Clicksign", eCs); }
       this.fechar();
     } catch (e) {
       console.error("[Permuta] PDF", e);

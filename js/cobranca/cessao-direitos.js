@@ -1403,7 +1403,7 @@ const CessaoPopup = {
         <div class="cessao-popup-body" id="cessao-popup-body"></div>
         <footer>
           <span class="cessao-pop-aviso" id="cessao-popup-aviso"></span>
-          <button type="button" class="btn btn-cancel" onclick="CessaoPopup.fechar()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="CessaoPopup.fechar()">Cancelar</button>
           <button type="button" class="btn btn-outline" id="cessao-popup-voltar" onclick="CessaoPopup.voltar()">Voltar</button>
           <button type="button" class="btn btn-outline" id="cessao-popup-clicksign" onclick="CessaoPopup.enviarClickSign()" style="display:none;">Enviar para ClickSign</button>
           <button type="button" class="btn btn-primary" id="cessao-popup-proximo" onclick="CessaoPopup.proximo()"></button>
@@ -1424,7 +1424,7 @@ const CessaoPopup = {
           <p id="cessao-ordem-erro" class="cessao-ordem-erro"></p>
           <p class="cessao-ordem-nota">O envelope fica em rascunho. Nenhum e-mail de assinatura é enviado.</p>
           <div class="cessao-ordem-acoes">
-            <button type="button" class="btn btn-cancel" onclick="CessaoPopup.fecharOrdemClick()">Cancelar</button>
+            <button type="button" class="btn btn-outline" onclick="CessaoPopup.fecharOrdemClick()">Cancelar</button>
             <button type="button" class="btn btn-primary" id="cessao-ordem-ok" onclick="CessaoPopup.confirmarEnvioClick()">Criar rascunho</button>
           </div>
         </div>`;
@@ -1582,6 +1582,7 @@ const CessaoPopup = {
       qtdPagas: situacao.pagas,
       qtdAbertas: situacao.abertas,
       qtdAVencer: situacao.aVencer,
+      qtdVencidas: situacao.vencidas || 0,
       valorParcelaAberta: situacao.valor,
       primeiroVencAberto: situacao.primeiro,
       saldoAberto: situacao.saldo,
@@ -1986,6 +1987,8 @@ const CessaoPopup = {
       pagas: pagas,
       abertas: abertas,
       aVencer: vencer.length,
+      // 16/12/2026: parcelas em aberto já vencidas (cliente inadimplente não pode ceder).
+      vencidas: abertos.filter((x) => x.due && x.due < hoje).length,
       pago: Math.round(pago * 100) / 100,
       saldo: Math.round(saldo * 100) / 100,
       saldoVencer: Math.round(saldoVencer * 100) / 100,
@@ -2026,7 +2029,7 @@ const CessaoPopup = {
     if (body) {
       body.innerHTML = st.loading
         ? `<div style="padding:48px;text-align:center;color:#64748b;"><div class="loading-spinner" style="width:32px;height:32px;border:3px solid rgba(16,84,54,0.15);border-top-color:var(--color-primary);border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 12px;"></div>Carregando o contrato no Sienge…</div>`
-        : this.corpoHtml();
+        : (this.bloqueioInadimplente() ? this.bloqueioInadimplenteHtml() : this.corpoHtml());
     }
     const voltar = document.getElementById("cessao-popup-voltar");
     const prox = document.getElementById("cessao-popup-proximo");
@@ -2035,8 +2038,10 @@ const CessaoPopup = {
       prox.innerHTML = st.tab === "testemunhas"
         ? (st.gerando ? `<span class="btn-spin"></span> Gerando...` : `<i data-lucide="file-down" style="width:16px;height:16px;"></i> Gerar cessão`)
         : "Avançar";
-      prox.disabled = !!st.loading || !!st.gerando || !!st.enviandoClick || (st.tab === "testemunhas" && !!this.pendenciaPdf());
+      prox.disabled = !!st.loading || !!st.gerando || !!st.enviandoClick || (st.tab === "testemunhas" && !!this.pendenciaPdf()) || !!this.bloqueioInadimplente();
+      if (this.bloqueioInadimplente()) prox.style.display = "none"; else prox.style.display = "";
     }
+    if (voltar && this.bloqueioInadimplente()) voltar.style.display = "none";
     const click = document.getElementById("cessao-popup-clicksign");
     if (click) {
       const mostra = st.tab === "testemunhas" && !st.loading;
@@ -2297,7 +2302,22 @@ const CessaoPopup = {
     }
   },
 
+  /** 16/12/2026: cessão não pode ser feita com cliente inadimplente (parcela vencida em aberto no Sienge). */
+  bloqueioInadimplente() {
+    const st = CessaoPopupState;
+    return !st.loading && Number(st.qtdVencidas) > 0;
+  },
+
+  bloqueioInadimplenteHtml() {
+    const n = Math.round(Number(CessaoPopupState.qtdVencidas) || 0);
+    return `<div style="margin:24px;padding:18px 20px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;color:#991b1b;">
+      <b style="display:block;font-size:1rem;margin-bottom:6px;">Cessão bloqueada: cliente inadimplente</b>
+      <span>O contrato tem ${n} parcela${n === 1 ? "" : "s"} vencida${n === 1 ? "" : "s"} em aberto no Sienge. A cessão de direitos só pode ser feita com o cliente em dia. Regularize as parcelas e abra a cessão de novo.</span>
+    </div>`;
+  },
+
   proximo() {
+    if (this.bloqueioInadimplente()) return;
     const st = CessaoPopupState;
     if (st.tab === "testemunhas") {
       this.gerarPdf();
@@ -2923,20 +2943,41 @@ const CessaoPopup = {
       return `<td style="width:50%;padding:18px 16px 0;text-align:center;white-space:normal;">${this.esc(nome)}<br>RG: ${this.esc(rg)}</td>`;
     };
     const data = this.dataHoje();
-    return `<div style="font-family:'Times New Roman',serif;white-space:normal;line-height:1.35;">` +
+    // 23/12/2026: as assinaturas viram blocos encadeados. O 1º ("E assim…", data e 1ª faixa) leva junto o fim da
+    // última cláusula se pular de página; as faixas seguintes continuam na página seguinte sem deixar buraco.
+    const caixa = (marca, html) => `<div style="font-family:'Times New Roman',serif;white-space:normal;line-height:1.35;">${marca}${html}</div>`;
+    const tabela = (linhas) => `<table style="width:100%;border-collapse:collapse;">${linhas}</table>`;
+    const faixas = linhasCed.map(faixa).concat(linhasCes.map(faixa)).concat([faixa([{ nome: st.empresaNome || "ANUENTE", papel: "Anuente" }])]).filter(Boolean);
+    const blocos = [caixa("<!--ass1-->",
       `<p style="text-align:justify;margin:0 0 8px;">${this.htmlTexto("E assim, por estarem justas e contratadas, assinam o presente em 03 (três) vias de igual teor, na presença das testemunhas abaixo.")}</p>` +
-      `<p style="text-align:center;margin:28px 0 8px;">Botucatu, ${this.esc(data)}</p>` +
-      `<table style="width:100%;border-collapse:collapse;margin-top:8px;">${linhasCed.map(faixa).join("")}${linhasCes.map(faixa).join("")}` +
-      faixa([{ nome: st.empresaNome || "ANUENTE", papel: "Anuente" }]) +
-      `<tr><td colspan="2" style="padding-top:24px;text-align:center;font-weight:bold;">Testemunhas</td></tr>` +
-      `<tr>${testemunha(w(st.testemunha1))}${testemunha(w(st.testemunha2))}</tr>` +
-      `</table></div>`;
+      `<p style="text-align:center;margin:24px 0 8px;">Botucatu, ${this.esc(data)}</p>` + tabela(faixas[0] || ""))];
+    faixas.slice(1).forEach((f) => blocos.push(caixa("<!--ass-->", tabela(f))));
+    blocos.push(caixa("<!--ass-->", tabela(`<tr><td colspan="2" style="padding-top:20px;text-align:center;font-weight:bold;">Testemunhas</td></tr>` +
+      `<tr>${testemunha(w(st.testemunha1))}${testemunha(w(st.testemunha2))}</tr>`)));
+    return blocos;
   },
 
   /** Cada palavra vira um bloco: o gerador de PDF apagava o espaço no texto justificado. */
   htmlTexto(s) {
-    return String(s || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean)
-      .map((w) => `<span data-doc-palavra="1" style="display:inline-block;margin-right:4px">${this.esc(w)}</span>`).join("");
+    // 19/12/2026: **texto** do modelo de Documentos padrões sai em negrito.
+    let negrito = false;
+    return String(s || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean).map((w) => {
+      let bold = false;
+      w.split("**").forEach((parte, i) => { if (i > 0) negrito = !negrito; if (parte && negrito) bold = true; });
+      const limpo = w.replace(/\*\*/g, "");
+      return limpo ? `<span data-doc-palavra="1" style="display:inline-block;margin-right:4px${bold ? ";font-weight:bold" : ""}">${this.esc(limpo)}</span>` : "";
+    }).join("");
+  },
+
+  /** Modelo salvo em Documentos padrões › Cessão de direitos (settings docpadrao_cessao). */
+  modeloDocPadrao() {
+    let t = {};
+    try { t = JSON.parse(localStorage.getItem("crm_docpadrao_cessao") || "{}") || {}; } catch (e) { t = {}; }
+    const elT = document.getElementById("doc-cessao-title");
+    const elC = document.getElementById("doc-cessao-corpo");
+    const corpo = String(t["doc-cessao-corpo"] || (elC && elC.value) || "").trim();
+    const titulo = String(t["doc-cessao-title"] || (elT && elT.value) || "").trim();
+    return corpo ? { corpo, titulo } : null;
   },
 
   dataHoje() {
@@ -3149,13 +3190,31 @@ const CessaoPopup = {
       "13. A presente cessão é assinada nos termos da lei 6.766/79 com as alterações dadas pela lei nº 13.786/2018 (lei do distrato), cuja aplicação concordam as partes.",
       "14. As partes elegem o foro da Comarca de Botucatu-SP para dirimir eventuais litígios decorrentes do presente."
     ];
-    const blocos = paragrafos.map((p) => this.htmlTexto(p));
-    blocos.push(this.assinaturaHtml());
+    // 19/12/2026: o texto vem do modelo "Cessão de direitos" de Documentos padrões, quando existe. As variáveis
+    // recebem os mesmos trechos que o texto fixo acima usa; sem modelo, vale o texto fixo.
+    const modelo = this.modeloDocPadrao();
+    const vars = {
+      CEDENTES: this.blocoPessoas(cedentes.map((c) => ({ customer: c.customer, representante: null })), false),
+      CESSIONARIOS: this.blocoPessoas(ces, false),
+      PERCENTUAL_CEDIDO: pctTxt, DATA_CONTRATO: data, QUADRA_LOTE: lote, EMPREENDIMENTO: emp, MATRICULA: matricula, AREA_LOTE: areaTxt,
+      PREAMBULO_CESSAO: String(st.preamble).trim().replace(/[.;,\s]+$/, ""),
+      CONDICOES_PAGAMENTO: this.textoCondicoes(),
+      CLAUSULA_REAJUSTE: this.clausulaReajuste(), CLAUSULA_JUROS: this.clausulaJuros(), CLAUSULA_PAGAS: this.clausulaPagas(),
+      VALOR_CESSAO: this.money(preco), VALOR_CESSAO_EXTENSO: this.extensoValor(preco),
+      CLAUSULA_SALDO: this.clausulaSaldo(), CLAUSULA_CONTATO: this.clausulaContato(),
+      TITULO: st.titulo || "____", DATA_HOJE: new Date().toLocaleDateString("pt-BR")
+    };
+    const trocar = (t) => String(t || "").replace(/\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+    const textos = modelo && modelo.corpo
+      ? trocar(modelo.corpo).replace(/\r/g, "").split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean)
+      : paragrafos;
+    const blocos = textos.map((p) => this.htmlTexto(p));
+    blocos.push(...this.assinaturaHtml());
     const cod = st.unit.costCenterId || st.contract.enterpriseId || "";
     const unidade = [cod, st.quadraLote].filter((x) => x && x !== "—").join(" - ");
     const titulo = st.titulo || "____";
     const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 24px;">Título: ${this.esc(titulo)} | Unidade: ${this.esc(unidade || "____")}</div>
-      <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.02em;margin:0 0 22px;font-family:'Times New Roman',serif;">CESSÃO DE DIREITOS ${this.esc(pctTxt)}% SOBRE INSTRUMENTO PARTICULAR DE COMPROMISSO DE COMPRA E VENDA DE TERRENO URBANO</h2>`;
+      <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.02em;margin:0 0 22px;font-family:'Times New Roman',serif;">${this.esc(modelo && modelo.titulo ? trocar(modelo.titulo).toUpperCase() : "CESSÃO DE DIREITOS " + pctTxt + "% SOBRE INSTRUMENTO PARTICULAR DE COMPROMISSO DE COMPRA E VENDA DE TERRENO URBANO")}</h2>`;
     const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.45;text-align:justify;white-space:pre-wrap;color:#111;";
     const paginas = rel._paginarDoc(topo, blocos, corpoCss);
     const nome = (ces[0] && ces[0].customer && ces[0].customer.name) || "";
@@ -3368,16 +3427,20 @@ const CessaoPopup = {
       const png = await pdf.embedPng(cru);
       const font = await pdf.embedFont(StandardFonts.Helvetica);
       const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7E]/g, "");
-      const page = pdf.addPage([595.28, 841.89]);
       pdf.setSubject("INTEGRA|" + codigo);
       pdf.setKeywords(["INTEGRA", codigo]);
-      page.drawText("Autenticacao do documento", { x: 48, y: 760, size: 16, font, color: rgb(0.06, 0.2, 0.13) });
-      page.drawText("Codigo " + codigo, { x: 48, y: 732, size: 12, font, color: rgb(0.12, 0.16, 0.2) });
-      page.drawText(semAcento(info.tipo), { x: 48, y: 708, size: 12, font, color: rgb(0.12, 0.16, 0.2) });
-      page.drawText("Titulo: " + semAcento(info.titulo || "-").slice(0, 70), { x: 48, y: 686, size: 11, font, color: rgb(0.2, 0.25, 0.3) });
-      page.drawText("Unidade: " + semAcento(info.unidade || "-").slice(0, 70), { x: 48, y: 668, size: 11, font, color: rgb(0.2, 0.25, 0.3) });
-      page.drawText("Cliente: " + semAcento(info.cliente || "-").slice(0, 70), { x: 48, y: 650, size: 11, font, color: rgb(0.2, 0.25, 0.3) });
-      page.drawImage(png, { x: 48, y: 460, width: 168, height: 168 });
+      if (typeof window.IntegraAutenticacaoPagina === "function") {
+        await window.IntegraAutenticacaoPagina(pdf, PDFLib, { codigo, tipo: info.tipo, titulo: info.titulo, unidade: info.unidade, cliente: info.cliente, qrPng: cru });
+      } else {
+        const page = pdf.addPage([595.28, 841.89]);
+        page.drawText("Autenticacao do documento", { x: 48, y: 760, size: 16, font, color: rgb(0.06, 0.2, 0.13) });
+        page.drawText("Codigo " + codigo, { x: 48, y: 732, size: 12, font, color: rgb(0.12, 0.16, 0.2) });
+        page.drawText(semAcento(info.tipo), { x: 48, y: 708, size: 12, font, color: rgb(0.12, 0.16, 0.2) });
+        page.drawText("Titulo: " + semAcento(info.titulo || "-").slice(0, 70), { x: 48, y: 686, size: 11, font, color: rgb(0.2, 0.25, 0.3) });
+        page.drawText("Unidade: " + semAcento(info.unidade || "-").slice(0, 70), { x: 48, y: 668, size: 11, font, color: rgb(0.2, 0.25, 0.3) });
+        page.drawText("Cliente: " + semAcento(info.cliente || "-").slice(0, 70), { x: 48, y: 650, size: 11, font, color: rgb(0.2, 0.25, 0.3) });
+        page.drawImage(png, { x: 48, y: 460, width: 168, height: 168 });
+      }
       const out = new Uint8Array(await pdf.save());
       let aviso = "";
       try {
@@ -3408,7 +3471,7 @@ const CessaoPopup = {
   },
 
   registrarAssinatura(arquivo, bytes) {
-    if (!window.DocAssinaturaApp || typeof DocAssinaturaApp.registrar !== "function") return;
+    if (!window.DocAssinaturaApp || typeof DocAssinaturaApp.registrar !== "function") return null;
     const st = CessaoPopupState;
     const ces = (st.cessionarios && st.cessionarios[0] && st.cessionarios[0].customer) || {};
     const principal = (st.cedentes || []).find((c) => c && (c.main || c.cede)) || (st.cedentes || [])[0] || null;
@@ -3421,7 +3484,7 @@ const CessaoPopup = {
     ).replace(/\D/g, "");
     const unidade = [st.unit && st.unit.costCenterId, st.quadraLote].filter((x) => x && x !== "—").join(" - ");
     const cc = String((st.unit && st.unit.costCenterId) || (st.contract && st.contract.enterpriseId) || "").replace(/\D/g, "");
-    DocAssinaturaApp.registrar({
+    return DocAssinaturaApp.registrar({
       tipo: "cessao",
       cliente: cedenteNome || ces.name || "",
       cedenteNome: cedenteNome,
@@ -3469,12 +3532,74 @@ const CessaoPopup = {
       return;
     }
     if (await this.cessaoRepetida()) return;
+    // 19/12/2026: com a assinatura digital ligada em Documentos padrões › Cessão de direitos, o envio é o mesmo dos
+    // outros documentos: janela com quem assina (ordem e prazos do modelo), envio real e acompanhamento em
+    // Relacionamento › Documentos em assinatura. Desligada, segue o envio de teste (rascunho) abaixo.
+    if (window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel("cessao")) {
+      await this.enviarClicksignModelo();
+      return;
+    }
     const signatarios = this.signatariosClick();
     if (!signatarios.length) {
       alert("Nenhuma pessoa desta cessão tem e-mail para a ClickSign. O documento não foi enviado.");
       return;
     }
     this.abrirOrdemClick();
+  },
+
+  /** Pessoas da cessão para a Clicksign, na ordem do documento: cedentes, cessionários (com cônjuges e representante) e anuentes. */
+  pessoasClicksign() {
+    const st = CessaoPopupState;
+    const lista = [];
+    const doc = (v) => String(v || "").replace(/\D/g, "");
+    const add = (papel, p, de) => {
+      const nome = String((p && (p.name || p.nome)) || "").trim();
+      if (!nome || lista.some((x) => this.foldNome(x.nome) === this.foldNome(nome))) return;
+      lista.push({ papel, nome, email: String(this.emailDe(p) || (p && p.email) || "").trim().toLowerCase(), cpf: doc(p && (p.cpfCnpj || p.cpf || p.cnpj)), de: de || "" });
+    };
+    const comConjuge = (p, papel) => {
+      if (!p) return;
+      add(papel, p);
+      const conj = !this.isPj(p) && typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(p) : null;
+      if (conj && conj.name) add("Cônjuge", conj, String(p.name || ""));
+    };
+    (st.cedentes || []).filter((c) => c.cede && Number(c.cederPct) > 0).forEach((c) => comConjuge(c.customer || { name: c.name }, "Cedente"));
+    (st.cessionarios || []).forEach((row) => {
+      comConjuge(row.customer, "Cessionário");
+      if (row.representante) add("Representante", row.representante, String((row.customer && row.customer.name) || ""));
+    });
+    this.anuentesClick().forEach((a) => add("Anuente", { name: a.nome, email: a.email }));
+    return lista;
+  },
+
+  async enviarClicksignModelo() {
+    const st = CessaoPopupState;
+    CessaoPopupState.enviandoClick = true;
+    this.pintar();
+    try {
+      const pack = await this.montarPacotePdf();
+      if (pack.avisoAdesao) alert(pack.avisoAdesao);
+      const registro = this.registrarAssinatura(pack.fileName, pack.bytes);
+      const cc = String((st.unit && st.unit.costCenterId) || (st.contract && st.contract.enterpriseId) || "").replace(/\D/g, "");
+      const ces = (st.cessionarios && st.cessionarios[0] && st.cessionarios[0].customer) || {};
+      DocAssinaturaEnvio.abrir({
+        tipo: "cessao", bytes: pack.bytes, nomeArquivo: pack.fileName, nome: "Cessão de direitos",
+        cliente: (st.customer && st.customer.name) || ces.name || "", titulo: String(st.titulo || ""),
+        unidade: [st.unit && st.unit.costCenterId, st.quadraLote].filter((x) => x && x !== "—").join(" - "),
+        centroId: cc, titularId: String((st.customer && (st.customer.id || st.customer.customerId)) || ""),
+        pessoas: this.pessoasClicksign(),
+        testemunhas: [st.testemunha1, st.testemunha2].filter(Boolean).map((id) => ({ id })),
+        registro: registro || undefined
+      });
+      this.fechar();
+    } catch (e) {
+      console.error("[Cessão] Clicksign", e);
+      alert(e && e.message ? e.message : "Não foi possível preparar a cessão para a Clicksign.");
+    } finally {
+      CessaoPopupState.enviandoClick = false;
+      const ov = document.getElementById("cessao-popup");
+      if (ov && ov.style.display === "flex") this.pintar();
+    }
   },
 
   async confirmarEnvioClick() {

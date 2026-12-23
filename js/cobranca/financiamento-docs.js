@@ -341,6 +341,23 @@
         } catch (eDownload) {
           console.warn("[Financiamento] cópia do PDF", eDownload);
         }
+        // 19/12/2026: com a assinatura digital ligada no modelo (Documentos padrões), abre o envio para a Clicksign
+        // (cliente, cônjuge e demais compradores; representante na ordem do modelo). Desligado: nada muda.
+        try {
+          if (window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel(previa.kind)) {
+            const bytes = await blob.arrayBuffer();
+            let cli = null;
+            try { cli = await this.clienteDoProc(proc); } catch (eCli) { cli = null; }
+            cli = cli || { id: proc.customerId, name: proc.customerName || "" };
+            DocAssinaturaEnvio.abrir({
+              tipo: previa.kind, bytes, nomeArquivo: nome, nome: (previa.doc && previa.doc.titulo) || cfg.janela || "Documento",
+              cliente: cli.name || proc.customerName || "", titulo: String(proc.titulo || proc.receivableBillId || ""),
+              unidade: unit.name || proc.unitName || proc.unit || "", centroId: String(unit.costCenterId || proc.costCenterId || proc.empId || ""),
+              titularId: String(cli.id || proc.customerId || ""),
+              pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(cli) : []
+            });
+          }
+        } catch (eCs) { console.warn("[Financiamento] envio Clicksign", eCs); }
       } catch (e) {
         console.error("[Financiamento] salvar documento", e);
         dizer((e && e.message) || "Não foi possível salvar o documento.");

@@ -146,7 +146,7 @@ async function gravarOcorrenciaEnvio(o) {
     author: "Central de e-mail (automático)",
     text: ((o.teste ? "TESTE DA WESEND (NÃO VALE COMO NOTIFICAÇÃO DO CLIENTE): " : "") + "E-MAIL AUTOMÁTICO DA RÉGUA \"" + o.templateNome + "\" ENVIADO" + (o.wesend ? " PELA WESEND (COM CARIMBO DO TEMPO)" : "")
       + " PARA " + o.para + ". ASSUNTO: " + o.assunto
-      + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "")
+      + (o.nex ? ". NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ANEXADA EM PDF" : "") + (o.carta ? ". " + o.carta : "")
       + (o.boleto ? (o.boleto.gerado ? ". BOLETO GERADO PELO INTEGRA" : ". BOLETO VÁLIDO ANEXADO") + " COM VENCIMENTO EM " + dataBr(o.boleto.vencimento)
         + (o.boleto.linha ? " (LINHA " + o.boleto.linha + ")" : "") : "")
       + (o.retorno ? ". RETORNO EM " + dataBr(o.retorno) : "") + (o.operador && o.retorno ? " PARA " + String(o.operador).toUpperCase() : "") + ".").slice(0, 1500),
@@ -194,9 +194,31 @@ function publicoDe(t) {
   return ["adimplentes", "quitados", "ativos"].includes(p.situacao) ? p.situacao : "inadimplentes";
 }
 
+/* Cartas que saem por um ato no contrato (não pela régua): suspensão (Efetivar suspensão) e, desde 21/12/2026,
+   CEC (Gerar CEC). O PDF vem do navegador em item.cartaPdf, sai sempre pela WeSend e o WhatsApp leva o mesmo PDF. */
+const CARTAS = {
+  suspensao: { nome: "Carta de suspensão ", rotulo: "suspensão", acao: "ao efetivar a suspensão do contrato", ocorrencia: "CARTA DE SUSPENSÃO DO CONTRATO ANEXADA EM PDF", doc: "CARTA DE SUSPENSÃO DO CONTRATO", docCurto: "SUSPENSÃO" },
+  cec: { nome: "Comunicacao de efetivacao de cancelamento ", rotulo: "CEC", acao: "ao gerar a CEC (Comunicação de Efetivação de Cancelamento)", ocorrencia: "COMUNICAÇÃO DE EFETIVAÇÃO DE CANCELAMENTO (CEC) ANEXADA EM PDF", doc: "COMUNICAÇÃO DE EFETIVAÇÃO DE CANCELAMENTO (CEC)", docCurto: "CEC" }
+};
+
+// 18/12/2026: eventos da jornada (compra: emissão do contrato; quitação: última parcela paga).
+const EVENTOS = ["compra", "quitacao"];
 function gatilhoDe(t) {
-  if (publicoDe(t) === "inadimplentes" && t && t.gatilho === "suspensao") return "suspensao";
+  if (t && EVENTOS.indexOf(t.gatilho) >= 0) return t.gatilho;
+  if (publicoDe(t) === "inadimplentes" && t && CARTAS[t.gatilho]) return t.gatilho;
   return publicoDe(t) !== "inadimplentes" || (t && t.gatilho === "manual") ? "manual" : "dias_vencido";
+}
+
+/* Janela do evento: dias depois do evento (diasEvento) e até 7 dias para trás, para não perder o evento de um dia
+   em que a régua não rodou; nunca antes do dia em que o template foi aprovado (não manda para a base antiga). */
+function janelaEvento(t, hoje) {
+  const d = Math.max(0, Math.min(365, Math.round(Number(t && t.diasEvento) || 0)));
+  const menos = (n) => new Date(Date.parse(hoje + "T12:00:00Z") - n * 86400000).toISOString().slice(0, 10);
+  const ate = menos(d);
+  let de = menos(d + 7);
+  const apr = String((t && (t.ligadoEm || t.aprovadoEm)) || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(apr) && apr > de) de = apr;
+  return { de, ate };
 }
 
 // Último envio feito deste template para o cliente/título antes de hoje que ainda bloqueia um novo (null se não houver).
@@ -302,7 +324,7 @@ function money(n) {
   return "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo"];
+const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao"];
 const TEXTO_EXTRATO = "Segue em anexo o extrato financeiro atualizado.";
 
 function quadroHtml(parcelas) {
@@ -372,6 +394,15 @@ async function souAdminDe(req) {
   try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
+// 14/12/2026: operador de cobrança back office (perfil com BACK OFFICE no cadastro do login). Só manda TESTE de um cliente.
+async function souBackOfficeDe(req) {
+  try {
+    const cad = await require("../../lib/integra-auth").cadastrosAtivos((req && req.integraEmail) || "");
+    if (!Array.isArray(cad)) return false;
+    return cad.some((x) => { const p = String((x && (x.perfil || x.profile_name)) || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return p.includes("BACK OFFICE") || p.includes("BACKOFFICE"); });
+  } catch (e) { return false; }
+}
+
 /* ---------- WhatsApp da WeSend ---------- */
 // 08/12/2026: o celular vem do cadastro do Sienge na hora do envio (a cópia do banco podia estar desatualizada).
 // O telefone principal vem primeiro. A cópia do banco é atualizada; só é usada se o Sienge não responder.
@@ -411,9 +442,9 @@ async function gravarOcorrenciaWhats(o) {
     date: em,
     author: "Central de e-mail (automático)",
     text: ((o.teste ? "TESTE DA WESEND (NÃO VALE COMO NOTIFICAÇÃO DO CLIENTE): " : "") + (o.ok
-      ? "NOTIFICAÇÃO EXTRAJUDICIAL (NEX) ENVIADA POR WHATSAPP PELA WESEND (COM CARIMBO DO TEMPO) PARA " + telefoneMascarado(o.telefone) + ". TEMPLATE: " + o.template
-      : "WHATSAPP DA NEX NÃO ENVIADO: " + o.motivo)).slice(0, 1500),
-    canal: "WhatsApp WeSend (NEX)",
+      ? (o.doc || "NOTIFICAÇÃO EXTRAJUDICIAL (NEX)") + " ENVIADA POR WHATSAPP PELA WESEND (COM CARIMBO DO TEMPO) PARA " + telefoneMascarado(o.telefone) + ". TEMPLATE: " + o.template
+      : "WHATSAPP DA " + (o.docCurto || "NEX") + " NÃO ENVIADO: " + o.motivo)).slice(0, 1500),
+    canal: "WhatsApp WeSend (" + (o.docCurto || "NEX") + ")",
     iniciativa: null,
     reminder: "",
     promise_status: null,
@@ -525,7 +556,9 @@ module.exports = async function handler(req, res) {
   }
   // WeSend WhatsApp: templates aprovados (editor do template) e teste de conexão (administrador).
   if (corpo.wesendWhats === "templates") {
-    try { return responder(res, 200, { templates: (await wesendWhats.templates()).filter((x) => x.temAnexo) }); }
+    // 10/12/2026: todos os templates aprovados (antes só os marcados com anexo, e um template novo podia sumir da
+    // lista); os com anexo vêm primeiro e a tela avisa quando o escolhido não tem anexo.
+    try { return responder(res, 200, { templates: (await wesendWhats.templates()).sort((a, b) => (b.temAnexo ? 1 : 0) - (a.temAnexo ? 1 : 0) || String(a.template).localeCompare(String(b.template))) }); }
     catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   if (corpo.wesendWhats === "testar") {
@@ -539,7 +572,8 @@ module.exports = async function handler(req, res) {
   // Laudo da WeSend já gravado na unidade do Sienge pelo navegador (suspensão): marca o envio para não subir de novo.
   // 08/12/2026: para onde o envio de um cliente vai (e-mail e celular do cadastro do Sienge, lidos agora). Só o administrador.
   if (corpo.contato != null && corpo.contato !== "") {
-    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador." });
+    // 14/12/2026: o back office também lê, para a confirmação do teste de um cliente.
+    if (!(await souAdminDe(req)) && !(await souBackOfficeDe(req))) return responder(res, 403, { error: "Só o administrador." });
     const cid = String(corpo.contato).replace(/\D/g, "");
     if (!cid) return responder(res, 400, { error: "Cliente inválido." });
     let emails = [];
@@ -565,7 +599,7 @@ module.exports = async function handler(req, res) {
       const d = await supabaseAdmin().storage.from("arquivos").download("wesend-nex/" + envioId + ".pdf");
       if (d.error || !d.data) return responder(res, 404, { error: "O PDF da NEX deste envio não foi guardado." });
       const e = await lerEnvio(String(corpo.nexEnvio)).catch(() => null);
-      return responder(res, 200, { nome: (e && e.carta ? "Carta de suspensão " : "Notificação extrajudicial ") + String((e && e.titulo) || "") + ".pdf", base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
+      return responder(res, 200, { nome: (e && e.carta === "cec" ? "Comunicacao de efetivacao de cancelamento " : e && e.carta ? "Carta de suspensão " : "Notificação extrajudicial ") + String((e && e.titulo) || "") + ".pdf", base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   // Carimbos do WhatsApp de um envio (zip de cada selo, guardados no Storage pelas confirmações).
@@ -643,8 +677,18 @@ module.exports = async function handler(req, res) {
   // Envio forçado (botões "Forçar envio" e "Enviar agora para este cliente"): só administrador, conferido aqui
   // pelo cadastro do login. Com ele, template aprovado sai mesmo com a régua desligada.
   let forcado = false;
+  // Back office: só o teste de um cliente só (reenviar + teste), nunca em lote, Disparar agora nem sem batimento.
+  let testeBackOffice = false;
   if (corpo.forcar === true) {
-    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
+    if (!(await souAdmin())) {
+      const umTeste = corpo.reenviar === true && corpo.teste === true && itens.length === 1 && corpo.semBatimento !== true;
+      const bo = await souBackOfficeDe(req);
+      if (!umTeste || !bo) {
+        console.warn("[central-email-enviar] teste recusado " + JSON.stringify({ motivo: !bo ? "perfil" : "nao-e-teste-de-um-cliente", itens: itens.length, reenviar: corpo.reenviar === true, teste: corpo.teste === true, backOffice: bo }));
+        return responder(res, 403, { error: "Só o administrador pode forçar o envio. O back office manda só o teste de um cliente." });
+      }
+      testeBackOffice = true;
+    }
     forcado = true;
   }
   // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
@@ -661,6 +705,14 @@ module.exports = async function handler(req, res) {
       try { _bat = !!(await publicoEstoque.situacaoBatimento()).fechado; } catch (e) { _bat = false; }
     }
     return _bat;
+  };
+  // Lista do evento por template (uma leitura por pedido).
+  const _eventos = {};
+  const temEvento = async (t, customerId, titulo) => {
+    const jan = janelaEvento(t, agoraBrasil().dia);
+    const k = t.gatilho + "|" + jan.de + "|" + jan.ate;
+    if (!_eventos[k]) _eventos[k] = publicoEstoque.listarEvento({ evento: t.gatilho, de: jan.de, ate: jan.ate }).then((r) => new Set((r.clientes || []).map((c) => c.customerId + "|" + c.titulo)));
+    return (await _eventos[k]).has(String(customerId) + "|" + String(titulo));
   };
   const noPublicoDoEstoque = async (situacao, customerId, titulo) => {
     const r = await supabaseAdmin().from("estoque_comercial")
@@ -701,17 +753,24 @@ module.exports = async function handler(req, res) {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
       // Teste do administrador com um cliente só (reenviar): vale também para template aguardando aprovação.
-      const testePendente = !!(t && reenviar && itens.length === 1 && (t.status === "pendente" || clientesTeste.has(String(customerId))));
+      const testePendente = !!(t && reenviar && itens.length === 1 && (testeBackOffice || t.status === "pendente" || clientesTeste.has(String(customerId))));
       if (!t || (t.status !== "aprovado" && !testePendente) || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
       // Suspensão: só pela suspensão do contrato (qualquer usuário logado que efetiva); fora dela, recusado.
-      const suspensao = gatilhoDe(t) === "suspensao";
-      if (suspensao && corpo.evento !== "suspensao" && !testePendente) throw new Error("Template de suspensão: sai ao efetivar a suspensão do contrato.");
-      if (!suspensao && corpo.evento === "suspensao") throw new Error("Este template não é de suspensão.");
-      if (suspensao && !t.ativo && !testePendente) throw new Error("O template de suspensão está desligado.");
+      // "suspensao" guarda o tipo de carta (suspensão ou CEC); vazio nos demais templates.
+      const suspensao = CARTAS[gatilhoDe(t)] ? gatilhoDe(t) : "";
+      const carta = suspensao ? CARTAS[suspensao] : null;
+      if (suspensao && corpo.evento !== suspensao && !testePendente) throw new Error("Template de " + carta.rotulo + ": sai " + carta.acao + ".");
+      if (!suspensao && CARTAS[corpo.evento]) throw new Error("Este template não é de " + CARTAS[corpo.evento].rotulo + ".");
+      if (suspensao && !t.ativo && !testePendente) throw new Error("O template de " + carta.rotulo + " está desligado.");
       // Disparo manual (e adimplentes/quitados/ativos) só sai pelo "Disparar agora" do administrador.
       if (gatilhoDe(t) === "manual" && !forcado) throw new Error("Template de disparo manual: use o Disparar agora.");
       const situacao = publicoDe(t);
-      if (situacao !== "inadimplentes") {
+      const evento = EVENTOS.indexOf(gatilhoDe(t)) >= 0 ? gatilhoDe(t) : "";
+      if (evento) {
+        // Evento: o cliente/título precisa ter o evento (compra ou quitação) na janela do template.
+        if (t.wesend || t.anexarNex) throw new Error("Os eventos de compra e quitação saem pelo e-mail comum (sem WeSend).");
+        if (!testePendente && !(await temEvento(t, customerId, titulo))) throw new Error("Cliente sem o evento \"" + evento + "\" no período do template.");
+      } else if (situacao !== "inadimplentes") {
         // Adimplentes, quitados e ativos: nunca pela WeSend; só com o batimento da Posição de Estoque fechado
         // (ou com a confirmação do administrador) e só se o cliente/título está mesmo nessa situação no estoque.
         if (t.wesend || t.anexarNex) throw new Error("Adimplentes e quitados só recebem pelo e-mail comum (sem WeSend).");
@@ -735,9 +794,9 @@ module.exports = async function handler(req, res) {
       // NEX anexa: o navegador gera o PDF (mesmo da Central de Notificações) e manda em base64.
       const cartaB64 = suspensao ? String((it && it.cartaPdf) || "") : "";
       if (suspensao) {
-        if (!t.wesend) throw new Error("O template de suspensão precisa sair pela WeSend.");
-        if (!cartaB64.startsWith("JVBER") && !testePendente) throw new Error("A carta de suspensão em PDF não veio no pedido.");
-        if (cartaB64.length > 5 * 1024 * 1024) throw new Error("O PDF da carta de suspensão passa do tamanho permitido.");
+        if (!t.wesend) throw new Error("O template de " + carta.rotulo + " precisa sair pela WeSend.");
+        if (!cartaB64.startsWith("JVBER") && !testePendente) throw new Error("A carta (" + carta.rotulo + ") em PDF não veio no pedido.");
+        if (cartaB64.length > 5 * 1024 * 1024) throw new Error("O PDF da carta (" + carta.rotulo + ") passa do tamanho permitido.");
       }
       // A carta de suspensão vai no lugar da NEX: documento principal da WeSend, guardada para baixar ao lado do laudo.
       const nexB64 = cartaB64 || (t.wesend && t.anexarNex ? String((it && it.nexPdf) || "") : "");
@@ -803,7 +862,7 @@ module.exports = async function handler(req, res) {
         ? "Segue em anexo o boleto com vencimento em " + dataBr(boleto.vencimento) + (boleto.linha ? ". Linha digitável: " + linhaFormatada(boleto.linha) : "") + "."
         : "";
       const assunto = montarAssunto(t.assunto, v);
-      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos, t.layoutCores);
+      const html = t.htmlLivre ? modelos.htmlLivre(t.htmlLivre, v) : modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos, t.layoutCores);
       const anexos = [];
       if (boleto) anexos.push({ name: "Boleto " + titulo + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") });
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
@@ -813,7 +872,7 @@ module.exports = async function handler(req, res) {
       // Remetente do template (vazio = caixa padrão); o graph-mail só aceita caixas liberadas na Vercel.
       const de = String(t.remetente || "").trim().toLowerCase();
       const caixa = de || String(process.env.GRAPH_MAILBOX || "").trim().toLowerCase();
-      const nomeNex = (suspensao ? "Carta de suspensão " : "Notificação extrajudicial ") + titulo + ".pdf";
+      const nomeNex = (carta ? carta.nome : "Notificação extrajudicial ") + titulo + ".pdf";
       let pixel = "";
       let whats = null;
       if (t.wesend) {
@@ -851,7 +910,7 @@ module.exports = async function handler(req, res) {
           r.whatsErro = whats.erro || "";
           r.whatsTelefone = whats.telefone || "";
           try {
-            await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status, teste: testePendente });
+            await gravarOcorrenciaWhats({ envioId: id, customerId, titulo, ok: whats.status === "enviado", telefone: whats.telefone, template: String(t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || ""), motivo: whats.erro || whats.status, teste: testePendente, doc: carta ? carta.doc : "", docCurto: carta ? carta.docCurto : "" });
           } catch (eO) { console.warn("[central-email-enviar] ocorrência whats " + String((eO && eO.message) || eO).slice(0, 160)); }
         }
       } else {
@@ -880,7 +939,7 @@ module.exports = async function handler(req, res) {
       let ocorrencia = "";
       try {
         if (!mandaEmail) throw new Error("Teste só pelo WhatsApp: sem ocorrência de e-mail.");
-        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64, boleto, teste: testePendente });
+        await gravarOcorrenciaEnvio({ envioId: id, customerId, titulo, templateNome: String(t.nome || ""), para: para.join(", "), assunto, retorno, em: emEnvio, operador: String((it && it.operador) || "").slice(0, 120), wesend: !!t.wesend, nex: !!nexB64 && !carta, carta: carta ? carta.ocorrencia : "", boleto, teste: testePendente });
         ocorrencia = "ok";
       } catch (e) {
         ocorrencia = String((e && e.message) || e).slice(0, 200);
@@ -914,7 +973,7 @@ module.exports = async function handler(req, res) {
         de: de || "padrao", caixa, para: mandaEmail ? para.join(", ") : "WhatsApp " + (whats && whats.telefone ? telefoneMascarado(whats.telefone) : "sem celular"), cc: mandaEmail ? cc.join(", ") : "", extrato: anexos.length > 0,
         assunto, html: html.slice(0, 200000), clienteNome: String(v.nome || "").slice(0, 200), templateNome: String(t.nome || "").slice(0, 200),
         confirmacoesPedidas: !t.wesend, rastreio: !!pixel, retorno, ocorrencia,
-        canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, teste: testePendente, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao ? "suspensao" : "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
+        canal: t.wesend ? (mandaEmail ? "wesend" : "wesend-whats") : "outlook", soWhats: !mandaEmail, teste: testePendente, nex: !!nexB64 && !suspensao, carta: suspensao, evento: suspensao || "", anexos: (nexB64 ? [nomeNex] : []).concat(anexos.map((a) => a.name)),
         publico: situacao, frequencia: frequenciaDe(t), forcado, semBatimento: situacao !== "inadimplentes" && semBatimento && !_bat,
         disparadoPor: forcado ? String(req.integraEmail || "").slice(0, 120) : "",
         whats: whats ? Object.assign({}, whats) : null,
@@ -940,11 +999,14 @@ module.exports = async function handler(req, res) {
     }
     resultados.push(r);
   }
+  if (testeBackOffice) console.log("[central-email-enviar] teste back office " + JSON.stringify(resultados.map((x) => ({ templateId: x.templateId, status: x.status, erro: String(x.erro || "").slice(0, 160), whats: x.whats || "" }))));
   return responder(res, 200, { dia, resultados });
 };
 
 // Para a tela montar a mesma prévia que vai no e-mail.
 module.exports.montarHtml = montarHtml;
+module.exports.siengeJson = siengeJson;
+module.exports.janelaEvento = janelaEvento;
 // Para as rotas de acompanhamento (abertura e confirmações).
 module.exports.lerDoc = lerDoc;
 module.exports.gravarCampos = gravarCampos;

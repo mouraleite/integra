@@ -4,7 +4,7 @@
    Banco: public.portal_documentos (um registro por versão; nada é apagado nem substituído).
    Arquivo: bucket privado "arquivos", em portal-parceiro/<parceria>/<pasta>/<arquivo>.pdf, aberto por /arquivo?p=...
    Quem publica: a área dona da pasta (sub_parc_portal_pub_<area>_editar). Quem só vê: sub_parc_portal_biblioteca.
-   Próxima etapa: login externo do parceiro, aviso por e-mail na publicação e registro de acessos. */
+   15/12/2026: só Painel e Biblioteca (a visão do app). Os acessos ficam na parametrização da prestação de contas. */
 (function () {
   "use strict";
   const TABELA = "portal_documentos";
@@ -29,7 +29,7 @@
 
   const App = {
     PASTAS,
-    state: { carregado: false, carregando: false, erro: "", parcerias: [], selId: "", aba: "biblioteca", pasta: "", busca: "",
+    state: { carregado: false, carregando: false, erro: "", parcerias: [], selId: "", aba: "painel", pasta: "", busca: "",
       docs: [], docsDe: "", docsCarregando: false, historico: "", form: null, enviando: false },
 
     esc(s) {
@@ -143,7 +143,7 @@
       this.render();
       this.carregarDocs();
     },
-    setAba(aba) { this.state.aba = aba; this.state.form = null; this.render(); },
+    setAba(aba) { this.state.aba = aba === "biblioteca" ? "biblioteca" : "painel"; this.state.form = null; this.render(); },
     abrirPasta(pid) { this.state.pasta = pid; this.state.historico = ""; this.state.form = null; this.render(); },
     verHistorico(chave) { this.state.historico = this.state.historico === chave ? "" : chave; this.render(); },
     link(d, baixar) {
@@ -197,7 +197,9 @@
       const chave = f.novaVersao && f.chave
         ? f.chave
         : [p.id, pasta.id, this.slug(documento), comp, socio ? socio.id : ""].join("|");
-      const partes = [comp || this.mesAtual(), this.compacto(p.nome), this.compacto(documento)];
+      // Padrão do manual: AAAA-MM_Empreendimento_PrestacaoContas_vNN.pdf para o resumo mensal da prestação.
+      const rotuloArq = /^resumo mensal da presta/i.test(this.norm(documento)) ? "PrestacaoContas" : this.compacto(documento);
+      const partes = [comp || this.mesAtual(), this.compacto(p.nome), rotuloArq];
       if (socio) partes.push(this.compacto(socio.nome).slice(0, 40));
       const nome = partes.join("_") + "_v" + String(versao).padStart(2, "0") + ".pdf";
       return { pasta, documento, socio, comp, chave, nome, caminho: "portal-parceiro/" + p.id + "/" + pasta.id + "/" + nome };
@@ -206,6 +208,44 @@
       const r = await window.sb.from(TABELA).select("versao").eq("chave_doc", chave).order("versao", { ascending: false }).limit(1);
       if (r.error) throw r.error;
       return ((r.data && r.data[0] && Number(r.data[0].versao)) || 0) + 1;
+    },
+    /** Sobe o PDF e grava a versão seguinte (nada é apagado nem substituído). Usado também pela Prestação de contas. */
+    async gravarArquivo(p, f, arquivo) {
+      const pasta = this.pasta(f.pasta);
+      const fx = window.firebaseCollections, st = window.firebaseStorage;
+      if (!fx || !fx.ref || !fx.uploadBytes || !st) throw new Error("Armazenamento de arquivos indisponível. Recarregue a página.");
+      let tentativa = 0, gravado = null;
+      while (!gravado && tentativa < 2) {
+        tentativa++;
+        const chaveTmp = this.montar(p, f, 1).chave;
+        const versao = await this.proximaVersao(chaveTmp);
+        const m = this.montar(p, f, versao);
+        await fx.uploadBytes(fx.ref(st, m.caminho), arquivo, { contentType: "application/pdf" });
+        const linha = {
+          id: m.chave + "|v" + versao, parceria_id: p.id, pasta: pasta.id, area: pasta.area, documento: m.documento,
+          competencia: m.comp || null, versao, chave_doc: m.chave, visibilidade: m.socio ? "individual" : "comum",
+          socio_id: m.socio ? m.socio.id : null, socio_nome: m.socio ? m.socio.nome : null,
+          arquivo_nome: m.nome, arquivo_path: m.caminho, tamanho: arquivo.size || null,
+          publicado_por: this.usuario() || null, observacao: String(f.observacao || "").trim() || null,
+          extra: Object.assign({ original: arquivo.name || m.nome, empresa: p.companyName || "" }, f.extra || {})
+        };
+        const r = await window.sb.from(TABELA).insert(linha);
+        if (r.error) {
+          // Outra pessoa publicou a mesma versão ao mesmo tempo: tenta a próxima.
+          if (String(r.error.code) === "23505" && tentativa < 2) continue;
+          throw r.error;
+        }
+        gravado = linha;
+      }
+      return gravado;
+    },
+    /** Parceria/sociedade da empresa (company_id), no formato da tela. */
+    async parceriaDaEmpresa(companyId) {
+      if (!window.sb) throw new Error("Banco indisponível. Recarregue a página.");
+      const r = await window.sb.from("parcerias").select("id,company_id,company_name,partner_name,kind,socios,obras").eq("company_id", companyId);
+      if (r.error) throw r.error;
+      return (r.data || []).map((x) => ({ id: String(x.id), companyId: x.company_id, companyName: x.company_name || "", nome: x.partner_name || "(sem nome)",
+        kind: x.kind || "parceria", socios: x.socios || [], obras: x.obras || [] }));
     },
     async publicar() {
       if (this.state.enviando) return;
@@ -225,31 +265,7 @@
       this.state.enviando = true;
       this.render();
       try {
-        const fx = window.firebaseCollections, st = window.firebaseStorage;
-        if (!fx || !fx.ref || !fx.uploadBytes || !st) throw new Error("Armazenamento de arquivos indisponível. Recarregue a página.");
-        let tentativa = 0, gravado = null;
-        while (!gravado && tentativa < 2) {
-          tentativa++;
-          const chaveTmp = this.montar(p, f, 1).chave;
-          const versao = await this.proximaVersao(chaveTmp);
-          const m = this.montar(p, f, versao);
-          await fx.uploadBytes(fx.ref(st, m.caminho), arquivo, { contentType: "application/pdf" });
-          const linha = {
-            id: m.chave + "|v" + versao, parceria_id: p.id, pasta: pasta.id, area: pasta.area, documento: m.documento,
-            competencia: m.comp || null, versao, chave_doc: m.chave, visibilidade: m.socio ? "individual" : "comum",
-            socio_id: m.socio ? m.socio.id : null, socio_nome: m.socio ? m.socio.nome : null,
-            arquivo_nome: m.nome, arquivo_path: m.caminho, tamanho: arquivo.size || null,
-            publicado_por: this.usuario() || null, observacao: String(f.observacao || "").trim() || null,
-            extra: { original: arquivo.name, empresa: p.companyName || "" }
-          };
-          const r = await window.sb.from(TABELA).insert(linha);
-          if (r.error) {
-            // Outra pessoa publicou a mesma versão ao mesmo tempo: tenta a próxima.
-            if (String(r.error.code) === "23505" && tentativa < 2) continue;
-            throw r.error;
-          }
-          gravado = linha;
-        }
+        const gravado = await this.gravarArquivo(p, f, arquivo);
         this.state.form = null;
         this.state.enviando = false;
         await this.carregarDocs(true);
@@ -283,63 +299,53 @@
       const arqAntes = document.getElementById("pp2-f-arquivo");
       const arquivos = arqAntes && arqAntes.files && arqAntes.files.length ? arqAntes.files : null;
       root.innerHTML = `<div class="pp2-tela"><div class="pp2-shell">
-        <div class="pp2-lado">
-          <div class="pp2-lado-topo">
-            <div class="pp2-lado-tit">Parceiros e sócios</div>
-            <div class="pp2-busca"><i data-lucide="search"></i>
-              <input id="pp2-busca" placeholder="Buscar parceiro ou empresa" value="${this.esc(st.busca)}"
-                oninput="PortalParceiroApp.state.busca=this.value;PortalParceiroApp.pintarLista()"></div>
-          </div>
-          <div id="pp2-lista">${this.listaHtml()}</div>
-        </div>
-        <div class="pp2-detalhe">${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
+        <div class="pp2-detalhe">${p ? "" : this.seletorHtml()}${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
       </div></div>${st.form && p ? this.formHtml(p) : ""}`;
       if (arquivos) { const novo = document.getElementById("pp2-f-arquivo"); if (novo) { try { novo.files = arquivos; } catch (e) {} } }
+      // 15/12/2026: aba Painel do parceiro (o mesmo painel do app), desenhada por js/parceiros/portal-painel.js.
+      const host = document.getElementById("ppn-host");
+      if (host && p && window.PortalPainelApp) window.PortalPainelApp.render(host, p.id);
       if (window.lucide) lucide.createIcons();
     },
-    pintarLista() {
-      const el = document.getElementById("pp2-lista");
-      if (el) el.innerHTML = this.listaHtml();
-      if (window.lucide) lucide.createIcons();
-    },
-    listaHtml() {
-      const q = this.norm(this.state.busca);
+    /* 15/12/2026: no lugar da lista lateral, um seletor simples no topo (agrupado por tipo). */
+    seletorHtml(compacto) {
+      const lista = this.state.parcerias || [];
+      if (!lista.length) return "";
       const grupos = { parceria: [], sociedade: [], mista: [] };
-      this.state.parcerias.forEach((p) => {
-        if (q && !this.norm(p.nome + " " + p.companyName + " " + p.companyId).includes(q)) return;
-        (grupos[p.kind] || grupos.parceria).push(p);
-      });
+      lista.forEach((p) => (grupos[p.kind] || grupos.parceria).push(p));
       const nomes = { parceria: "Parcerias", sociedade: "Sociedades", mista: "Mistas" };
-      const html = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
-        `<div class="pp2-grupo">${nomes[k]} <span>${grupos[k].length}</span></div>` + grupos[k].map((p) => {
-          const on = String(p.id) === String(this.state.selId);
-          const n = this.pessoas(p).length;
-          return `<button type="button" class="pp2-item${on ? " is-on" : ""}" onclick="PortalParceiroApp.selecionar('${this.esc(p.id)}')">
-            <span class="pp2-item-nome">${this.esc(p.nome)}</span>
-            <span class="pp2-item-meta">${this.esc(p.companyName || ("Empresa " + p.companyId))} · ${n} ${n === 1 ? "pessoa" : "pessoas"}</span>
-          </button>`;
-        }).join("")).join("");
-      return html || `<div class="pp2-vazio">Nada encontrado.</div>`;
+      const opts = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
+        `<optgroup label="${nomes[k]} (${grupos[k].length})">${grupos[k].map((p) =>
+          `<option value="${this.esc(p.id)}" ${String(p.id) === String(this.state.selId) ? "selected" : ""}>${this.esc(p.nome)} · ${this.esc(p.companyName || ("Empresa " + p.companyId))}</option>`).join("")}</optgroup>`).join("");
+      if (compacto) return `<select id="pp2-sel" class="form-control pp2-sel-mini" title="Trocar de parceiro" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>`;
+      return `<div class="pp2-filtro">
+          <label for="pp2-sel"><i data-lucide="users"></i> Parceiro</label>
+          <select id="pp2-sel" class="form-control" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>
+          <span class="pp2-filtro-n">${[[grupos.parceria.length, "parceria", "parcerias"], [grupos.sociedade.length, "sociedade", "sociedades"], [grupos.mista.length, "mista", "mistas"]].filter((x) => x[0]).map((x) => x[0] + " " + (x[0] === 1 ? x[1] : x[2])).join(" · ")}</span>
+        </div>`;
     },
     detalheHtml(p) {
       const st = this.state;
       const aba = (id, label, icone, prox) => `<button type="button" class="ml-tab${st.aba === id ? " is-active" : ""}" onclick="PortalParceiroApp.setAba('${id}')"><i data-lucide="${icone}"></i> ${label}${prox ? ` <span class="pp2-prox">próxima etapa</span>` : ""}</button>`;
       let corpo = "";
-      if (st.aba === "usuarios") corpo = this.usuariosHtml(p);
-      else if (st.aba === "acessos") corpo = this.acessosHtml(p);
+      if (st.aba === "painel") corpo = window.PortalPainelApp ? `<div id="ppn-host"></div>` : `<div class="crm-card" style="padding:20px;color:#64748b;">Painel indisponível. Recarregue a página.</div>`;
       else corpo = st.pasta ? this.pastaHtml(p, this.pasta(st.pasta)) : this.bibliotecaHtml(p);
-      return `<div class="pp2-cab">
-          <div>
-            <div class="pp2-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
-            <div class="pp2-cab-nome">${this.esc(p.nome)}</div>
-            <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${this.pessoas(p).length} pessoas com acesso previsto · ${(p.obras || []).length} obras</div>
+      const ini = String(p.nome || "?").replace(/[^A-Za-zÀ-ú0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+      const n = this.pessoas(p).length;
+      // 16/12/2026: cabeçalho numa linha só (identificação curta · abas · seletor); o resto fica na dica do nome.
+      const no = (p.obras || []).length;
+      const dica = "Empresa " + p.companyId + " · " + (p.companyName || "") + " · " + no + (no === 1 ? " obra" : " obras") + " · " + n + (n === 1 ? " pessoa" : " pessoas") + " · acessos em Prestação de contas › Configurações › Portal do parceiro";
+      return `<div class="pp2-cab pp2-cab-linha">
+          <div class="pp2-cab-id" title="${this.esc(dica)}">
+            <span class="pp2-avatar">${this.esc(ini)}</span>
+            <div class="pp2-cab-txt"><span class="pp2-cab-nome">${this.esc(p.nome)}</span><span class="pp2-tag">${this.tipoLabel(p.kind)}</span>
+              <span class="pp2-cab-meta">Empresa ${this.esc(p.companyId)} · ${no} ${no === 1 ? "obra" : "obras"} · ${n} ${n === 1 ? "pessoa" : "pessoas"}</span></div>
           </div>
-          <div class="pp2-aviso-int"><i data-lucide="lock"></i> Uso interno. O parceiro ainda não acessa.</div>
-        </div>
-        <div class="ml-tabs" role="tablist" style="margin-bottom:14px;">
-          ${aba("biblioteca", "Biblioteca", "library")}
-          ${aba("usuarios", "Parceiros e usuários", "users", true)}
-          ${aba("acessos", "Acessos", "activity", true)}
+          <div class="ml-tabs pp2-cab-abas" role="tablist">
+            ${aba("painel", "Painel do parceiro", "layout-dashboard")}
+            ${aba("biblioteca", "Biblioteca", "library")}
+          </div>
+          ${this.seletorHtml(true)}
         </div>
         ${corpo}`;
     },
@@ -433,7 +439,7 @@
       return `<div class="pp2-modal-fundo" onclick="if(event.target===this)PortalParceiroApp.fecharForm()">
         <div class="pp2-modal">
           <div class="pp2-modal-cab"><strong>${f.novaVersao ? "Nova versão" : "Publicar documento"} · pasta ${pa.id}</strong>
-            <button type="button" class="pp2-x" onclick="PortalParceiroApp.fecharForm()">×</button></div>
+            <button type="button" class="btn btn-fechar" onclick="PortalParceiroApp.fecharForm()">Fechar</button></div>
           <div class="pp2-modal-corpo">
             <div class="pp2-campo"><span>Parceiro</span><b>${this.esc(p.nome)}</b></div>
             ${f.novaVersao ? `<div class="pp2-campo"><span>Documento</span><b>${this.esc(f.documento)}${f.competencia ? " · " + this.esc(this.mesBr(f.competencia)) : ""}${f.socioId ? " · " + this.esc((pessoas.find((s) => s.id === f.socioId) || {}).nome || "") : ""}</b></div>` : `
@@ -453,30 +459,10 @@
             <div class="pp2-nome">Nome no portal: <code>${this.esc(prev.nome)}</code></div>
           </div>
           <div class="pp2-modal-rod">
-            <button type="button" class="btn btn-secondary" onclick="PortalParceiroApp.fecharForm()">Cancelar</button>
+            <button type="button" class="btn btn-outline" onclick="PortalParceiroApp.fecharForm()">Cancelar</button>
             <button type="button" class="btn btn-primary" ${this.state.enviando ? "disabled" : ""} onclick="PortalParceiroApp.publicar()">${this.state.enviando ? "Publicando…" : "Publicar"}</button>
           </div>
         </div>
-      </div>`;
-    },
-    usuariosHtml(p) {
-      const pessoas = this.pessoas(p);
-      return `<div class="crm-card" style="padding:16px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Parceiros e usuários</h3>
-        <p class="pp2-intro" style="margin:0 0 12px;">Na próxima etapa cada pessoa terá o próprio login (e-mail ou CPF, senha e código no celular), liberado só para este empreendimento. Estas são as pessoas cadastradas na prestação de contas:</p>
-        <div class="pp2-tabela-wrap"><table class="pp2-tabela"><thead><tr><th>Pessoa</th><th>Papel</th><th>E-mail</th><th>Celular</th><th>Acesso</th></tr></thead><tbody>
-        ${pessoas.map((s) => `<tr><td><strong>${this.esc(s.nome)}</strong><span class="pp2-arq">Credor ${this.esc(s.id)}${s.doc ? " · " + this.esc(s.doc) : ""}</span></td>
-          <td>${this.esc(s.papel === "terrenista" ? "Terrenista" : (s.papel === "empreendedor" ? "Empreendedor" : (p.kind === "sociedade" ? "Sócio" : "Parceiro")))}</td>
-          <td><span class="pp2-falta">a cadastrar</span></td><td><span class="pp2-falta">a cadastrar</span></td><td><span class="pp2-tag">Próxima etapa</span></td></tr>`).join("")
-          || `<tr><td colspan="5" class="pp2-vazio">Nenhuma pessoa na configuração desta prestação de contas.</td></tr>`}
-        </tbody></table></div>
-      </div>`;
-    },
-    acessosHtml() {
-      return `<div class="crm-card" style="padding:24px;color:#64748b;line-height:1.5;">
-        <h3 style="margin:0 0 6px;font-size:0.95rem;color:var(--color-primary);">Acessos</h3>
-        Quando o parceiro tiver login, aqui aparecem os acessos, os códigos enviados e os documentos abertos e baixados, por pessoa e por empreendimento.
-        O gerente de conta acompanha, e o administrador revê quem está sem acesso há mais de 12 meses.
       </div>`;
     }
   };
