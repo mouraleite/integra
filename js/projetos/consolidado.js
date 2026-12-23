@@ -164,11 +164,14 @@
     cIdc.className = 'is-num';
     cIdc.textContent = '—';
     cIdc.title = 'Fórmula do IDC ainda não definida.';
-    // Tend. IDT: relatório Custo por Nível do Sienge (baixado toda manhã), sem cor até a Isabella definir as faixas.
+    // Tend. IDT: relatório Custo por Nível do Sienge (baixado toda manhã). Cores da Isabella (23/12/2026): ao
+    // contrário do IDP, quanto menor, mais economia: até 0,80 verde, de 0,81 a 0,99 amarelo e 1,00 ou mais vermelho.
     const cIdt = linha.insertCell();
     cIdt.className = 'is-num';
     if (Number.isFinite(r.idt)) {
+      const v = Math.round(r.idt * 100) / 100;
       cIdt.textContent = indice.format(r.idt);
+      cIdt.classList.add(v <= 0.8 ? 'consol-bom' : v < 1 ? 'consol-atencao' : 'consol-ruim');
       cIdt.title = 'Custo por Nível do Sienge baixado em ' + String(r.idtEm).slice(0, 10).split('-').reverse().join('/') + '.';
     } else {
       cIdt.textContent = '—';
@@ -452,7 +455,8 @@
           grupo: ORDEM.find(s => etapa.replace(/[\s-]+/g, '').startsWith(s)) || null
         };
       // Só obras abertas no Sienge (pedido da Isabella, 18/12/2026): com ID e sem os códigos que começam com 99.
-      }).filter(p => p.grupo && p.id && !String(p.id).startsWith('99')).sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
+      }).filter(p => p.grupo && p.id && !String(p.id).startsWith('99')
+        && window.ProjetosBase.noPainel(p.id, p.grupo === 'CONCLUIDO')).sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
       const candidatos = projetos.filter(p => p.grupo === 'CONCLUIDO' && p.id);
       projetos = projetos.filter(p => p.grupo !== 'CONCLUIDO');
 
@@ -480,12 +484,13 @@
           try {
             if (candidato && D !== DA) {
               // Doação: o concluído fica pela regra da Aprovação; os números vêm da unidade da Doação.
-              const regra = await calcularProjeto(String(p.id), DA);
-              p.resultado = concluidoFica(regra) ? await calcularProjeto(String(p.id)) : regra;
-              p.fica = concluidoFica(regra);
+              // Concluídos que ficam no painel: só 13700 e 13800 (ProjetosBase.noPainel), sempre (pedido da
+              // Isabella, 23/12/2026); os números vêm da unidade da Doação.
+              p.resultado = await calcularProjeto(String(p.id));
+              p.fica = true;
             } else {
               p.resultado = await calcularProjeto(String(p.id));
-              p.fica = concluidoFica(p.resultado);
+              p.fica = true;
             }
           } catch (erro) {
             console.error('Falha ao ler o projeto ' + p.id + ' no Sienge', erro);
@@ -525,10 +530,9 @@
       }
       const falhas = projetos.filter(p => p.resultado?.erro).length;
       const parciais = projetos.filter(p => p.resultado?.parcial).length;
-      const concluidosFora = candidatos.length - projetos.filter(p => p.grupo === 'CONCLUIDO').length;
       status.textContent = projetos.length + ' projetos.'
         + (semPlanejamento ? ' ' + semPlanejamento + ' em Obra ou Doação sem planejamento na unidade construtiva ' + cfg.unidade + ' (fora).' : '')
-        + (concluidosFora ? ' ' + concluidosFora + ' concluídos fora (doação terminada há mais de 1 ano ou sem a etapa de doação no Sienge).' : '')
+        + ''
         + (falhas ? ' ' + falhas + ' não puderam ser lidos no Sienge (clique em Atualizar para tentar de novo).' : '')
         + (parciais ? ' ' + parciais + ' com medições incompletas.' : '');
     } catch (erro) {

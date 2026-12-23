@@ -440,6 +440,8 @@
         if (!grupo) continue;
         // Doação: só obras abertas no Sienge (códigos que não começam com 99), como no Consolidado.
         if (cfg.seletor.todosAbertos && String(idSienge).startsWith('99')) continue;
+        // Fora do painel (pedido da Isabella, 23/12/2026): 16200 e concluídos que não sejam 13700 e 13800.
+        if (!window.ProjetosBase.noPainel(idSienge, grupo === 'CONCLUIDO')) continue;
         if (Number.isSafeInteger(idSienge) && idSienge > 0 && !obras.has(idSienge)) {
           obras.set(idSienge, { nome: nomeSienge || nomeAprovacao || '', grupo, rotulo: etapa.toUpperCase() });
         }

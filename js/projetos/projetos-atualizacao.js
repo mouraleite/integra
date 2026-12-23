@@ -117,11 +117,14 @@
   }
 
   // Grava os relatórios recebidos do Sienge ({ baixadoEm, unidade, obras: [{ obra, periodoFim, itens }] }).
+  // Relatório de um mês anterior (histórico): a obra traz "mes" (AAAA-MM) e o período final foi o último dia
+  // desse mês; grava só a foto do mês, sem mexer no último baixado.
   async function gravarCustoNivel(pacote) {
     const u = String(Number(pacote.unidade || 1));
-    const mes = String(pacote.baixadoEm).slice(0, 7);
     const feitas = [];
     for (const o of pacote.obras || []) {
+      const historico = /^\d{4}-\d{2}$/.test(o.mes || '');
+      const mes = historico ? o.mes : String(pacote.baixadoEm).slice(0, 7);
       const iNivel = CAMPOS_CN.indexOf('nivel');
       const raiz = (o.itens || []).filter(l => Number(l[iNivel]) === 1);
       const total = {};
@@ -130,13 +133,14 @@
         total[c] = Math.round(raiz.reduce((s, l) => s + (Number(l[i]) || 0), 0) * 100) / 100;
       }
       const doc = { obra: String(o.obra), unidade: Number(u), baixadoEm: pacote.baixadoEm, baixadoPor: usuario(),
-        periodoFim: o.periodoFim || '', campos: CAMPOS_CN, total, itens: o.itens || [] };
-      await window.DadosNucleo.gravarConfig(u + '_' + o.obra, doc, {}, COL_CN);
+        mesReferencia: mes, periodoFim: o.periodoFim || '', campos: CAMPOS_CN, total, itens: o.itens || [] };
+      if (!historico) await window.DadosNucleo.gravarConfig(u + '_' + o.obra, doc, {}, COL_CN);
       await window.DadosNucleo.gravarConfig(u + '_' + o.obra + '_' + mes, doc, {}, COL_CN);
-      feitas.push(String(o.obra));
+      feitas.push(historico ? String(o.obra) + ' ' + mes : String(o.obra));
     }
     for (const k of [...guardadas.keys()]) if (k.startsWith('cn|')) guardadas.delete(k);
-    await marcarStatus(feitas.map(o => [u + '_' + o, { custoNivel: pacote.baixadoEm }]));
+    const atuais = (pacote.obras || []).filter(o => !/^\d{4}-\d{2}$/.test(o.mes || '')).map(o => String(o.obra));
+    if (atuais.length) await marcarStatus(atuais.map(o => [u + '_' + o, { custoNivel: pacote.baixadoEm }]));
     return feitas;
   }
 
