@@ -75,7 +75,8 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [
       "Carga presa por mais de 90 segundos é destravada automaticamente",
       "Fila pronta gerada de madrugada ou de outro dia não é usada",
-      "Cliente sub judice fica sem operador (NÃO ATRIBUÍDO) e vai para a aba Sub judice"
+      "Cliente sub judice fica sem operador (NÃO ATRIBUÍDO) e vai para a aba Sub judice",
+      "Bloqueio por acordo quebrado: o ADMINISTRADOR PRINCIPAL grava a proposta direto (motivo registrado na proposta); os demais pedem liberação ao gestor"
      ],
      "origem": [
       "js/nucleo/app.js: loadDashboardData",

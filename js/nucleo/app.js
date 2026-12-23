@@ -22778,10 +22778,12 @@ function renegAplicarSinalDescoberto() {
 
 function showRenegotiationView(customer, sale, allUnpaidBills) {
   // 15/12/2026: modo pedido — o título está bloqueado e o operador simula aqui para pedir a liberação ao gestor.
-  const modoPedido = window._renegModoPedidoProximo || null;
+  // 23/12/2026: o ADMINISTRADOR PRINCIPAL abre sempre no modo normal (grava a proposta direto, sem pedir liberação).
+  const admPrincipalReneg = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+  const modoPedido = admPrincipalReneg ? null : (window._renegModoPedidoProximo || null);
   window._renegModoPedidoProximo = null;
   window._renegModoPedido = modoPedido;
-  if (window._renegotiationBlockedMsg && !modoPedido) {
+  if (window._renegotiationBlockedMsg && !modoPedido && !admPrincipalReneg) {
     alert(window._renegotiationBlockedMsg);
     return;
   }
@@ -23379,7 +23381,9 @@ window.renegAplicarBloqueioBotao = function() {
   const btn = document.getElementById("btn-renegotiate-page");
   if (!ctx || !btn) return;
   const ped = window.renegExcecaoBloqueio(ctx.saleId);
-  const liberado = !!(ped && ped.status === "liberada");
+  // 23/12/2026: o ADMINISTRADOR PRINCIPAL não pede liberação a si mesmo: o bloqueio fica dispensado e ele grava a proposta direto.
+  const admPrincipal = !!(ctx.bloqueado && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal());
+  const liberado = !!(ped && ped.status === "liberada") || admPrincipal;
   // 03/12/2026: bloqueado, a própria etiqueta do botão diz o que fazer (antes só aparecia ao passar o mouse).
   if (btn._renegHtmlOriginal == null) btn._renegHtmlOriginal = btn.innerHTML;
   const etiqueta = (icone, texto) => {
@@ -23394,7 +23398,8 @@ window.renegAplicarBloqueioBotao = function() {
     btn.classList.remove("is-bloqueado");
     btn.innerHTML = btn._renegHtmlOriginal;
     if (window.lucide) { try { lucide.createIcons(); } catch (e) {} }
-    btn.title = ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
+    btn.title = admPrincipal && !(ped && ped.status === "liberada") ? "Bloqueio dispensado: administrador principal (" + (ctx.msg || "renegociação bloqueada") + ")."
+      : ctx.bloqueado && liberado ? "Renegociação liberada como exceção" + (ped.decididoPor ? " por " + ped.decididoPor : "") + "." : "";
     if (btn._renegExcecaoFn && btn.onclick === btn._renegExcecaoFn) btn.onclick = btn._renegOnclickOriginal || null;
     return;
   }
@@ -27007,7 +27012,14 @@ async function renegSalvarProposta(results, extra) {
     selectedBillIds: selected,
     createdAt: new Date().toISOString(),
     createdBy: u.name || u.nome || "",
-    createdByEmail: u.email || ""
+    createdByEmail: u.email || "",
+    // 23/12/2026: título bloqueado (ex.: acordo quebrado) gravado direto pelo ADMINISTRADOR PRINCIPAL: fica registrado o motivo.
+    excecaoAdmPrincipal: (function() {
+      const c = window._renegBloqueioCtx;
+      if (!c || !c.bloqueado || String(c.saleId) !== saleId) return null;
+      if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return null;
+      return { motivo: String(c.msg || ""), por: String(u.email || "").toLowerCase(), em: new Date().toISOString() };
+    })()
   };
   // 14/12/2026: gravar outra proposta no mesmo título guarda a anterior (cancelada ou expirada) em historico.
   if (anteriorProp && ["cancelada", "expirada"].indexOf(anteriorProp.status) >= 0) {
