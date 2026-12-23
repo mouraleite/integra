@@ -17,8 +17,14 @@ module.exports = async function handler(req, res) {
     const cad = await cadastrosAtivos(email);
     if (!(Array.isArray(cad) && cad.some((x) => ehPerfilAdmin(x.perfil || x.profile_name)))) return json(res, 403, { erro: "Só o administrador vê a saúde das rotinas." });
     if (String(req.method || "").toUpperCase() === "POST") {
+      // O gateway não faz o parse do corpo (bodyParser: false): lê o fluxo.
       let b = req.body;
-      if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = {}; } }
+      if (b == null) {
+        const partes = [];
+        for await (const c of req) partes.push(c);
+        b = Buffer.concat(partes).toString("utf8");
+      }
+      if (typeof b === "string") { try { b = JSON.parse(b || "{}"); } catch (e) { b = {}; } }
       b = b || {};
       const chave = String(b.chave || "").slice(0, 120);
       if (b.acao !== "silenciar" || !chave || !RS.crons().has(chave)) return json(res, 400, { erro: "Pedido inválido." });

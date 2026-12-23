@@ -137,7 +137,9 @@ const rotas = {
   // "aviso-pdf-rotina" (cron, CRON_SECRET) manda o push e prepara os dados do Sienge pedidos.
   "aviso-pdf": require("./_lib/aviso-pdf"),
   "aviso-pdf-rotina": require("./_lib/aviso-pdf"),
-  "rotinas-saude": require("./_lib/rotinas-saude")
+  "rotinas-saude": require("./_lib/rotinas-saude"),
+  // 23/12/2026: respostas dos parceiros aos e-mails de relatório (pop-up do administrador principal).
+  "parceiro-respostas": require("./_lib/parceiro-respostas")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -149,7 +151,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "parceiro-respostas", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
 ]);
 
 module.exports.config = {

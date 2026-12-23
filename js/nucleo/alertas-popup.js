@@ -43,6 +43,16 @@ const AlertasPopupApp = {
         <div class="apa-item"><strong>CLIENTE DE EXEMPLO</strong><span>Título 12873 · 1º vencimento 20/12/2026 → 20/03/2027 · 90 dias de carência</span></div>`
     },
     {
+      id: "parceiro-respostas",
+      nome: "Resposta de parceiro ao e-mail de relatório",
+      quando: "No login e, com o Integra aberto, a cada 10 min, quando um parceiro respondeu o e-mail de relatório ([Integra Parceiros #...]). A rotina de respostas lê a caixa a cada 30 min. Ver depois esconde até a próxima entrada.",
+      logica: "A resposta fica gravada (sem repetir a mesma mensagem) e o administrador principal recebe um push. No pop-up, Marcar como tratada tira a resposta da lista, com uma observação opcional.",
+      quem: "Administrador principal.",
+      titulo: "Resposta de parceiro",
+      corpo: `<p><b>1 resposta</b> ao relatório Recebimentos · mês anterior.</p>
+        <div class="apa-item"><strong>Parceiro de exemplo</strong><span>"Podem me mandar o detalhe da unidade 12?"</span></div>`
+    },
+    {
       id: "remessa-vencida",
       nome: "Boleto da parcela em aberto (OK do administrador)",
       quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Fechar esconde até a próxima entrada; quem já foi decidido não volta.",
