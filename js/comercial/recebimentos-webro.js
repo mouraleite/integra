@@ -587,6 +587,7 @@ const RecebimentosWebroApp = {
       const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
       const linhas = this.lerRelatorioWebro(matriz);
       const u = (window.AppState && AppState.currentUser) || {};
+      const anterior = (this.state.repasse && this.state.repasse.quando) || "";
       this._cruzVer = (this._cruzVer || 0) + 1;
       this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), por: u.name || u.nome || u.email || "", total: linhas.total, linhas: linhas.linhas, versao: 2 };
       try { localStorage.setItem(this.REPASSE_KEY, JSON.stringify(this.state.repasse)); } catch (e) {}
@@ -596,11 +597,63 @@ const RecebimentosWebroApp = {
       try {
         if (window.DadosNucleo && typeof DadosNucleo.gravarConfig === "function") await DadosNucleo.gravarConfig(WebroPagamentos.CHAVE, this.state.repasse);
       } catch (e) { console.warn("[Webro] relatório na nuvem", e); }
+      // 23/12/2026 (Z30): resumo das comissões Moura Leite cruzadas com o CV, sem segurar o upload.
+      setTimeout(() => this.cruzarComissoes(anterior), 0);
     } catch (e) {
       this.state.repasseErro = (e && e.message) || String(e);
     }
     this.state.repasseLendo = false;
     this.render();
+  },
+
+  /* 23/12/2026 (Z30): depois do upload, cruza o relatório novo com as comissões do CV (mesma consulta do
+     Controle de comissão) e mostra o resumo. O resultado também vai para o Controle de comissão. */
+  async cruzarComissoes(anterior) {
+    const s = this.state;
+    s.comCruz = { status: "lendo" };
+    this.render();
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const prazo = ctl ? setTimeout(() => ctl.abort(), 90e3) : null;
+    try {
+      const res = await fetch(this.apiUrl("/api/controle-comissao?visao=situacao"), ctl ? { signal: ctl.signal } : undefined);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d || !d.totais) throw new Error(d && d.error || "Erro " + res.status);
+      const desde = String(anterior || "").slice(0, 10);
+      const recebidas = (d.contratos || []).filter((c) => c && c.situacao === "recebida" && c.dataRepasse && (!desde || String(c.dataRepasse).slice(0, 10) > desde));
+      const valorDe = (c) => Number(c.recebido || c.mouraValor || 0) || 0;
+      s.comCruz = {
+        status: "ok",
+        desde,
+        disponivel: d.totais.disponivel || { n: 0, valor: 0 },
+        recebidas: { n: recebidas.length, valor: Math.round(recebidas.reduce((t, c) => t + valorDe(c), 0) * 100) / 100 },
+        divergencia: d.totais.divergencia || { n: 0, valor: 0 },
+        soWebro: d.totais.soWebro || { n: 0, valor: 0 }
+      };
+      if (window.ControleComissaoApp && ControleComissaoApp.state) {
+        ControleComissaoApp.state.sit = d;
+        ControleComissaoApp.state.sitEm = Date.now();
+        ControleComissaoApp.state.error = "";
+      }
+    } catch (e) {
+      s.comCruz = { status: "erro" };
+    } finally { if (prazo) clearTimeout(prazo); }
+    this.render();
+  },
+
+  comCruzHtml() {
+    const c = this.state.comCruz;
+    if (!c) return "";
+    const abrir = `<button type="button" class="btn btn-outline" style="height:32px;" onclick="if (window.switchTab) switchTab('controle-comissao')">Abrir o Controle de comissão</button>`;
+    if (c.status === "lendo") return `<div class="rweb-com"><b>Comissões Moura Leite</b><span class="rweb-com-msg">Cruzando com o CV…</span></div>`;
+    if (c.status === "erro") return `<div class="rweb-com"><b>Comissões Moura Leite</b><span class="rweb-com-msg">Não consegui cruzar agora; o Controle de comissão mostra ao abrir.</span>${abrir}</div>`;
+    const item = (rot, t, dica) => `<div class="rweb-com-it"><span>${rot}</span><strong>${this.esc(String(t.n))} · R$ ${this.esc(this.money(t.valor))}</strong><small>${dica}</small></div>`;
+    const div = (c.divergencia.n || 0) + (c.soWebro.n || 0);
+    return `<div class="rweb-com"><b>Comissões Moura Leite</b>
+      <div class="rweb-com-grid">
+        ${item("Disponíveis na Webro", c.disponivel, "falta o repasse")}
+        ${item("Recebidas" + (c.desde ? " desde " + this.esc(this.fmtDate(c.desde)) : ""), c.recebidas, "repassadas pela Webro")}
+        <div class="rweb-com-it${div ? " is-alerta" : ""}"><span>Divergências</span><strong>${this.esc(String(div))}</strong><small>${this.esc(String(c.divergencia.n || 0))} no CV · ${this.esc(String(c.soWebro.n || 0))} só na Webro</small></div>
+      </div>${abrir}</div>`;
   },
 
   lerRelatorioWebro(matriz) {
@@ -855,6 +908,16 @@ const RecebimentosWebroApp = {
       </a>`;
     const nota = `
       <style>
+        .rweb-com{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:4px 0 12px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:10px;background:#f6fbf8;}
+        .rweb-com>b{font-size:0.85rem;color:#1c2e24;}
+        .rweb-com-msg{font-size:0.82rem;color:#475569;flex:1;}
+        .rweb-com-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:1 1 520px;}
+        .rweb-com-it{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid #e2e8f0;}
+        .rweb-com-it span{font-size:0.74rem;color:#64748b;}
+        .rweb-com-it strong{font-size:0.92rem;color:#105436;}
+        .rweb-com-it small{font-size:0.72rem;color:#94a3b8;}
+        .rweb-com-it.is-alerta strong{color:#b45309;}
+        @media (max-width:640px){.rweb-com-grid{grid-template-columns:1fr;}}
         .rweb-passos{display:grid;grid-template-columns:1.5fr 1fr 0.8fr;gap:10px;margin:4px 0 12px;}
         .rweb-passo{display:flex;flex-direction:column;gap:6px;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#f8fafc;text-decoration:none;color:#1c2e24;min-width:0;}
         .rweb-passo:hover{border-color:#1b8253;background:#f0f9f4;}
@@ -952,6 +1015,7 @@ const RecebimentosWebroApp = {
           </button></div></div>
         ${rep ? `<p class="rweb-note">${this.esc(rep.arquivo)} · ${rep.total} linha(s) no arquivo · ${rep.linhas.filter((w) => !w.repassado).length} comissões disponíveis e ${rep.linhas.filter((w) => w.repassado).length} pagas pela Webro (Moura Leite) · enviado em ${this.esc(this.fmtDate(String(rep.quando).slice(0, 10)))}</p>` : ""}
         ${nota}
+        ${this.comCruzHtml()}
       </div>
       ${corpo}`;
   },

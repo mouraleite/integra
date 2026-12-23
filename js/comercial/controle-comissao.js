@@ -494,6 +494,7 @@ const ControleComissaoApp = {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || (res.status === 504 ? "O CV demorou para responder. Tente Atualizar de novo." : "Erro " + res.status + " ao consultar o CV."));
       s.sit = d;
+      s.sitEm = Date.now();
     } catch (e) {
       s.error = e && e.name === "AbortError" ? "O CV demorou para responder. Tente Atualizar de novo." : ((e && e.message) || String(e));
       s.sit = null;
@@ -592,7 +593,22 @@ const ControleComissaoApp = {
       this.state.inited = true;
     }
     this.render();
-    if (!this.state.sit && !this.state.loading) this.carregarSituacao(false);
+    if (!this.state.loading && this.precisaRecarregar()) this.carregarSituacao(false);
+  },
+
+  /* 23/12/2026 (Z30): consulta de novo se o relatório da Webro mudou desde a última consulta ou se passou de 30 min. */
+  precisaRecarregar() {
+    const s = this.state;
+    if (!s.sit) return true;
+    if (!s.sitEm || Date.now() - s.sitEm > 30 * 60e3) return true;
+    let q = "";
+    try {
+      const W = window.WebroPagamentos;
+      q = String((W && W.relatorio && W.relatorio.quando) || "");
+      if (!q) { const loc = JSON.parse(localStorage.getItem("crm_webro_relatorio_detalhado_v1") || "null"); q = String((loc && loc.quando) || ""); }
+    } catch (e) { q = ""; }
+    const atual = String((s.sit.webro && s.sit.webro.quando) || "");
+    return !!(q && q > atual);
   }
 };
 
