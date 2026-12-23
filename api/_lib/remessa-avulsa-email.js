@@ -333,6 +333,11 @@ module.exports = async function handler(req, res) {
     return responder(res, 200, { para, resultados });
   }
   if (!process.env.SIENGE_API_USER || !process.env.SIENGE_API_PASSWORD) return responder(res, 503, { error: "Credenciais do Sienge não configuradas." });
+  /* 23/12/2026: confere no Sienge (só leitura) quais boletos enviados já foram pagos. */
+  if (corpo && corpo.acao === "conferir-pagos") {
+    try { return responder(res, 200, await conferirPagos()); }
+    catch (e) { return responder(res, 500, { error: String((e && e.message) || e).slice(0, 300) }); }
+  }
   /* 10/12/2026: OK do administrador para o boleto da parcela vencida (pendência criada pelo envio automático). */
   if (corpo && corpo.acao === "aprovar-vencida") {
     const quem = String(req.integraEmail || "").trim().toLowerCase();
@@ -685,6 +690,55 @@ module.exports.criarPendenciaVencida = criarPendenciaVencida;
 module.exports.promessaDoCliente = promessaDoCliente;
 module.exports.vencidasSemBoletoValido = vencidasSemBoletoValido;
 module.exports.reavaliarVencidas = reavaliarVencidas;
+
+/* 23/12/2026: marca nos envios dos últimos 45 dias se a parcela do boleto já foi paga no Sienge.
+   Uma consulta de parcelas por título; para perto de 50 s (a tela chama de novo depois). Nada é gravado no Sienge. */
+function dataPagamento(i) {
+  const recs = Array.isArray(i && i.receipts) ? i.receipts : (i && i.receipts ? [i.receipts] : []);
+  const datas = recs.map((r) => String((r && (r.paymentDate || r.receiptDate || r.date || r.creditDate)) || "").slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  if (datas.length) return datas[datas.length - 1];
+  const d = String((i && (i.paymentDate || i.receiptDate || i.lastReceiptDate)) || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : "";
+}
+function parcelaPaga(i) {
+  if (!i) return false;
+  if (i.installmentSituation != null && Number(i.installmentSituation) !== 1) return true;
+  const saldo = [i.balanceDue, i.currentBalance, i.balance].map(Number).find((x) => Number.isFinite(x));
+  return saldo != null && saldo <= 0.009;
+}
+async function conferirPagos(opts) {
+  const inicio = Date.now();
+  const limiteMs = (opts && opts.limiteMs) || 50000;
+  const desde = Date.now() - 45 * 86400000;
+  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  const pendentes = (await listarEnvios()).filter((e) => e.status === "enviado" && !e.pagoEm && e.titulo && e.parcela && Date.parse(e.em || "") >= desde);
+  const porTitulo = new Map();
+  pendentes.forEach((e) => { const t = String(e.titulo); if (!porTitulo.has(t)) porTitulo.set(t, []); porTitulo.get(t).push(e); });
+  let conferidos = 0, pagos = 0, faltam = 0;
+  for (const [titulo, envios] of porTitulo) {
+    if (Date.now() - inicio > limiteMs) { faltam += envios.length; continue; }
+    let lista;
+    try {
+      const j = await bol.sienge("/accounts-receivable/receivable-bills/" + encodeURIComponent(titulo) + "/installments");
+      lista = (j && (j.results || j)) || [];
+    } catch (e) { faltam += envios.length; continue; }
+    for (const e of envios) {
+      conferidos++;
+      const inst = (Array.isArray(lista) ? lista : []).find((i) => String(i.installmentId) === String(e.parcela));
+      if (!inst || !parcelaPaga(inst)) continue;
+      const pagoEm = dataPagamento(inst) || hoje;
+      const enviadoDia = String(e.em || "").slice(0, 10);
+      await gravarCamposEnvio(e.id, {
+        pagoEm, pagoConferidoEm: new Date().toISOString(), pagoValor: Math.round(([inst.correctedValueWithoutAdditions, inst.originalValue, inst.value].map(Number).find((x) => Number.isFinite(x) && x > 0) || 0) * 100) / 100,
+        pagoDepoisDoEnvio: !enviadoDia || pagoEm >= enviadoDia
+      });
+      pagos++;
+    }
+  }
+  return { conferidos, pagos, faltam };
+}
+module.exports.conferirPagos = conferirPagos;
+module.exports._paga = { parcelaPaga, dataPagamento };
 module.exports.proporVencida = proporVencida;
 module.exports.enviarVencida = enviarVencida;
 module.exports.PADRAO = PADRAO;

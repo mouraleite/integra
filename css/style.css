@@ -17063,3 +17063,6 @@ button.rel-travado::after { content: " 🔒"; }
   .topbar .topbar-actions { width: 100%; justify-content: flex-start; }
   .topbar .page-title { flex-basis: calc(100% - 60px); }
 }
+
+/* 23/12/2026: boleto avulso pago (conferido no Sienge). */
+.remav-ger-pago { margin-top: 3px; font-size: .68rem; font-weight: 700; color: #15803d; white-space: nowrap; }

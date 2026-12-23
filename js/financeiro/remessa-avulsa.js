@@ -1316,6 +1316,19 @@ const RemessaAvulsaApp = {
         sessionStorage.setItem("crm_remav_conf_em", String(Date.now()));
       }
     } catch (e) { console.warn("[Remessa avulsa] confirmações", e); }
+    // 23/12/2026: confere no Sienge (só leitura) quais parcelas enviadas já foram pagas, no máximo a cada 30 min.
+    try {
+      const ultP = Number(sessionStorage.getItem("crm_remav_pagos_em") || 0);
+      if (Date.now() - ultP > 30 * 60000) {
+        const auth = window.MouraAuth;
+        const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["X-Integra-Token"] = token;
+        const r = await fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ acao: "conferir-pagos" }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && !(j && j.faltam)) sessionStorage.setItem("crm_remav_pagos_em", String(Date.now()));
+      }
+    } catch (e) { console.warn("[Remessa avulsa] pagos", e); }
     try {
       const snap = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
       const lista = [];
@@ -1362,6 +1375,8 @@ const RemessaAvulsaApp = {
       if (g.situacao === "erro" && e.status !== "erro") return false;
       if (g.situacao === "aguardando_ok" && e.status !== "aguardando_ok") return false;
       if (g.situacao === "vencida" && e.tipo !== "vencida") return false;
+      if (g.situacao === "pago" && !e.pagoEm) return false;
+      if (g.situacao === "pago_auto" && !(e.pagoEm && e.pagoDepoisDoEnvio && e.por === "batimento-automatico")) return false;
       if (q) {
         const blob = [e.titulo, e.parcela, e.cliente, e.clienteId, e.para, e.por].join(" ").toLowerCase();
         if (blob.indexOf(q) < 0) return false;
@@ -1383,6 +1398,8 @@ const RemessaAvulsaApp = {
             <option value="erro"${g.situacao === "erro" ? " selected" : ""}>Com erro</option>
             <option value="aguardando_ok"${g.situacao === "aguardando_ok" ? " selected" : ""}>Aguardando OK do administrador</option>
             <option value="vencida"${g.situacao === "vencida" ? " selected" : ""}>Parcela em aberto (vencida)</option>
+            <option value="pago"${g.situacao === "pago" ? " selected" : ""}>Pagos</option>
+            <option value="pago_auto"${g.situacao === "pago_auto" ? " selected" : ""}>Pagos após envio automático</option>
           </select></label>
           <label class="remav-campo remav-busca">Buscar<input type="search" placeholder="Título, cliente, e-mail ou operador" value="${this.esc(g.busca)}" oninput="RemessaAvulsaApp.filtroGerados('busca', this.value)"></label>
           <div class="remav-acoes">
@@ -1423,7 +1440,7 @@ const RemessaAvulsaApp = {
   celulasConfirmacao(e, quando) {
     const tag = (txt, cls, dica) => `<span class="remav-env${cls ? " is-" + cls : ""}" title="${this.esc(dica || txt)}">${this.esc(txt)}</span>`;
     if (e.status !== "enviado") return `<td class="is-center">—</td><td class="is-center">—</td><td class="is-center">—</td>`;
-    let entrega = tag("Aguardando", "", "Ainda sem confirmação de entrega do servidor do cliente.");
+    let entrega = tag("Sem retorno", "", "Gmail, Hotmail e Yahoo não devolvem confirmação de entrega. Não é falha: se o e-mail não fosse entregue, voltaria como Não entregue.");
     if (e.naoEntregueEm) {
       // 02/12/2026: motivo da devolução visível na linha (o texto completo do servidor fica no título).
       const motivo = this.motivoNaoEntregue(e.naoEntregueMotivo);
@@ -1465,6 +1482,10 @@ const RemessaAvulsaApp = {
       kpis.innerHTML = card("Envios", rows.length, "mail") + card("Boletos gerados pelo Integra", rows.filter((e) => e.boletoGeradoEm).length, "file-check")
         + card("Com erro", rows.filter((e) => e.status === "erro").length, "alert-triangle")
         + card("Aguardando OK", rows.filter((e) => e.status === "aguardando_ok").length, "shield-check");
+      // 23/12/2026: boletos que o Integra mandou sozinho (7h) e o cliente pagou depois do envio.
+      const pagosAuto = rows.filter((e) => e.pagoEm && e.pagoDepoisDoEnvio && e.por === "batimento-automatico");
+      const somaAuto = pagosAuto.reduce((t, e) => t + (Number(e.pagoValor) || 0), 0);
+      kpis.innerHTML += `<div class="remav-kpi" title="Boletos enviados pelo envio automático das 7h cuja parcela foi paga depois do envio (conferido no Sienge)."><span class="remav-kpi-ico"><i data-lucide="badge-dollar-sign"></i></span><div><label>Pagos após envio automático</label><strong>${pagosAuto.length.toLocaleString("pt-BR")}</strong><small style="display:block;font-size:.72rem;color:#15803d;font-weight:700;">${somaAuto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</small></div></div>`;
     }
     const POR_PAG = 50;
     const totPag = Math.max(1, Math.ceil(rows.length / POR_PAG));
@@ -1512,7 +1533,7 @@ const RemessaAvulsaApp = {
           <td title="${this.esc(e.para || "")}">${this.esc(e.para || "—")}</td>
           ${this.celulasConfirmacao(e, quando)}
           <td title="${this.esc(e.por || "")}">${this.esc(e.por === "batimento-automatico" ? "Automático (7h)" : (e.por || "—"))}</td>
-          <td class="is-center">${sit}${!ok && e.erro ? `<div class="remav-ger-motivo" title="${this.esc(e.erro)}">${this.esc(e.erro)}</div>` : ""}</td>
+          <td class="is-center">${sit}${e.pagoEm ? `<div class="remav-ger-pago" title="Parcela paga no Sienge${e.pagoValor ? " · " + Number(e.pagoValor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : ""}">${e.pagoDepoisDoEnvio && e.por === "batimento-automatico" ? "✓ Pago após envio automático" : "✓ Pago"} · ${this.esc(dataBr(e.pagoEm))}</div>` : ""}${!ok && e.erro ? `<div class="remav-ger-motivo" title="${this.esc(e.erro)}">${this.esc(e.erro)}</div>` : ""}</td>
         </tr>`;
       }).join("");
     }
