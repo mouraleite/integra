@@ -72,6 +72,20 @@ async function registrar(acesso, pergunta, opcoes) {
     const doc = await ler(DOC);
     const itens = Array.isArray(doc.itens) ? doc.itens : [];
     const email = String(acesso.email || "").toLowerCase();
+    // 23/12/2026: a mesma pergunta já foi para o Roadmap (item aberto): soma no item, guarda quem perguntou para o
+    // aviso de pronto, e não abre lacuna nova nem avisa quem responde de novo. O bot diz a prioridade e a previsão.
+    const noRoadmap = itens.find((x) => x && x.status === "roadmap" && x.chave === chave && x.roadmap && x.roadmap.id);
+    if (noRoadmap) {
+      const R = o.roadmap || require("./roadmap");
+      const rm = await R.somarPedido(noRoadmap.id, email);
+      if (rm) {
+        noRoadmap.vezes = (noRoadmap.vezes || 1) + 1;
+        noRoadmap.ultima = hojeIso();
+        if ((noRoadmap.quem || []).indexOf(email) < 0) noRoadmap.quem = (noRoadmap.quem || []).concat(email).slice(-30);
+        await gravar(DOC, Object.assign({}, doc, { itens: itens.slice(-MAX_ITENS) }));
+        return { item: noRoadmap, novo: false, roadmap: rm };
+      }
+    }
     let it = itens.find((x) => x && x.status === "aberta" && x.chave === chave);
     const novo = !it;
     if (it) {
@@ -101,6 +115,16 @@ async function registrar(acesso, pergunta, opcoes) {
 }
 
 const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null, contexto: x.contexto || null, retorno: x.retorno ? { texto: x.retorno.texto, tipo: x.retorno.tipo, lidos: (x.retorno.lidoPor || []).length } : null });
+
+const PRIO_TXT = { urgente: "urgente", importante: "importante", irrelevante: "baixa" };
+/** Frase do bot quando a pergunta já está no Roadmap. */
+function textoNoRoadmap(rm) {
+  const pv = rm && /^\d{4}-\d{2}-\d{2}$/.test(rm.previsao || "") ? rm.previsao.split("-").reverse().join("/") : "";
+  return "Isso ainda não está no Integra: já está no Roadmap de melhorias, com prioridade " + (PRIO_TXT[rm && rm.prioridade] || "importante")
+    + (rm && rm.status === "em_andamento" ? ", em andamento" : "")
+    + (pv ? " e previsão para " + pv : ", ainda sem previsão de entrega")
+    + ". Você será avisado no celular quando ficar pronto.";
+}
 
 async function listar(acesso) {
   if (!(await podeResponder(acesso))) throw negar();
@@ -336,4 +360,4 @@ async function anexos(ids) {
   return out;
 }
 
-module.exports = { registrar, listar, responder, descartar, paraRoadmap, aprender, textoRetorno, retornoPadrao, retornosDe, retornoLido, ensinado, anexos, responsaveis, podeResponder, limparCache, caminhoOk, DOC, CFG, PADRAO_RESPONDE };
+module.exports = { registrar, listar, responder, descartar, paraRoadmap, aprender, textoRetorno, retornoPadrao, retornosDe, retornoLido, ensinado, anexos, responsaveis, podeResponder, limparCache, caminhoOk, DOC, CFG, PADRAO_RESPONDE, textoNoRoadmap };

@@ -76,14 +76,15 @@
           <div>${chip("p", "", "Todas as prioridades")}${chip("p", "urgente", "🔴 Urgente")}${chip("p", "importante", "🟠 Importante")}${chip("p", "irrelevante", "⚪ Irrelevante")}</div>
           <input type="search" class="form-control" id="rm-busca" placeholder="Buscar…" value="${esc(this.busca)}">
         </div>
-        <div class="table-responsive"><table class="cc-table is-confortavel rm-tab"><thead><tr><th>Prioridade</th><th>Melhoria</th><th>Quem pediu</th><th>Vezes</th><th>Criado em</th><th>Situação</th></tr></thead><tbody>
+        <div class="table-responsive"><table class="cc-table is-confortavel rm-tab"><thead><tr><th>Prioridade</th><th>Melhoria</th><th>Quem pediu</th><th>Vezes</th><th>Criado em</th><th>Previsão</th><th>Situação</th></tr></thead><tbody>
         ${L.length ? L.map((x) => `<tr data-rmid="${esc(x.id)}" class="${x.prioridade === "urgente" && x.status !== "feito" ? "is-alerta" : ""}">
           <td><span class="rm-selo ${(PRIO[x.prioridade] || [])[1] || ""}">${esc((PRIO[x.prioridade] || [x.prioridade])[0])}</span></td>
           <td class="rm-tit"><b>${esc(x.titulo)}</b>${x.origem && x.origem.tipo === "pergunte" ? ` <small class="rm-orig">Pergunte ao Integra</small>` : ""}</td>
           <td>${esc((x.origem && (x.origem.nome || x.origem.por)) || x.criadoPor || "")}</td>
           <td>${x.origem && x.origem.vezes ? x.origem.vezes : ""}</td>
           <td>${data(x.criadoEm)}</td>
-          <td><span class="rm-st rm-st-${x.status}">${ST[x.status] || x.status}</span></td></tr>`).join("") : `<tr><td colspan="6" class="rm-vazio">Nenhum item com esses filtros.</td></tr>`}
+          <td>${x.previsao ? esc(x.previsao.split("-").reverse().join("/")) : ""}</td>
+          <td><span class="rm-st rm-st-${x.status}">${ST[x.status] || x.status}</span></td></tr>`).join("") : `<tr><td colspan="7" class="rm-vazio">Nenhum item com esses filtros.</td></tr>`}
         </tbody></table></div>`}</div>`;
       el.querySelectorAll("[data-saaba]").forEach((b) => { b.onclick = () => { this.aba = b.getAttribute("data-saaba"); this.render(); }; });
       el.querySelectorAll("[data-rmf]").forEach((b) => { b.onclick = () => { const [g, v] = b.getAttribute("data-rmf").split(":"); if (g === "p") this.filtroP = v; else this.filtroS = v; this.render(); }; });
@@ -115,6 +116,7 @@
           <label class="pl-rot" for="rm-t">Título</label><input id="rm-t" class="form-control" maxlength="200" value="${esc(it.titulo || "")}">
           <label class="pl-rot" for="rm-d">Descrição <span>o que precisa ser feito, de onde vem o dado</span></label><textarea id="rm-d" class="form-control" rows="3" maxlength="2000">${esc(it.descricao || "")}</textarea>
           <label class="pl-rot">Prioridade</label><div class="pl-prios">${Object.keys(PRIO).map((k) => `<button type="button" class="pl-prio${it.prioridade === k ? " on" : ""}" data-rmp="${k}">${PRIO[k][0]}</button>`).join("")}</div>
+          <label class="pl-rot" for="rm-pv">Previsão de entrega <span>opcional: o assistente informa a quem perguntar de novo</span></label><input id="rm-pv" type="date" class="form-control" style="max-width:200px" value="${esc(it.previsao || "")}">
           <label class="pl-rot">Situação</label><div class="pl-prios">${Object.keys(ST).map((k) => `<button type="button" class="pl-prio${it.status === k ? " on" : ""}" data-rms="${k}">${ST[k]}</button>`).join("")}</div>
           ${(it.notas || []).length ? `<label class="pl-rot">Histórico</label><ul class="rm-notas">${it.notas.slice().reverse().map((n) => `<li><small>${data(n.em)} · ${esc(String(n.por || "").split("@")[0])}</small>${esc(n.texto)}</li>`).join("")}</ul>` : ""}
           <label class="pl-rot" for="rm-n">${novo ? "Observação" : "Nova anotação"} <span>opcional</span></label><textarea id="rm-n" class="form-control" rows="2" maxlength="1000"></textarea>
@@ -131,7 +133,7 @@
         const b = ev.target, er = $("#rm-erro");
         b.disabled = true; er.hidden = true;
         try {
-          const o2 = await api({ acao: "roadmap-salvar", id: it.id || "", titulo: $("#rm-t").value.trim(), descricao: $("#rm-d").value.trim(), prioridade: prio, status: st, nota: $("#rm-n").value.trim() });
+          const o2 = await api({ acao: "roadmap-salvar", id: it.id || "", titulo: $("#rm-t").value.trim(), descricao: $("#rm-d").value.trim(), prioridade: prio, status: st, previsao: $("#rm-pv").value || "", nota: $("#rm-n").value.trim() });
           const i = this.itens.findIndex((x) => x.id === o2.item.id);
           if (i >= 0) this.itens[i] = o2.item; else this.itens.unshift(o2.item);
           m.remove(); this.render();

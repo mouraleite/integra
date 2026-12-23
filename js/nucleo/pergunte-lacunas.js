@@ -155,17 +155,6 @@
       };
     },
 
-    async verificar(forcar) {
-      if (!forcar && typeof window.PopupAtivo === "function" && !window.PopupAtivo(ID)) return false;
-      let o;
-      try { o = await api({ acao: "lacunas" }); } catch (e) { return false; } // 403 = não é quem responde
-      const a = adiadas(), agora = Date.now();
-      this.itens = (o.abertas || []).filter((x) => forcar || !(a[x.id] > agora));
-      this.pos = 0;
-      if (this.itens.length) this.abrir();
-      return true;
-    },
-
     abrir() {
       this.fechar();
       const x = this.itens[this.pos];

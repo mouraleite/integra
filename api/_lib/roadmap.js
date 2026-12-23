@@ -66,6 +66,20 @@ async function deLacuna(acesso, lac, prioridade, nota) {
   return it;
 }
 
+/** 23/12/2026: a mesma pergunta voltou ao Pergunte e já está no Roadmap. Soma +1 no item e põe quem perguntou na
+ *  lista de avisados, sem novo aviso a quem responde. Devolve { prioridade, previsao, status } ou null (item fechado). */
+async function somarPedido(lacunaId, email) {
+  const doc = await ler();
+  const it = doc.itens.find((x) => x && x.origem && x.origem.lacunaId === lacunaId);
+  if (!it || (it.status !== "novo" && it.status !== "em_andamento")) return null;
+  const e = String(email || "").toLowerCase();
+  it.origem.vezes = (it.origem.vezes || 1) + 1;
+  if (e && (it.origem.quem || []).indexOf(e) < 0) it.origem.quem = (it.origem.quem || []).concat(e).slice(-30);
+  it.origem.ultima = agora();
+  await gravar(doc);
+  return { id: it.id, prioridade: it.prioridade, previsao: it.previsao || "", status: it.status };
+}
+
 /** Cria (sem id) ou altera um item pela tela: título, descrição, prioridade, situação e nota nova. */
 async function salvar(acesso, corpo, responsaveis, push) {
   if (!(await pode(acesso, responsaveis))) throw negar();
@@ -84,6 +98,12 @@ async function salvar(acesso, corpo, responsaveis, push) {
   if (corpo.descricao != null) it.descricao = s(corpo.descricao, 2000);
   if (corpo.prioridade != null) { const p = prio(corpo.prioridade); if (!p) throw Object.assign(new Error("Prioridade inválida."), { http: 400 }); it.prioridade = p; }
   if (!it.prioridade) it.prioridade = "importante";
+  // 23/12/2026: previsão de entrega (AAAA-MM-DD), dita pelo bot a quem pergunta de novo. Vazio apaga.
+  if (corpo.previsao != null) {
+    const pv = s(corpo.previsao, 10);
+    if (pv && !/^\d{4}-\d{2}-\d{2}$/.test(pv)) throw Object.assign(new Error("Previsão inválida."), { http: 400 });
+    it.previsao = pv;
+  }
   if (corpo.status != null) { if (STATUS.indexOf(corpo.status) < 0) throw Object.assign(new Error("Situação inválida."), { http: 400 }); it.status = corpo.status; }
   if (s(corpo.nota, 1000)) it.notas = (it.notas || []).concat({ em: agora(), por: acesso.email, texto: s(corpo.nota, 1000) }).slice(-50);
   it.atualizadoEm = agora(); it.atualizadoPor = acesso.email;
@@ -98,4 +118,4 @@ async function salvar(acesso, corpo, responsaveis, push) {
   return { ok: true, item: it };
 }
 
-module.exports = { listar, salvar, deLacuna, pode, PRIORIDADES, STATUS, DOC };
+module.exports = { listar, salvar, deLacuna, somarPedido, pode, PRIORIDADES, STATUS, DOC };
