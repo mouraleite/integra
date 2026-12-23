@@ -13622,16 +13622,20 @@ window.applyAdvFiltersTo = (sourceList) => {
             const wanted = new Set();
             // Tags de baixa Webro não são grupo da fila: valem pelo status da ocorrência Aguardando Baixa Webro.
             const webroWanted = new Set();
+            // 23/12/2026: "Em renegociação" (proposta em andamento, mesma regra da tag 🤝 Reneg) também não é grupo da fila.
+            let renegWanted = false;
             window.advFilters.queueGroups.forEach((key) => {
-                if (key === "WEBRO_AGUARDANDO") webroWanted.add("AGUARDANDO");
+                if (key === "EM_RENEGOCIACAO") renegWanted = true;
+                else if (key === "WEBRO_AGUARDANDO") webroWanted.add("AGUARDANDO");
                 else if (key === "WEBRO_PENDENTE") webroWanted.add("PENDENTE");
                 else if (G[key] != null) wanted.add(G[key]);
             });
-            if (wanted.size || webroWanted.size) {
+            if (wanted.size || webroWanted.size || renegWanted) {
                 const thresholdJuridico = typeof window.getEnvioJuridicoThreshold === "function"
                   ? window.getEnvioJuridicoThreshold()
                   : 151;
                 filteredList = filteredList.filter((c) => {
+                    if (renegWanted && typeof window.renegClienteEmRenegociacao === "function" && window.renegClienteEmRenegociacao(c)) return true;
                     const st = typeof window.getWebroBaixaStatus === "function" ? window.getWebroBaixaStatus(c) : null;
                     if (st && webroWanted.has(st)) return true;
                     if (wanted.size && wanted.has(window.getFilaQueueGroup(c, thresholdJuridico))) {

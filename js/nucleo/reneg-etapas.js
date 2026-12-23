@@ -507,6 +507,11 @@
   document.addEventListener("click", (ev) => { if (!(ev.target.closest && ev.target.closest(".rg-et-menu"))) document.querySelectorAll(".rg-et-menu").forEach((m) => m.remove()); });
 
   window.renegTagFilaHtml = renegTagFilaHtml;
+  // 23/12/2026: filtro rápido "Em renegociação" usa a mesma regra da tag 🤝 Reneg da fila.
+  window.renegClienteEmRenegociacao = function (client) {
+    const p = typeof window.renegPropostaDeCliente === "function" ? window.renegPropostaDeCliente(client) : null;
+    return propostaEmProcesso(p);
+  };
 
   window.renegEtapaAtual = renegEtapaAtual;
   window.renegEtapasHtml = renegEtapasHtml;
