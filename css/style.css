@@ -13391,7 +13391,7 @@ div.cem-previa { white-space: normal; }
 @media (max-width: 600px) { .ctit-kpis, .ctit-grade { grid-template-columns: 1fr; } .ctit-input { width: 100%; } .ctit-linha { flex-wrap: wrap; } }
 
 /* Cronograma de Aprovação */
-#projetos-planejamento-hierarquia { margin: 0.75rem 0; }
+#projetos-planejamento-hierarquia, #projetos-doacao-planejamento-hierarquia { margin: 0.75rem 0; }
 .planejamento-gantt {
   margin: 0.75rem 0 1rem;
   border: 1px solid #dce7e0;
@@ -13474,6 +13474,168 @@ div.cem-previa { white-space: normal; }
 .planejamento-filtros-tarefas select { max-inline-size: min(23rem, 50vw); padding: 0.3rem; }
 .planejamento-filtros-tarefas p { margin: 0; font-size: 0.875rem; }
 
+/* Planejamento de Aprovação no layout do Power BI (Nível 2 | Nível 3 | Tarefa, Gantt e Avanço físico). */
+.planejamento-tabela-scroll td.planejamento-nivel { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planejamento-tabela-scroll td.planejamento-nivel:empty { padding-inline: 0.4rem; }
+.planejamento-gantt-pct {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #19784d;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.planejamento-avanco-scroll { overflow-x: auto; border-top: 1px solid #dce7e0; padding: 0.75rem 1rem 1rem; }
+.planejamento-avanco-grafico { position: relative; height: 20rem; }
+#projetos-planejamento-avanco .planejamento-gantt-legenda span:first-child::before,
+#projetos-doacao-planejamento-avanco .planejamento-gantt-legenda span:first-child::before { background: #a8d5ba; }
+#projetos-planejamento-avanco .planejamento-gantt-legenda span:last-child::before,
+#projetos-doacao-planejamento-avanco .planejamento-gantt-legenda span:last-child::before { height: 0.2rem; vertical-align: middle; background: #105436; }
+
+/* Aprovação: botão "Carregar pesos" (planilha PESO_ATIVIDADES_APROVACAO). */
+.aprov-pesos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.aprov-pesos-info { font-size: 0.75rem; color: #52655a; }
+
+/* Resumo do projeto (Aprovação) no layout do Power BI. */
+.resumo-referencia { margin: 0 0 0.6rem; font-size: 0.78rem; font-weight: 700; font-style: italic; color: #0f2a1d; }
+.resumo-grade-topo {
+  display: grid;
+  /* 3 colunas de peso parecido e cards do topo todos na mesma altura (pedido da Isabella, 21/12/2026). */
+  grid-template-columns: minmax(16rem, 1fr) minmax(14rem, 0.95fr) minmax(18rem, 1.15fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+.resumo-grade-meio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: stretch; }
+@media (max-width: 1150px) {
+  .resumo-grade-topo, .resumo-grade-meio { grid-template-columns: 1fr; }
+}
+.resumo-coluna { display: flex; flex-direction: column; gap: 1rem; }
+.resumo-coluna > .resumo-card { margin-bottom: 0; }
+.resumo-coluna { height: 100%; }
+.resumo-coluna > .resumo-card { flex: 1; }
+.resumo-grade-topo > .resumo-card { height: 100%; display: flex; flex-direction: column; }
+.resumo-grade-topo .resumo-card { padding: 0.6rem 0.85rem; }
+.resumo-grade-topo .resumo-card > h3 { margin-bottom: 0.35rem; }
+.resumo-grade-topo, .resumo-coluna { gap: 0.7rem; }
+/* Atividades realizadas e tabelas do meio: scroll interno para não esticar a página toda. */
+.resumo-grade-topo > .resumo-card .resumo-scroll { max-height: none; flex: 1; min-height: 0; }
+.resumo-grade-meio > .resumo-card { height: 100%; display: flex; flex-direction: column; }
+.resumo-grade-meio > .resumo-card .resumo-scroll { flex: 1; min-height: 0; max-height: none; }
+.resumo-card {
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  background: var(--color-white, #fff);
+  border: 1px solid #dce7e0;
+  border-radius: var(--border-radius-md, 8px);
+}
+.resumo-card h3 {
+  margin: 0 0 0.6rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #0f2a1d;
+}
+.resumo-gerais { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.15rem 0.6rem; margin: 0; font-size: 0.76rem; line-height: 1.3; }
+.resumo-gerais dt { text-align: end; font-weight: 700; text-transform: uppercase; color: #1c2e24; }
+.resumo-gerais dd { margin: 0; overflow-wrap: anywhere; }
+.resumo-fin-linha { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; margin: 0.15rem 0; font-size: 0.7rem; }
+.resumo-fin-linha > span:first-child { text-align: end; font-weight: 700; text-transform: uppercase; }
+.resumo-fin-faixa { display: flex; align-items: center; gap: 0.4rem; min-height: 1.1rem; }
+.resumo-fin-faixa i { display: block; height: 1rem; border: 1px solid #333; }
+.resumo-fin-faixa strong { font-weight: 600; white-space: nowrap; }
+.resumo-legenda { margin: 0.4rem 0 0; font-size: 0.62rem; line-height: 1.3; color: #52655a; white-space: pre-line; }
+.resumo-aviso { margin: 0.35rem 0 0; font-size: 0.7rem; color: #64748b; text-align: center; }
+.resumo-nota { margin: 0 0 0.5rem; font-size: 0.7rem; color: #52655a; }
+.resumo-velocimetro { padding-block: 0.45rem; display: flex; flex-direction: column; justify-content: center; }
+.resumo-velocimetro h3 { margin-bottom: 0.1rem; }
+/* 18/12/2026: velocímetros menores para o relatório caber numa página. */
+.resumo-velocimetro svg { display: block; width: 100%; max-width: 15.5rem; margin: 0 auto; overflow: visible; }
+.resumo-velocimetro .resumo-aviso { margin-top: 0.15rem; font-size: 0.62rem; }
+.resumo-scroll { max-height: 24rem; overflow: auto; }
+/* Próximas atividades: sempre com barra de rolagem, acompanha a altura de Previsto x medido. */
+/* A lista não conta na altura da linha: quem manda é Previsto x medido (inteiro); a lista rola por dentro. */
+.resumo-scroll-prox { max-height: 24rem; overflow-y: auto; }
+.resumo-grade-meio .resumo-scroll-prox { flex: 1 1 0; contain: size; min-height: 10rem; max-height: none; overflow-y: auto; }
+@media (max-width: 1150px) { .resumo-grade-meio .resumo-scroll-prox { flex: none; contain: none; max-height: 24rem; } }
+/* Relatório do Resumo (18/12/2026): mês de referência, Análise/Diretoria/Parceiro e PDF. */
+.resumo-relatorio-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; margin: 0 0 0.75rem; }
+.resumo-relatorio-barra label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; font-weight: 600; color: #1c2e24; }
+.resumo-relatorio-barra input, .resumo-relatorio-barra select { height: 2.1rem; padding: 0 0.5rem; border: 1px solid #cfdcd4; border-radius: 6px; font: inherit; font-size: 0.85rem; }
+.resumo-faixa { margin: 0 0 0.75rem; padding: 0.6rem 1rem; background: #3dae7a; color: #fff; font-size: 1.25rem; font-weight: 700; text-align: center; border-radius: 4px; }
+/* Faixa verde congelada: fica no topo enquanto o resumo rola (pedido da Isabella, 18/12/2026). */
+.resumo-faixa { position: sticky; top: 0; z-index: 20; box-shadow: 0 2px 6px rgba(15, 42, 29, 0.18); }
+.resumo-imprimindo .resumo-faixa { position: static; box-shadow: none; }
+.resumo-notas { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: stretch; }
+.resumo-notas[hidden] { display: none; }
+.resumo-notas > .resumo-card { margin: 0; }
+/* Parceiro (21/12/2026): esquerda Informações gerais (na altura do IDP), Observação e Plano de ação, um embaixo do
+   outro; meio IDP sobre IDT; direita Atividades realizadas na altura do conjunto, com rolagem por dentro. */
+@media (min-width: 1151px) {
+  .resumo-modo-parceiro .resumo-grade-topo {
+    grid-template-columns: minmax(16rem, 1fr) minmax(14rem, 0.95fr) minmax(18rem, 1.15fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "gerais ind real" "obs ind real" "plano ind real";
+    align-items: stretch;
+  }
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:first-child,
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-notas:not([hidden]) { display: contents; }
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:first-child > .resumo-card:first-child { grid-area: gerais; }
+  /* IDP e IDT: uma coluna em toda a altura, dividida em duas metades iguais. */
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) { grid-area: ind; height: auto; }
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card { flex: 1 1 0; min-height: 0; }
+  .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card { grid-area: real; height: auto; }
+  .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card .resumo-scroll { flex: 1 1 0; contain: size; min-height: 8rem; }
+  .resumo-modo-parceiro .resumo-notas > .resumo-card:first-child { grid-area: obs; }
+  .resumo-modo-parceiro .resumo-notas > .resumo-card:last-child { grid-area: plano; }
+  .resumo-modo-parceiro .resumo-grade-topo .resumo-card { margin: 0; }
+  .resumo-modo-parceiro .resumo-grade-topo [hidden] { display: none !important; }
+}
+@media (max-width: 1150px) { .resumo-notas { grid-column: auto; grid-template-columns: 1fr; } }
+.resumo-anotacoes { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; }
+/* Número da prioridade à esquerda; linha separando quando há mais de um item. */
+.resumo-anotacoes li { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.4rem 0.2rem; }
+.resumo-anotacoes li + li { border-top: 1px solid #9fb8a8; }
+.resumo-anotacao-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: #1f6b45; color: #fff; font-size: 0.7rem; font-weight: 700; }
+.resumo-anotacoes li > span:last-child { flex: 1; min-width: 0; padding-top: 0.08rem; }
+.resumo-anotacoes li.resumo-anotacao-vazia { display: block; color: #64748b; font-style: italic; border-top: 0; }
+.resumo-imprimindo .resumo-scroll { overflow: hidden; } /* no PDF, as listas longas mostram as primeiras linhas, como no Power BI */
+.resumo-imprimindo .resumo-gantt-grade, .resumo-imprimindo .planejamento-gantt-faixa { overflow: visible; }
+.resumo-tabela { width: 100%; border-collapse: collapse; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.resumo-tabela th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: 0.4rem 0.5rem;
+  background: #1f6b45;
+  color: #fff;
+  font-weight: 700;
+  text-align: start;
+}
+.resumo-tabela td { padding: 0.3rem 0.5rem; border-bottom: 1px solid #edf2ee; }
+.resumo-tabela tbody tr:nth-child(even) { background: #f7faf8; }
+.resumo-tabela tbody tr:hover { background: #e7f6ee; }
+.resumo-tabela td:first-child { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resumo-tabela .is-num { text-align: end; white-space: nowrap; }
+.resumo-tabela .is-center { text-align: center; white-space: nowrap; }
+.resumo-dif-neg { background: #fff3b0; font-weight: 700; }
+.resumo-barra { display: flex; align-items: center; gap: 0.35rem; min-width: 6.5rem; }
+.resumo-barra i { display: block; height: 0.8rem; min-width: 1px; background: #b5b5b5; }
+.resumo-barra.is-medido i { background: #2e9e68; }
+.resumo-barra span { white-space: nowrap; }
+.resumo-marco { display: inline-block; width: 0.7rem; height: 0.7rem; border: 2px solid #2e9e68; border-radius: 50%; vertical-align: middle; }
+.resumo-marco.is-feito { background: #2e9e68; }
+.resumo-gantt { overflow-x: auto; border-top: 1px solid #dce7e0; }
+.resumo-gantt-grade { position: relative; min-width: 64rem; }
+.resumo-gantt-barra { background: #b9e2cb; }
+.resumo-gantt-barra span { background: #2e9e68; }
+.resumo-gantt-rotulo { font-weight: 600; color: #1c2e24; }
+.resumo-gantt-camada { position: absolute; inset-block: 0; inset-inline: calc(20rem + 0.5rem) 1rem; pointer-events: none; }
+.resumo-gantt-hoje { position: absolute; inset-block: 0; border-inline-start: 2px dashed #111; }
+
 /* Orçamento de Aprovação */
 .orcamento-visao {
   display: grid;
@@ -13523,6 +13685,124 @@ div.cem-previa { white-space: normal; }
 @media (max-width: 760px) {
   .orcamento-visao { grid-template-columns: 1fr; }
   .orcamento-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Aprovação: cabeçalho do painel Gerenciamento de Projetos, no layout do Power BI. */
+.aprov-painel-topo {
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid var(--color-primary, #105436);
+}
+.aprov-painel-titulo {
+  margin: 0 0 0.6rem;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #0f2a1d;
+}
+.aprov-painel-abas { justify-content: center; margin-bottom: 0.9rem; }
+.aprov-painel-abas .ml-tab { text-transform: uppercase; letter-spacing: 0.03em; }
+.aprov-painel-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.aprov-painel-filtros .form-group { margin: 0; flex: 0 1 30rem; min-width: min(20rem, 100%); }
+.aprov-painel-filtros select { width: 100%; background: #fffbea; }
+.aprov-painel-atualizado { margin: 0; font-size: 0.78rem; font-style: italic; color: #52655a; }
+.aprov-painel-vazio {
+  padding: 2rem 1.25rem;
+  text-align: center;
+  color: #52655a;
+  background: var(--color-white, #fff);
+  border: 1px dashed #c8ddcf;
+  border-radius: var(--border-radius-md, 8px);
+}
+.aprov-painel-vazio h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--color-primary, #105436); }
+.aprov-painel-vazio p { margin: 0; }
+
+/* Consolidado de Aprovação no layout do Power BI. */
+.consol-barra { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+.consol-status { margin: 0; font-size: 0.8rem; color: #52655a; }
+.consol-topo { display: grid; grid-template-columns: minmax(10rem, 0.7fr) minmax(16rem, 1.2fr) minmax(0, 2.2fr); gap: 1rem; align-items: stretch; }
+.consol-topo > .resumo-card { margin-bottom: 1rem; }
+.consol-cartoes { display: flex; flex-direction: column; gap: 1rem; margin-bottom: 1rem; }
+.consol-cartao { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; margin: 0; text-align: center; }
+.consol-cartao strong { font-size: 2.2rem; line-height: 1.1; color: #0f2a1d; }
+.consol-cartao span { font-size: 0.85rem; text-transform: uppercase; color: #1c2e24; }
+.consol-grafico { position: relative; height: 11rem; }
+.consol-scroll { max-height: min(40rem, 70vh); }
+/* Última tabela do Consolidado: todos os itens na página, sem rolagem vertical (21/12/2026). */
+.consol-scroll.consol-inteira { max-height: none; overflow-y: visible; overflow-x: auto; }
+.consol-tabela td:nth-child(3) { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.consol-tabela td:first-child { max-width: none; font-weight: 700; white-space: nowrap; }
+.consol-tabela tr.consol-grupo-aprovacao + tr:not(.consol-grupo-aprovacao),
+.consol-tabela tr.consol-grupo-standby + tr:not(.consol-grupo-standby),
+.consol-tabela tr.consol-grupo-obra + tr:not(.consol-grupo-obra),
+.consol-tabela tr.consol-grupo-doacao + tr:not(.consol-grupo-doacao) { border-top: 2px solid #9fb8aa; }
+.consol-feito { background: #c6ead6; }
+.consol-aviso { color: #64748b; font-style: italic; }
+.consol-bom { background: #c6ead6; font-weight: 700; }
+.consol-atencao { background: #fff3b0; font-weight: 700; }
+.consol-ruim { background: #f8c9c9; font-weight: 700; }
+.consol-barra-pct { position: relative; min-width: 5rem; height: 1rem; background: #f1f5f3; }
+.consol-barra-pct i { position: absolute; inset-block: 0; inset-inline-start: 0; background: #b5b5b5; }
+.consol-barra-pct.is-medido i { background: #4fb88b; }
+.consol-barra-pct span { position: relative; display: block; padding-inline-end: 0.3rem; text-align: end; line-height: 1rem; }
+.consol-areas tr.consol-areas-grupo td { font-weight: 700; background: #e7f3ec; }
+.consol-areas tr.consol-areas-total td { font-weight: 700; background: #5f6b64; color: #fff; }
+.consol-areas td:first-child { white-space: nowrap; max-inline-size: 22rem; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1150px) { .consol-topo { grid-template-columns: 1fr; } }
+
+/* Orçamento de Aprovação no layout do Power BI (velocímetro, cartões, colunas por etapa e comparativo). */
+.orc-pbi-grade {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1.1fr) minmax(11rem, 0.75fr) minmax(0, 3fr);
+  grid-template-areas: "tend kpis cols" "comp comp cols";
+  gap: 1rem;
+  margin-block: 1rem;
+  align-items: stretch;
+}
+.orc-pbi-tendencia { grid-area: tend; margin: 0; }
+.orc-pbi-tendencia > .resumo-card { height: 100%; margin: 0; }
+#projetos-orcamento-limpar-etapa[hidden], #projetos-doacao-orcamento-limpar-etapa[hidden] { display: none; }
+.orc-pbi-kpis { grid-area: kpis; }
+.orc-pbi-kpis > div { text-align: center; }
+.orc-pbi-kpis .orc-pbi-desvio { color: #e08a4f; }
+.orc-pbi-colunas { grid-area: cols; display: flex; flex-direction: column; }
+.orc-pbi-colunas-area { position: relative; flex: 1; min-height: 22rem; }
+.orc-pbi-legenda span:nth-child(1)::before { background: #4a86c8; }
+.orc-pbi-legenda span:nth-child(2)::before { background: #e08a4f; }
+.orc-pbi-legenda span:nth-child(3)::before { background: #9aa6b2; }
+.orc-pbi-comparativo { grid-area: comp; margin: 0; }
+.orc-pbi-comp-topo { text-align: center; font-size: 0.8rem; font-weight: 700; margin-bottom: 0.3rem; }
+.orc-pbi-comp-linha { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; margin: 0.35rem 0; font-size: 0.72rem; }
+.orc-pbi-comp-linha > span:first-child { font-weight: 700; text-transform: uppercase; }
+.orc-pbi-comp-faixa { display: block; min-height: 1.1rem; color: #64748b; }
+.orc-pbi-comp-faixa i {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 1.15rem;
+  padding-inline: 0.4rem;
+  color: #fff;
+  font-style: normal;
+}
+.orc-pbi-comp-faixa b { font-size: 0.68rem; font-weight: 600; white-space: nowrap; }
+/* Comprometidos no Orçamento (18/12/2026): item clicável, item escolhido, previsões e desvios negativos. */
+.orcamento-matriz tr.orcamento-clicavel { cursor: pointer; }
+.orcamento-matriz tr.is-selecionado > td, .orcamento-matriz tr.is-selecionado > th { background: #e3f1e9 !important; }
+.orcamento-matriz td.orcamento-negativo { color: #c0392b; }
+.orcamento-documentos tr.orcamento-previsao td { color: #64748b; font-style: italic; }
+.orcamento-documentos tfoot th, .orcamento-documentos tfoot td { font-weight: 700; }
+.orc-pbi-comp-faixa i { min-width: max-content; }
+@media (max-width: 1150px) {
+  .orc-pbi-grade { grid-template-columns: 1fr; grid-template-areas: "tend" "kpis" "cols" "comp"; }
 }
 
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */

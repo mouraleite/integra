@@ -76,6 +76,8 @@ const rotas = {
   "central-email-ia": require("./_lib/central-email-ia"),
   // Book de resultados: PowerPoint → PDF pelo Microsoft 365 (confere o login dentro da própria rota).
   "book-pdf": require("./_lib/book-pdf"),
+  // Anotações dos parceiros (lista InformacoesParceiros do SharePoint) para o relatório de Parceiro do Resumo (Projetos).
+  "parceiros-anotacoes": require("./_lib/parceiros-anotacoes"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
   // Protegido pelo id da vistoria + conferências na própria rota (status, caminho das fotos, limite por IP).
   "vistoria-publica": require("./_lib/vistoria-publica"),
@@ -157,7 +159,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia", "parceiros-anotacoes"
 ]);
 
 module.exports.config = {
