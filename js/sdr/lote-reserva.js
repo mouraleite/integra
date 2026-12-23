@@ -16,30 +16,62 @@
   const hojeIso = () => { const d = new Date(Date.now() - 3 * 3600e3); return d.toISOString().slice(0, 10); };
   const somaDias = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const DIAS_TODOS = 2;
+  const iniciais = (n) => String(n || "?").trim().split(/\s+/).filter(Boolean).map((p) => p[0]).filter((c, i, a) => i === 0 || i === a.length - 1).join("").toUpperCase().slice(0, 2) || "?";
+  const ehCelular = () => window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+  const diasAte = (iso) => { if (!iso) return null; return Math.round((new Date(String(iso).slice(0, 10) + "T12:00:00Z") - new Date(hojeIso() + "T12:00:00Z")) / 864e5); };
   const idTag = (tipo, id) => tipo === "cv" ? `<span class="lr-id cv">ID CV ${esc(id)}</span>` : `<span class="lr-id">ID Sienge ${esc(id)}</span>`;
 
   const CSS = `
-.lr-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px}
-.lr-pop{background:#fff;border-radius:14px;width:min(620px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.25)}
-.lr-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:16px 18px;border-bottom:1px solid #e2e8f0}
-.lr-cab strong{color:#105436;font-size:1.05rem}.lr-cab p{margin:3px 0 0;color:#64748b;font-size:.82rem}
-.lr-corpo{padding:14px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px}
-.lr-rod{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0}
+.lr-ov{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px)}
+.lr-pop{background:#fff;border-radius:16px;width:min(600px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(15,23,42,.3);overflow:hidden;font-size:.9rem}
+.lr-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 18px 14px;background:linear-gradient(135deg,#f0fdf4,#fff);border-bottom:1px solid #e2e8f0}
+.lr-cab-l{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.lr-ic{flex:none;width:42px;height:42px;border-radius:12px;background:#105436;color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.25rem}
+.lr-cab strong{display:block;color:#0f172a;font-size:1.08rem;line-height:1.25}.lr-cab strong em{font-style:normal;color:#105436}
+.lr-emp{color:#334155;font-weight:600;font-size:.84rem;margin-top:2px}
+.lr-cai{display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:.74rem;font-weight:700;padding:2px 9px;border-radius:999px;background:#fef9c3;color:#854d0e}.lr-cai.urg{background:#ffedd5;color:#c2410c}
+.lr-cab p{margin:3px 0 0;color:#64748b;font-size:.82rem}
+.lr-corpo{padding:14px 18px;overflow:auto;display:flex;flex-direction:column;gap:14px;flex:1;min-height:0}
+.lr-info{display:flex;gap:8px;align-items:flex-start;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 11px;font-size:.8rem;color:#475569}
+.lr-passo{display:flex;flex-direction:column;gap:8px}
+.lr-passo-t{display:flex;align-items:center;gap:8px;font-weight:700;color:#0f172a;font-size:.88rem}
+.lr-passo-t i{font-style:normal;width:22px;height:22px;border-radius:50%;background:#105436;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.74rem}
+.lr-passo-t i.ok{background:#16a34a}
+.lr-rod{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid #e2e8f0;background:#fff}
+.lr-rod small{color:#64748b;font-size:.78rem;margin-right:auto}
+.lr-rod .btn{min-height:42px;padding:8px 18px;font-weight:700;border-radius:10px}
 .lr-lbl{font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
-.lr-busca{display:flex;gap:8px}.lr-busca input{flex:1}
-.lr-sug{display:flex;flex-direction:column;border:1px solid #e2e8f0;border-radius:8px;max-height:180px;overflow:auto}
-.lr-sug button{text-align:left;border:0;background:#fff;padding:7px 10px;cursor:pointer;font-size:.85rem;border-bottom:1px solid #f1f5f9}.lr-sug button:hover{background:#f0fdf4}
-.lr-msg{font-size:.78rem;color:#64748b}.lr-erro{color:#b91c1c;font-size:.82rem;font-weight:600}
-.lr-cli{display:flex;justify-content:space-between;align-items:center;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;font-size:.88rem}
-.lr-id{display:inline-flex;font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#e0f2fe;color:#075985;margin-left:4px;white-space:nowrap}.lr-id.cv{background:#ede9fe;color:#5b21b6}
-.lr-fila{border:1px solid #e2e8f0;border-radius:8px}.lr-fila div{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid #f1f5f9;font-size:.84rem}.lr-fila div:last-child{border-bottom:0}
-.lr-fila small{color:#64748b}.lr-x{border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;font-size:.75rem;padding:2px 8px;cursor:pointer}
-.lr-dois{display:grid;grid-template-columns:1fr 170px;gap:10px}
+.lr-pop .form-control{min-height:42px;border-radius:10px;font-size:.9rem;width:100%;box-sizing:border-box}
+.lr-busca{display:flex;gap:8px}.lr-campo{position:relative;flex:1}
+.lr-campo::before{content:"🔍";position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:.85rem;opacity:.6;pointer-events:none}
+.lr-campo input{padding-left:34px}
+.lr-busca .btn{min-height:42px;border-radius:10px;padding:0 16px;font-weight:700}
+.lr-ajuda{font-size:.74rem;color:#64748b;line-height:1.35}
+.lr-sug{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.lr-sug button{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:10px;padding:9px 11px;cursor:pointer;font-size:.86rem;font-weight:600;color:#0f172a}
+.lr-sug button:hover{background:#f0fdf4;border-color:#86efac}
+.lr-msg{font-size:.8rem;color:#64748b}.lr-erro{color:#b91c1c;font-size:.82rem;font-weight:600;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:7px 10px}
+.lr-av{flex:none;width:34px;height:34px;border-radius:50%;background:#dcfce7;color:#166534;font-weight:800;font-size:.78rem;display:inline-flex;align-items:center;justify-content:center}
+.lr-cli{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f0fdf4;border:1px solid #86efac;border-radius:12px;padding:10px 12px}
+.lr-cli-n{display:flex;align-items:center;gap:10px;min-width:0}.lr-cli-n b{display:block;color:#0f172a}
+.lr-id{display:inline-flex;font-size:.68rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#e0f2fe;color:#075985;white-space:nowrap}.lr-id.cv{background:#ede9fe;color:#5b21b6}
+.lr-fila{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}.lr-fila > div{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 11px;border-bottom:1px solid #f1f5f9;font-size:.84rem}.lr-fila > div:last-child{border-bottom:0}
+.lr-fila-n{display:flex;align-items:center;gap:9px;min-width:0}.lr-fila .lr-av{width:28px;height:28px;font-size:.7rem;background:#ede9fe;color:#5b21b6}
+.lr-fila small{color:#64748b}.lr-x{border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:8px;font-size:.76rem;font-weight:600;padding:4px 10px;cursor:pointer;flex:none}
+.lr-dois{display:grid;grid-template-columns:1fr 180px;gap:10px}
+@media (max-width:640px){
+.lr-ov{align-items:flex-end;padding:0}
+.lr-pop{width:100%;max-height:92dvh;border-radius:18px 18px 0 0;animation:lrSobe .2s ease-out}
+.lr-dois{grid-template-columns:1fr}
+.lr-rod{flex-direction:column;align-items:stretch}.lr-rod small{margin:0;text-align:center}.lr-rod .btn{width:100%}
+.lr-cab{padding:14px 14px 12px}.lr-corpo{padding:12px 14px}.lr-rod{padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+}
+@keyframes lrSobe{from{transform:translateY(24px)}to{transform:none}}
 .lr-selo{display:inline-flex;align-items:center;gap:3px;font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#ede9fe;color:#5b21b6;white-space:nowrap}
 .lr-selo.sep{background:#fef3c7;color:#92400e}
-.lr-al{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.lr-al{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:6px}
 .lr-al-lote{font-weight:700;color:#105436}.lr-al-btns{display:flex;gap:6px;flex-wrap:wrap}
-.lr-al-btns button{border:1px solid #cbd5e1;background:#fff;border-radius:7px;padding:5px 10px;font-size:.8rem;cursor:pointer;font-weight:600}
+.lr-al-btns button{border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:8px 12px;font-size:.82rem;min-height:38px;cursor:pointer;font-weight:600}
 .lr-al-btns .ok{background:#105436;border-color:#105436;color:#fff}.lr-al-btns .no{color:#b91c1c;border-color:#fecaca}
 `;
   const css = () => { if (!document.getElementById("lr-css")) { const s = document.createElement("style"); s.id = "lr-css"; s.textContent = CSS; document.head.appendChild(s); } };
@@ -88,23 +120,30 @@
       if (!ov) { ov = document.createElement("div"); ov.id = "lr-ov"; ov.className = "lr-ov"; document.body.appendChild(ov); }
       const L = this.doLote(c.enterprise_id, c.unidade), eu = usuario().email;
       const sep = c.tipo === "separado";
-      const filaHtml = L.length ? `<div><div class="lr-lbl">${sep ? "Reservas deste lote" : "Já na fila de espera deste lote"}</div><div class="lr-fila">${L.map((x) => `<div><span><b>${esc(x.interessado_nome || "")}</b>${idTag(x.interessado_tipo, x.interessado_id)}<br><small>${x.tipo === "separado" ? "Separado" : "Interesse"} · ${esc(x.operador_nome || x.operador_email)} · até ${esc(dataBr(x.ate))}${x.status === "avisado" ? " · <b style='color:#166534'>lote voltou</b>" : ""}</small></span>${String(x.operador_email).toLowerCase() === eu || ehAdmin() ? `<button type="button" class="lr-x" data-lrcanc="${esc(x.id)}">Cancelar</button>` : ""}</div>`).join("")}</div></div>` : "";
-      const sugHtml = F.sug.length ? `<div class="lr-sug">${F.sug.map((s, i) => `<button type="button" data-lrsug="${i}">${s.lead ? idTag("cv", s.idlead) : idTag("sienge", s.id)} ${esc(s.lead ? s.nome : s.name)}</button>`).join("")}</div>` : "";
-      ov.innerHTML = `<div class="lr-pop" role="dialog" aria-modal="true">
-        <div class="lr-cab"><div><strong>${sep ? "Separar o lote " : "Fila de espera do lote "}${esc(c.unidade)}</strong>
-          <p>${esc(c.empreendimento || c.enterprise_id)}${!sep && c.data_cair ? " · pode cair em " + esc(dataBr(c.data_cair)) : ""}. ${sep ? "O lote fica separado no Integra para o interessado (nada vai para o CV)." : "Quando o lote voltar ao estoque, você recebe um aviso na tela e por e-mail."}</p></div>
+      // 23/12/2026: visual novo (cabeçalho com o lote, passos, cartões; no celular sobe de baixo).
+      const filaHtml = L.length ? `<div class="lr-passo"><div class="lr-lbl">${sep ? "Reservas deste lote" : "Já na fila de espera"} (${L.length})</div><div class="lr-fila">${L.map((x) => `<div><span class="lr-fila-n"><span class="lr-av">${esc(iniciais(x.interessado_nome))}</span><span><b>${esc(x.interessado_nome || "")}</b> ${idTag(x.interessado_tipo, x.interessado_id)}<br><small>${x.tipo === "separado" ? "Separado" : "Interesse"} · ${esc(x.operador_nome || x.operador_email)} · até ${esc(dataBr(x.ate))}${x.status === "avisado" ? " · <b style='color:#166534'>lote voltou</b>" : ""}</small></span></span>${String(x.operador_email).toLowerCase() === eu || ehAdmin() ? `<button type="button" class="lr-x" data-lrcanc="${esc(x.id)}">Cancelar</button>` : ""}</div>`).join("")}</div></div>` : "";
+      const sugHtml = F.sug.length ? `<div class="lr-sug">${F.sug.map((s, i) => { const n = s.lead ? s.nome : s.name; return `<button type="button" data-lrsug="${i}"><span class="lr-av">${esc(iniciais(n))}</span><span style="flex:1;min-width:0">${esc(n)}</span>${s.lead ? idTag("cv", s.idlead) : idTag("sienge", s.id)}</button>`; }).join("")}</div>` : "";
+      const fd = !sep && c.data_cair ? diasAte(c.data_cair) : null;
+      const caiHtml = !sep && c.data_cair ? `<span class="lr-cai${fd != null && fd <= 7 ? " urg" : ""}">⏱ Pode cair em ${esc(dataBr(c.data_cair).slice(0, 5))}${fd != null ? (fd <= 0 ? " · já pode" : ` · em ${fd} dia${fd > 1 ? "s" : ""}`) : ""}</span>` : "";
+      ov.innerHTML = `<div class="lr-pop" role="dialog" aria-modal="true" aria-label="${sep ? "Separar o lote" : "Fila de espera do lote"} ${esc(c.unidade)}">
+        <div class="lr-cab"><div class="lr-cab-l"><span class="lr-ic">${sep ? "📌" : "⏳"}</span><div><strong>${sep ? "Separar" : "Fila de espera"} · <em>Lote ${esc(c.unidade)}</em></strong>
+          <div class="lr-emp">${esc(c.empreendimento || c.enterprise_id)}</div>${caiHtml}</div></div>
           <button type="button" class="btn btn-fechar" data-lrfechar>Fechar</button></div>
-        <div class="lr-corpo">${filaHtml}
-          <div><div class="lr-lbl">Interessado</div>
-            ${F.cli ? `<div class="lr-cli"><span><b>${esc(F.cli.nome)}</b>${idTag(F.cli.tipo, F.cli.id)}</span><button type="button" class="lr-x" data-lrtroca>Trocar</button></div>`
-              : `<div class="lr-busca"><input id="lr-q" class="form-control" placeholder="Cliente do Sienge: nome, CPF/CNPJ ou código · Lead do CV: #nº, e-mail ou telefone" value="${esc(F.q)}"><button type="button" class="btn btn-primary" data-lrbusca>Buscar</button></div>${sugHtml}${F.msg ? `<div class="lr-msg">${esc(F.msg)}</div>` : ""}`}</div>
-          <div class="lr-dois"><div><div class="lr-lbl">Observação</div><input id="lr-obs" class="form-control" maxlength="300" placeholder="Ex.: quer esquina, vai pagar à vista" value="${esc(F.obs || "")}"></div>
-            <div><div class="lr-lbl">${sep ? "Separado até" : "Interesse até"}</div><input id="lr-ate" type="date" class="form-control" value="${esc(F.ate)}" min="${hojeIso()}"></div></div>
+        <div class="lr-corpo">
+          <div class="lr-info"><span>${sep ? "📌" : "🔔"}</span><span>${sep ? "O lote fica separado só no Integra (nada vai para o CV), por até 3 dias." : "Quando o lote voltar ao estoque, você recebe o aviso na tela e por e-mail."}</span></div>
+          ${filaHtml}
+          <div class="lr-passo"><div class="lr-passo-t"><i class="${F.cli ? "ok" : ""}">${F.cli ? "✓" : "1"}</i>Quem é o interessado?</div>
+            ${F.cli ? `<div class="lr-cli"><span class="lr-cli-n"><span class="lr-av">${esc(iniciais(F.cli.nome))}</span><span><b>${esc(F.cli.nome)}</b>${idTag(F.cli.tipo, F.cli.id)}</span></span><button type="button" class="lr-x" data-lrtroca>Trocar</button></div>`
+              : `<div class="lr-busca"><div class="lr-campo"><input id="lr-q" class="form-control" type="search" enterkeyhint="search" placeholder="Nome, CPF/CNPJ ou nº do lead" value="${esc(F.q)}" autocomplete="off"></div><button type="button" class="btn btn-primary" data-lrbusca>Buscar</button></div>
+                <div class="lr-ajuda">Cliente do Sienge: nome, CPF/CNPJ ou código · Lead do CV: #nº, e-mail ou telefone</div>${sugHtml}${F.msg ? `<div class="lr-msg">${esc(F.msg)}</div>` : ""}`}</div>
+          <div class="lr-passo"><div class="lr-passo-t"><i>2</i>Detalhes</div>
+            <div class="lr-dois"><div><div class="lr-lbl">Observação (opcional)</div><input id="lr-obs" class="form-control" maxlength="300" placeholder="Ex.: quer esquina, vai pagar à vista" value="${esc(F.obs || "")}"></div>
+            <div><div class="lr-lbl">${sep ? "Separado até" : "Interesse até"}</div><input id="lr-ate" type="date" class="form-control" value="${esc(F.ate)}" min="${hojeIso()}"></div></div></div>
           ${F.erro ? `<div class="lr-erro">${esc(F.erro)}</div>` : ""}
         </div>
-        <div class="lr-rod"><button type="button" class="btn btn-primary" data-lrsalva ${F.cli && !F.salvando ? "" : "disabled"}>${F.salvando ? "Gravando…" : sep ? "Separar o lote" : "Colocar na fila de espera"}</button></div></div>`;
+        <div class="lr-rod">${F.cli ? "" : `<small>Escolha o interessado para continuar</small>`}<button type="button" class="btn btn-primary" data-lrsalva ${F.cli && !F.salvando ? "" : "disabled"}>${F.salvando ? "Gravando…" : sep ? "📌 Separar o lote" : "⏳ Colocar na fila de espera"}</button></div></div>`;
       const q = ov.querySelector("#lr-q");
-      if (q) { q.oninput = () => { F.q = q.value; }; q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscar(); } }; setTimeout(() => q.focus(), 0); }
+      if (q) { q.oninput = () => { F.q = q.value; }; q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscar(); } }; if (!ehCelular()) setTimeout(() => q.focus(), 0); }
       const obs = ov.querySelector("#lr-obs"); if (obs) obs.oninput = () => { F.obs = obs.value; };
       const ate = ov.querySelector("#lr-ate"); if (ate) ate.onchange = () => { F.ate = ate.value; };
       ov.onclick = async (ev) => {
@@ -179,11 +218,11 @@
       if (!ov) { ov = document.createElement("div"); ov.id = "lr-aviso"; ov.className = "lr-ov"; document.body.appendChild(ov); }
       const eu = usuario().email;
       ov.innerHTML = `<div class="lr-pop" role="dialog" aria-modal="true">
-        <div class="lr-cab"><div><strong>🔔 Lote voltou ao estoque</strong><p>${lista.length === 1 ? "O lote que você reservou está disponível de novo." : lista.length + " lotes reservados estão disponíveis de novo."} Fale com o interessado.</p></div>
+        <div class="lr-cab"><div class="lr-cab-l"><span class="lr-ic">🔔</span><div><strong>Lote voltou ao estoque</strong><p>${lista.length === 1 ? "O lote que você reservou está disponível de novo." : lista.length + " lotes reservados estão disponíveis de novo."} Fale com o interessado.</p></div></div>
           <button type="button" class="btn btn-fechar" data-lrdep>Fechar</button></div>
         <div class="lr-corpo">${lista.map((a) => `<div class="lr-al">
           <div class="lr-al-lote">🏡 ${esc(a.empreendimento || a.enterprise_id)} · lote ${esc(a.unidade)}</div>
-          <div><b>${esc(a.interessado_nome || "")}</b>${idTag(a.interessado_tipo, a.interessado_id)}${a.obs ? ` <small style="color:#475569">· ${esc(a.obs)}</small>` : ""}</div>
+          <div class="lr-cli-n"><span class="lr-av">${esc(iniciais(a.interessado_nome))}</span><span><b>${esc(a.interessado_nome || "")}</b> ${idTag(a.interessado_tipo, a.interessado_id)}${a.obs ? `<br><small style="color:#475569">${esc(a.obs)}</small>` : ""}</span></div>
           <small style="color:#64748b">Reservado por ${esc(a.operador_nome || a.operador_email)} em ${esc(dataBr(a.criado_em))}${String(a.operador_email).toLowerCase() !== eu ? ` · <b style="color:#92400e">sem decisão há mais de ${DIAS_TODOS} dias</b>` : ""}</small>
           <div class="lr-al-btns"><button type="button" class="ok" data-lrseg="${esc(a.id)}">Vou seguir com o interessado</button><button type="button" class="no" data-lrdesc="${esc(a.id)}">Não tenho mais interesse</button></div></div>`).join("")}</div>
         <div class="lr-rod"><button type="button" class="btn btn-outline" data-lrdep>Decidir depois</button></div></div>`;

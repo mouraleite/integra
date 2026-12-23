@@ -56,12 +56,13 @@
   };
   const CSS = `
 #${ROOT} { display: flex; flex-direction: column; gap: 14px; }
-#${ROOT} .sp-cair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+#${ROOT} .sp-cair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; align-items: stretch; }
 #${ROOT} .sp-cair-emp { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
-#${ROOT} .sp-cair-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+#${ROOT} .sp-cair-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; min-height: 22px; }
+#${ROOT} .sp-cair-cab b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #${ROOT} .sp-cair-cab b { color: #0f172a; font-size: .9rem; }
 #${ROOT} .sp-cair-cab small { color: #64748b; font-size: .75rem; white-space: nowrap; }
-#${ROOT} .sp-cair-int { display: inline-block; margin: 0 0 6px; font-size: .75rem; color: #105436; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; padding: 1px 8px; }
+#${ROOT} .sp-cair-int { display: inline-block; margin: 0; font-size: .72rem; font-weight: 700; color: #105436; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; padding: 1px 8px; }
 #${ROOT} .sp-cair-emp table { width: 100%; }
 #${ROOT} .sp-cair-tr { cursor: pointer; }
 #${ROOT} .sp-topo2 { display: flex; flex-direction: column; gap: 12px; }
@@ -82,14 +83,18 @@
 #${ROOT} .sp-lotes-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 #${ROOT} .sp-lotes-cab h3 { margin: 0; }
 #${ROOT} .sp-fechar-emp { padding: 3px 12px; font-size: .78rem; }
-#${ROOT} .sp-cair-emp { min-width: 0; }
+#${ROOT} .sp-cair-emp { min-width: 0; display: flex; flex-direction: column; }
+#${ROOT} .sp-cair-tab td { vertical-align: middle; height: 34px; line-height: 20px; }
+#${ROOT} .sp-cair-tab .sp-mot { display: block; width: fit-content; line-height: 20px; padding: 0 7px; transform: translateY(-2px); }
+#${ROOT} .sp-vermais { align-self: flex-start; }
+#${ROOT} .sp-cair-tab td:first-child { line-height: 1.2; }
 #${ROOT} .sp-cair-tab { table-layout: fixed; width: 100%; }
 #${ROOT} .sp-cair-tab th, #${ROOT} .sp-cair-tab td { padding: 6px 6px; overflow: hidden; }
 #${ROOT} .sp-cair-tab th:nth-child(1) { width: 26%; } #${ROOT} .sp-cair-tab th:nth-child(2) { width: 27%; } #${ROOT} .sp-cair-tab th:nth-child(3) { width: 23%; } #${ROOT} .sp-cair-tab th:nth-child(4) { width: 24%; }
 #${ROOT} .sp-cair-tab td { font-size: .8rem; white-space: nowrap; text-overflow: ellipsis; }
 #${ROOT} .sp-cair-tab td:first-child { white-space: normal; }
 #${ROOT} .sp-cair-tab .lr-selo { font-size: .66rem; margin-top: 2px; }
-#${ROOT} .sp-mot { display: inline-block; font-size: .7rem; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 1px 6px; }
+#${ROOT} .sp-mot { display: inline-block; vertical-align: middle; line-height: 1.5; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: .7rem; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 1px 6px; }
 #${ROOT} .sp-cair-fim { white-space: nowrap; text-align: right; }
 #${ROOT} .sp-mais-int { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin-left: 4px; border-radius: 50%; background: #105436; color: #fff; font-size: .8rem; font-weight: 800; opacity: .25; }
 #${ROOT} .sp-cair-tr:hover .sp-mais-int { opacity: 1; }
@@ -121,7 +126,11 @@
 #${ROOT} .sp-chip em { font-style: normal; font-weight: 800; margin-left: 3px; }
 #${ROOT} .sp-emps { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 #${ROOT} .sp-emp .sp-cid { display: block; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: #64748b; font-weight: 700; margin-top: 4px; }
-#${ROOT} .sp-emp .sp-nome { display: block; font-size: .86rem; font-weight: 700; color: #0f172a; line-height: 1.25; min-height: 2.5em; }
+#${ROOT} .sp-emp .sp-nome { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .86rem; font-weight: 700; color: #0f172a; line-height: 1.25; min-height: 2.5em; }
+#${ROOT} .sp-emp .sp-ft { margin-top: auto; padding-top: 6px; }
+#${ROOT} .sp-emp .sp-cid b { display: inline; font-size: inherit; color: #105436; }
+#${ROOT} .sp-emp .sp-emp-cair { align-self: flex-start; }
+#${ROOT} .sp-emp .sp-emp-cair.vazio { visibility: hidden; }
 #${ROOT} .sp-emp .sp-pb { height: 5px; border-radius: 99px; background: #e2e8f0; margin-top: 8px; overflow: hidden; }
 #${ROOT} .sp-emp .sp-pb i { display: block; height: 100%; background: #1b8253; }
 #${ROOT} .sp-emp .sp-ft { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -138,7 +147,7 @@
 #${ROOT} details.sp-mais summary { cursor: pointer; color: #105436; font-size: .8rem; font-weight: 700; margin-top: 8px; }
 #${ROOT} .sp-lote span.sp-preco { display: inline-block; margin-top: 3px; background: #105436; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; }
 #${ROOT} .sp-lote.sem { background: #f8fafc; border-color: #e2e8f0; }
-#${ROOT} .sp-emp { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+#${ROOT} .sp-emp { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 132px; }
 #${ROOT} .sp-emp:hover { border-color: #1b8253; }
 #${ROOT} .sp-emp.on { border: 2px solid #105436; background: #f0f9f4; }
 #${ROOT} .sp-emp b { display: block; color: #0f172a; font-size: .9rem; }
@@ -600,8 +609,7 @@
         const itens = g.itens.slice().sort((a, b) => a.faltam - b.faltam);
         const vis = todos ? itens : itens.slice(0, MAX);
         return `<div class="sp-cair-emp">
-          <div class="sp-cair-cab"><b>${esc(this.nomeCair(g))}</b><small>${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
-          ${n ? `<span class="sp-cair-int">${n} na fila de espera do empreendimento</span>` : ""}
+          <div class="sp-cair-cab"><b>${esc(this.nomeCair(g))}</b><small>${n ? `<span class="sp-cair-int" title="Interessados na fila de espera do empreendimento">👤 ${n} na fila</span> · ` : ""}${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
           <table class="cc-table sp-cair-tab"><thead><tr><th>Unidade</th><th>Motivo</th><th>Cai em</th><th></th></tr></thead><tbody>
           ${vis.map((it) => { const sr = LR ? LR.selo(g.empId, it.unidade) : ""; return `<tr class="sp-cair-tr" data-lrcair="${esc(g.empId)}" data-lrun="${esc(it.unidade)}" data-lrdt="${esc(it.data || "")}" data-lremp="${esc(this.nomeCair(g))}" title="Clique para colocar um interessado na fila de espera deste lote"><td><b>${esc(it.unidade)}</b>${sr ? "<br>" + sr : ""}</td><td><span class="sp-mot">${esc(it.motivos.join(" + "))}</span></td><td>${br(it.data)}</td><td class="sp-cair-fim">${selo(it.faltam)}<span class="sp-mais-int" title="Pôr um interessado na fila de espera">＋</span></td></tr>`; }).join("")}
           </tbody></table>
@@ -658,7 +666,7 @@
                 <span class="sp-cid">${esc(cid)}${misto && x.fonte === "Sienge" ? ` · <b title="Este empreendimento não tem unidades no CV: os lotes vêm do Sienge">Sienge</b>` : ""}</span><span class="sp-nome">${esc(nomeEmp(nome))}</span>
                 <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>de ${x.total}</small></div>
                 <div class="sp-pb"><i style="width:${x.total ? Math.max(2, Math.round(x.lotes.length / x.total * 100)) : 0}%"></i></div>
-                ${nc ? `<span class="sp-emp-cair" title="Lotes deste empreendimento que podem voltar ao estoque em 30 dias">⚠ ${nc} pode${nc === 1 ? "" : "m"} cair</span>` : ""}</button>`; }).join("")}</div>`}
+                ${nc ? `<span class="sp-emp-cair" title="Lotes deste empreendimento que podem voltar ao estoque em 30 dias">⚠ ${nc} pode${nc === 1 ? "" : "m"} cair</span>` : `<span class="sp-emp-cair vazio" aria-hidden="true">·</span>`}</button>`; }).join("")}</div>`}
         </div>
         ${e ? `<div class="sp-dois">
           <div class="sp-card sp-lotes-card"><div class="sp-lotes-cab"><h3>${esc(e.nome)} <small class="sp-cont">${e.lotes.length} disponíve${e.lotes.length === 1 ? "l" : "is"}</small></h3><button type="button" class="btn btn-outline sp-fechar-emp" data-empfechar>Fechar</button></div>
