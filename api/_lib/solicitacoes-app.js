@@ -287,6 +287,9 @@ async function acao(db, corpo, quem, deps) {
     const n = await db.from("cliente_pedidos").select("*").eq("id", p.id).maybeSingle();
     return Object.assign({ ok: !!o.gravado, erro: o.erro || "" }, { pedido: n && n.data });
   }
+  // 23/12/2026: equipe encerra o pedido de cadastro ou reenvia o termo que falhou na Clicksign.
+  if (corpo.acao === "cadastro-cancelar") return require("./cliente-cadastro-bot").equipeCancelar(corpo.id, corpo.motivo, quem);
+  if (corpo.acao === "cadastro-reenviar") return require("./cliente-cadastro-bot").equipeReenviar(corpo.id, quem);
   const a = String(corpo.acao || "");
   const hoje = (deps && deps.hoje) || todayIsoSP();
   if (a === "pedido") {

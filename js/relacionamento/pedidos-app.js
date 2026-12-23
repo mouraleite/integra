@@ -117,7 +117,9 @@
       const img = (a) => /\.(jpe?g|png)$/i.test(a.caminho || "") ? `<a href="${esc(linkArq(a))}" target="_blank" rel="noopener"><img src="${esc(linkArq(a))}" alt="${esc(a.nome)}" loading="lazy"></a>` : `<a class="pa-pdf" href="${esc(linkArq(a))}" target="_blank" rel="noopener">📄 ${esc(a.nome || "Arquivo")}</a>`;
       const st = p.status || "novo";
       const acoes = d.fluxo
-        ? (d.etapa === "assinado" ? `<button type="button" class="btn btn-primary" data-pa-acao="cadastro-gravar">💾 Gravar no Sienge</button>` : "")
+        ? ((d.erroEnvio && ["assinatura", "assinado", "sienge", "cancelado", "expirado", "concluido"].indexOf(d.etapa) < 0 ? `<button type="button" class="btn btn-outline" data-pa-acao="cadastro-reenviar">Reenviar termo</button>` : "")
+          + (["cancelado", "expirado", "concluido", "sienge"].indexOf(d.etapa) < 0 && st !== "recusado" && st !== "concluido" ? `<button type="button" class="btn btn-outline" data-pa-acao="cadastro-cancelar">Cancelar pedido</button>` : "")
+          + (d.etapa === "assinado" ? `<button type="button" class="btn btn-primary" data-pa-acao="cadastro-gravar">💾 Gravar no Sienge</button>` : ""))
         : p.tipo === "documento" && !d.envelopeId
         ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="concluido">Concluir com resposta</button><button type="button" class="btn btn-primary" data-pa-acao="liberar">${d.modo === "assinatura" ? "✍️ Validar e enviar para assinatura" : "✅ Liberar ao cliente"}</button>`
         : p.tipo === "registro"
@@ -227,6 +229,20 @@
       const falha = (t) => { er.hidden = false; er.textContent = t; };
       const agora = new Date().toISOString();
       let upd;
+      if (acao === "cadastro-cancelar" || acao === "cadastro-reenviar") {
+        if (acao === "cadastro-cancelar" && txt.length < 5) return falha("Escreva no campo de resposta o motivo para o cliente (ex.: comprovante ilegível).");
+        const pergunta = acao === "cadastro-cancelar" ? "Encerrar este pedido? O cliente recebe o motivo no app." : "Reenviar o termo pela Clicksign para o e-mail que o cliente confirmou?";
+        const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
+        if (!ok) return;
+        const rot = bt.textContent; bt.disabled = true; bt.textContent = "Aguarde…";
+        try {
+          const j = await apiSol(acao === "cadastro-cancelar" ? { acao, id: p.id, motivo: txt } : { acao, id: p.id });
+          if (j.pedido) Object.assign(p, j.pedido);
+          if (j.ok === false) { bt.disabled = false; bt.textContent = rot; return falha("A Clicksign recusou: " + (j.erro || "erro") + ". Envie à mão."); }
+          this.fechar(); this.pintar();
+        } catch (e) { bt.disabled = false; bt.textContent = rot; falha(e.message || String(e)); }
+        return;
+      }
       if (acao === "cadastro-gravar") {
         bt.disabled = true; bt.textContent = "Gravando…";
         try {

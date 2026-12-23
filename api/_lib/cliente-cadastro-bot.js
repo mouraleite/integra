@@ -361,7 +361,7 @@ async function enviarTermo(s, p, email) {
   } catch (e) {
     const m = String((e && e.message) || e).slice(0, 200);
     console.warn("[cadastro-bot] termo/Clicksign: " + m);
-    det = Object.assign({}, det, { erroEnvio: m });
+    det = Object.assign({}, det, { erroEnvio: m, emailTermo: email });
     await gravarPedido(p, det, "novo", { mensagem: F.NOME_FLUXO[det.fluxo] + ": o termo não foi enviado pela Clicksign (" + m + "). Enviar à mão." });
     return { ok: false, texto: "Recebi tudo. Nossa equipe vai enviar o termo para você assinar." };
   }
@@ -469,7 +469,55 @@ async function expirar(o) {
     await push(p.cpf, "Prazo encerrado", "O prazo da " + F.NOME_FLUXO[det.fluxo].toLowerCase() + " terminou. Se ainda quiser, peça de novo ao assistente.");
     n++;
   }
+  // 23/12/2026: pedido parado numa etapa do cliente (código, canais, ciência...) há mais de 3 dias também encerra,
+  // senão ele bloqueia um novo pedido do mesmo tipo.
+  const LIMITE_PARADO = 3 * 864e5;
+  const DO_CLIENTE = ["pedido", "comprovante", "canais", "codigo", "ciencia"];
+  for (const p of (r && r.data) || []) {
+    const det = p.detalhe || {};
+    if (!F.FLUXOS.includes(det.fluxo) || !DO_CLIENTE.includes(det.etapa)) continue;
+    if (det.erroEnvio) continue; // termo que falhou na Clicksign fica com a equipe
+    const ultimo = Date.parse(p.atualizado_em || p.criado_em || "");
+    if (!Number.isFinite(ultimo) || ((o && o.agora) || Date.now()) - ultimo <= LIMITE_PARADO) continue;
+    await gravarPedido(p, F.avancar(Object.assign({}, det, { motivo: "sem resposta do cliente" }), "expirado", "Sem resposta do cliente há mais de 3 dias."), "recusado",
+      { respondido_em: new Date().toISOString(), resposta: "Encerramos o pedido porque ficou parado mais de 3 dias. Se ainda quiser, peça de novo ao assistente." });
+    await push(p.cpf, "Pedido encerrado", "A " + F.NOME_FLUXO[det.fluxo].toLowerCase() + " ficou parada mais de 3 dias e foi encerrada. Se ainda quiser, peça de novo ao assistente.");
+    n++;
+  }
   return { expirados: n };
+}
+
+/* ---------- ações da equipe (Pedidos do app, rota solicitacoes-app) ---------- */
+async function lerPedidoEquipe(id) {
+  const r = await supabaseAdmin().from(TAB).select("*").eq("id", String(id || "")).maybeSingle();
+  const p = r && r.data;
+  if (!p || !p.detalhe || !F.FLUXOS.includes(p.detalhe.fluxo)) throw erro("Pedido não encontrado.", 404);
+  return p;
+}
+/** Equipe encerra o pedido com motivo (qualquer etapa antes da gravação no Sienge). */
+async function equipeCancelar(id, motivo, quem) {
+  const p = await lerPedidoEquipe(id);
+  const det = p.detalhe;
+  const m = String(motivo || "").trim().slice(0, 300);
+  if (m.length < 5) throw erro("Escreva o motivo para o cliente.");
+  if (!ABERTAS.includes(det.etapa) || det.etapa === "sienge") throw erro("Este pedido não pode mais ser cancelado (etapa: " + F.nomeEtapa(det.fluxo, det.etapa) + ").");
+  const atual = await gravarPedido(p, F.avancar(Object.assign({}, det, { motivo: m, canceladoPor: quem }), "cancelado", "Cancelado pela equipe: " + m), "recusado",
+    { respondido_em: new Date().toISOString(), resposta: "Pedido encerrado: " + m, atendido_por: quem });
+  await push(p.cpf, "Pedido encerrado", "A " + F.NOME_FLUXO[det.fluxo].toLowerCase() + " foi encerrada pela equipe: " + m);
+  return { ok: true, pedido: atual };
+}
+/** Equipe reenvia o termo quando a Clicksign falhou (pedido voltou para a equipe com "Enviar à mão"). */
+async function equipeReenviar(id, quem) {
+  const p = await lerPedidoEquipe(id);
+  const det = p.detalhe;
+  if (!det.erroEnvio || ["assinatura", "assinado", "sienge"].includes(det.etapa) || !ABERTAS.includes(det.etapa)) throw erro("Este pedido não está esperando o reenvio do termo.");
+  const email = det.emailTermo;
+  if (!email) throw erro("O e-mail do termo não ficou registrado neste pedido. Envie o termo à mão pela Clicksign.");
+  const limpo = Object.assign({}, p, { detalhe: Object.assign({}, det, { erroEnvio: null, reenviadoPor: quem }) });
+  const o = await enviarTermo({ cpf: p.cpf, nome: p.cliente, customer_ids: [p.customer_id] }, limpo, email);
+  const n = await supabaseAdmin().from(TAB).select("*").eq("id", p.id).maybeSingle();
+  if (o && o.ok) await supabaseAdmin().from(TAB).update({ status: "em_atendimento", atendido_por: quem }).eq("id", p.id);
+  return { ok: !!(o && o.ok), erro: o && o.ok ? "" : ((n && n.data && n.data.detalhe && n.data.detalhe.erroEnvio) || "a Clicksign recusou de novo"), pedido: n && n.data };
 }
 
 /** Ações da rota /api/cliente (sessão do cliente). */
@@ -506,4 +554,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-Object.assign(module.exports, { acao, ACOES, assinado, gravar, expirar, partesDoCliente, _teste: { textoTermo, pdfHistorico, conferirCodigo, arquivo, juntarComprovantePdf } });
+Object.assign(module.exports, { acao, ACOES, assinado, gravar, expirar, equipeCancelar, equipeReenviar, partesDoCliente, _teste: { textoTermo, pdfHistorico, conferirCodigo, arquivo, juntarComprovantePdf } });
