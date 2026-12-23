@@ -1,5 +1,5 @@
-/* 23/12/2026: Ficha do cliente — Modelo 43 ("Cartões com sombra · Gestão de contrato") como ABA DE TESTE.
-   Só o ADMINISTRADOR PRINCIPAL vê a aba "Ficha nova (teste)". A ficha atual continua igual para todos.
+/* 23/12/2026: Ficha do cliente — Modelo 43 ("Cartões com sombra · Gestão de contrato") em validação.
+   Só o ADMINISTRADOR PRINCIPAL escolhe o modelo novo (no botão Detalhes ou na chave no topo da ficha; FichaModelo abaixo). A ficha atual continua igual para todos.
    Usa só o que a ficha já carregou (AppState e os campos da aba Contrato de Venda): nenhuma chamada nova ao
    Sienge ou ao CV e nenhuma gravação. Os botões da "Gestão de contrato" chamam as funções que já existem. */
 (function () {
@@ -383,12 +383,133 @@
 
   window.FichaNova = FichaNova;
 
-  // A aba aparece quando a ficha abre (e some para quem não é o administrador principal).
+  /* 23/12/2026: modelo da ficha (novo × antigo) escolhido no botão "Detalhes", só para o ADMINISTRADOR PRINCIPAL.
+     A escolha fica neste navegador (localStorage) e a chave no topo da ficha troca na hora. Os demais perfis
+     continuam com a ficha atual, sem pergunta e sem chave. */
+  const CHAVE = "crm_ficha_modelo";
+  const FichaModelo = {
+    pode() { return FichaNova.pode(); },
+    escolha() { try { return localStorage.getItem(CHAVE) === "novo" ? "novo" : "antigo"; } catch (e) { return "antigo"; } },
+    gravar(m) { try { localStorage.setItem(CHAVE, m === "novo" ? "novo" : "antigo"); } catch (e) {} },
+
+    /** Botão Detalhes: o adm principal escolhe o modelo; os demais abrem direto. */
+    detalhes(abrir, ...args) {
+      if (typeof abrir !== "function") return;
+      if (!this.pode()) return abrir(...args);
+      this.perguntar().then((m) => {
+        if (!m) return;
+        this.gravar(m);
+        const r = abrir(...args);
+        Promise.resolve(r).finally(() => this.aplicar(true));
+      });
+    },
+
+    perguntar() {
+      return new Promise((ok) => {
+        const atual = this.escolha();
+        const ov = document.createElement("div");
+        ov.style.cssText = "position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+        const bt = (m, rot, sub) => `<button type="button" data-fm="${m}" style="flex:1;padding:14px 12px;border-radius:10px;cursor:pointer;text-align:left;border:2px solid ${m === atual ? "#105436" : "#d6e2da"};background:${m === atual ? "#ecfdf3" : "#fff"};">
+          <b style="display:block;font-size:14px;color:#105436;">${rot}${m === atual ? " · última escolha" : ""}</b><small style="color:#6b8474;">${sub}</small></button>`;
+        ov.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:12px;width:100%;max-width:460px;box-shadow:0 18px 40px rgba(0,0,0,.22);padding:20px;">
+          <b style="font-size:15px;color:#1c2e24;">Abrir a ficha em qual modelo?</b>
+          <p style="margin:6px 0 14px;font-size:12px;color:#6b8474;">Só o administrador principal vê esta escolha. Dentro da ficha, a chave no topo troca de modelo.</p>
+          <div style="display:flex;gap:10px;">${bt("antigo", "Modelo antigo", "Ficha atual, com as abas")}${bt("novo", "Modelo novo", "Modelo 43, em validação")}</div>
+          <div style="text-align:right;margin-top:14px;"><button type="button" data-fm="" style="background:#f37021;color:#fff;border:0;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer;">Fechar</button></div></div>`;
+        const fim = (m) => { document.removeEventListener("keydown", tecla); ov.remove(); ok(m); };
+        const tecla = (e) => { if (e.key === "Escape") fim(""); else if (e.key === "Enter") fim(atual); };
+        ov.addEventListener("click", (e) => { const b = e.target.closest("[data-fm]"); if (b) fim(b.getAttribute("data-fm")); else if (e.target === ov) fim(""); });
+        document.addEventListener("keydown", tecla);
+        document.body.appendChild(ov);
+        const foco = ov.querySelector(`[data-fm="${atual}"]`); if (foco) foco.focus();
+      });
+    },
+
+    /** Põe a chave no topo da ficha e mostra o modelo escolhido. */
+    aplicar(abrindo) {
+      const view = document.getElementById("view-customer-details");
+      const abas = document.querySelector(".ficha-contrato-tabs");
+      if (!view || !abas) return;
+      if (!document.getElementById("fm-css")) {
+        const st = document.createElement("style"); st.id = "fm-css";
+        st.textContent = `#view-customer-details.fn-modo-novo .ficha-contrato-tabs{display:none!important;}
+          .fm-chave{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px;font-size:12px;color:#6b8474;}
+          .fm-chave .fm-seg{display:inline-flex;border:1px solid #105436;border-radius:999px;overflow:hidden;}
+          .fm-chave .fm-seg button{border:0;background:#fff;color:#105436;padding:4px 14px;font-size:12px;font-weight:700;cursor:pointer;}
+          .fm-chave .fm-seg button.on{background:#105436;color:#fff;}
+          .fm-chave .fm-volta{border:0;background:none;color:#c2410c;font-weight:700;cursor:pointer;font-size:12px;}`;
+        document.head.appendChild(st);
+      }
+      let ch = document.getElementById("fm-chave");
+      if (!this.pode()) {
+        if (ch) ch.remove();
+        view.classList.remove("fn-modo-novo");
+        const pane = document.getElementById("tab-ficha-nova");
+        if (pane && pane.style.display !== "none" && typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-contrato");
+        return;
+      }
+      if (!ch) { ch = document.createElement("div"); ch.id = "fm-chave"; ch.className = "fm-chave"; abas.parentNode.insertBefore(ch, abas); }
+      const m = this.escolha();
+      const pane = document.getElementById("tab-ficha-nova");
+      const foraDaNova = m === "novo" && pane && pane.style.display === "none" && !abrindo;
+      ch.innerHTML = `<span>Modelo da ficha:</span><span class="fm-seg"><button type="button" data-fmc="antigo" class="${m === "antigo" ? "on" : ""}">Antigo</button><button type="button" data-fmc="novo" class="${m === "novo" ? "on" : ""}">Novo</button></span>
+        ${foraDaNova ? `<button type="button" class="fm-volta" data-fmc="novo">‹ Voltar à ficha nova</button>` : ""}`;
+      ch.querySelectorAll("[data-fmc]").forEach((b) => { b.onclick = () => { this._forcarAte = 0; this.gravar(b.getAttribute("data-fmc")); this.aplicar(true); this._forcarAte = 0; }; });
+      if (!abrindo) return;
+      if (m === "novo") {
+        view.classList.add("fn-modo-novo");
+        this._forcarAte = Date.now() + 20000;
+        if (typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-ficha-nova");
+        FichaNova.render();
+        this.vigiar();
+      } else {
+        view.classList.remove("fn-modo-novo");
+        if (pane && pane.style.display !== "none" && typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-contrato");
+      }
+    },
+
+    /** A ficha carrega parcelas e números aos poucos: redesenha o modelo novo quando chegam (até 40 s). */
+    vigiar() {
+      clearInterval(this._t);
+      const marca = () => { const A = window.AppState || {}; const i = A.currentContractInstallments; return [A.selectedCustomerId, A.selectedSaleId, Array.isArray(i) ? i.length : -1, i && i[0] && i[0].installmentSituation, (window.AppState || {}).currentContractKpis ? 1 : 0, txt("det-name"), txt("score-points")].join("|"); };
+      let antes = marca(), n = 0;
+      this._t = setInterval(() => {
+        n++;
+        const pane = document.getElementById("tab-ficha-nova");
+        if (n > 57 || this.escolha() !== "novo" || !pane || pane.style.display === "none") { clearInterval(this._t); return; }
+        const agora = marca();
+        if (agora !== antes) { antes = agora; FichaNova.render(); }
+      }, 700);
+    }
+  };
+  window.FichaModelo = FichaModelo;
+
+  // Ao abrir, a ficha atual leva para a aba Contrato (ou Cobrança judicial) quando termina de carregar: no modelo
+  // novo, nos primeiros segundos depois de abrir, volta para a ficha nova. Cliques do usuário em outras abas seguem normais.
+  const trocarOriginal = window.switchCustomerTab;
+  if (typeof trocarOriginal === "function") {
+    window.switchCustomerTab = function (tabId) {
+      const r = trocarOriginal.apply(this, arguments);
+      if ((tabId === "tab-contrato" || tabId === "tab-cobranca-judicial") && FichaModelo._forcarAte > Date.now()
+        && FichaModelo.escolha() === "novo" && FichaModelo.pode()) {
+        trocarOriginal("tab-ficha-nova");
+        FichaNova.render();
+      }
+      return r;
+    };
+  }
+
+  // Ao abrir a ficha: aplica o modelo escolhido (o adm principal vê a chave); ao trocar de aba, atualiza o "Voltar à ficha nova".
   document.addEventListener("DOMContentLoaded", () => {
     const view = document.getElementById("view-customer-details");
-    FichaNova.atualizarBotao();
-    if (view && typeof MutationObserver === "function") {
-      new MutationObserver(() => { if (view.style.display !== "none") FichaNova.atualizarBotao(); }).observe(view, { attributes: true, attributeFilter: ["style"] });
-    }
+    if (!view || typeof MutationObserver !== "function") return;
+    let visivel = view.style.display !== "none";
+    new MutationObserver(() => {
+      const v = view.style.display !== "none";
+      if (v && !visivel) setTimeout(() => FichaModelo.aplicar(true), 0);
+      visivel = v;
+    }).observe(view, { attributes: true, attributeFilter: ["style"] });
+    const pane = document.getElementById("tab-ficha-nova");
+    if (pane) new MutationObserver(() => { if (view.style.display !== "none") FichaModelo.aplicar(false); }).observe(pane, { attributes: true, attributeFilter: ["style"] });
   });
 })();

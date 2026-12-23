@@ -353,7 +353,7 @@ window.MAPA_PROCESSOS_BASE = {
      "nome": "Gerar boleto da parcela do mês (a vencer)",
      "objetivo": "Entregar ao cliente o boleto da parcela que vence no mês quando o Sienge ainda não tem 2ª via.",
      "gatilho": "manual",
-     "onde": "Ficha do cliente › Simulação de vencidas › Parcela do mês (a vencer) / Ficha nova (teste) › Extrato › Boleto do mês",
+     "onde": "Ficha do cliente › Simulação de vencidas › Parcela do mês (a vencer) / Ficha do cliente no modelo novo (Detalhes › Modelo novo) › Extrato › Boleto do mês",
      "quem": "Operador de cobrança",
      "etapas": [
       {
@@ -423,11 +423,13 @@ window.MAPA_PROCESSOS_BASE = {
       "Só a parcela que vence no mês atual, de hoje em diante",
       "Sub judice não gera boleto",
       "Com 2ª via existente não gera outro",
-      "Só com clique e confirmação do operador"
+      "Só com clique e confirmação do operador",
+      "Modelo novo da ficha: só ADMINISTRADOR PRINCIPAL, escolhido no botão Detalhes ou na chave no topo da ficha"
      ],
      "origem": [
       "js/cobranca/boleto-mes.js: BoletoMes.gerar",
-      "js/nucleo/sienge-api.js: registerPrepaymentSlip"
+      "js/nucleo/sienge-api.js: registerPrepaymentSlip",
+      "js/cobranca/ficha-nova.js"
      ],
      "ligacoes": [
       {

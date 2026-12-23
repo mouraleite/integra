@@ -15192,7 +15192,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <button class="btn btn-secondary btn-sm" data-customer-id="${client.customerId}" data-title="${rawTitleNumber}" data-name="${(client.customerName || '').replace(/"/g, '&quot;')}" data-unit="${(client.unitName || '').replace(/"/g, '&quot;')}" data-cc="${String(typeof getPrimaryCostCenter === 'function' ? getPrimaryCostCenter(client.costCenterId) : (client.costCenterId || '')).replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
               <i data-lucide="file-text" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Extrato
             </button>
-            <button class="btn btn-primary btn-sm" onclick="viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
+            <button class="btn btn-primary btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(viewCustomerCard, ${client.customerId}, ${client.saleId}) : viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
               <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Detalhes
             </button>
           </td>
@@ -15760,7 +15760,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
               <button class="btn btn-secondary btn-sm" data-customer-id="${client.customerId}" data-title="${rawTitleNumber}" data-name="${(client.customerName || '').replace(/"/g, '&quot;')}" data-unit="${(client.unitName || '').replace(/"/g, '&quot;')}" data-cc="${String(typeof getPrimaryCostCenter === 'function' ? getPrimaryCostCenter(client.costCenterId) : (client.costCenterId || '')).replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
                 <i data-lucide="file-text" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Extrato
               </button>
-              <button class="btn btn-primary btn-sm" onclick="viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
+              <button class="btn btn-primary btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(viewCustomerCard, ${client.customerId}, ${client.saleId}) : viewCustomerCard(${client.customerId}, ${client.saleId})" style="padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
                 <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Detalhes
               </button>
             </div>
@@ -41526,7 +41526,7 @@ async function _loadZeroPaidTab_Impl() {
         <button class="btn btn-secondary btn-sm" data-customer-id="${client.customerId}" data-title="${rawTitleNumber}" data-name="${(client.customerName || '').replace(/"/g, '&quot;')}" data-unit="${(client.unitName || '').replace(/"/g, '&quot;')}" data-cc="${String(typeof getPrimaryCostCenter === 'function' ? getPrimaryCostCenter(client.costCenterId) : (client.costCenterId || '')).replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
           <i data-lucide="file-text" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Extrato
         </button>
-        <button class="btn btn-primary btn-sm" onclick="viewCustomerCard(${client.customerId}, ${client.saleId})" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
+        <button class="btn btn-primary btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(viewCustomerCard, ${client.customerId}, ${client.saleId}) : viewCustomerCard(${client.customerId}, ${client.saleId})" style="margin-right: 4px; padding: 2px 6px; font-size: 0.7rem; line-height: 1.2;">
           <i data-lucide="eye" style="width: 14px; height: 14px; margin-right: 2px; vertical-align: middle;"></i> Detalhes
         </button>
       </td>
@@ -59015,7 +59015,7 @@ window.searchRelacionamento = async function() {
             <button data-rel-key="${signalKey}" class="btn btn-secondary btn-sm" data-customer-id="${r.openCustomerId || customerId}" data-title="${r.titulo || ''}" data-name="${(r.nome || '').replace(/"/g, '&quot;')}" data-unit="${(r.unidade || '').replace(/"/g, '&quot;')}" data-cc="${String((r.unidade || '').split(' - ')[0] || '').replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
               <i data-lucide="file-text" style="width:14px;height:14px; margin-right:4px;"></i> Extrato
             </button>
-            <button data-rel-key="${signalKey}" class="btn btn-sm" onclick="openCustomerFromRelacionamento('${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}')" style="background: var(--color-primary); color: white; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; font-size: 0.75rem;">
+            <button data-rel-key="${signalKey}" class="btn btn-sm" onclick="window.FichaModelo ? FichaModelo.detalhes(openCustomerFromRelacionamento, '${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}') : openCustomerFromRelacionamento('${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}')" style="background: var(--color-primary); color: white; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; font-size: 0.75rem;">
               <i data-lucide="eye" style="width:14px;height:14px; margin-right:4px;"></i> Detalhes
             </button>
           </td>
