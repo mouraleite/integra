@@ -16,8 +16,18 @@ module.exports = async function handler(req, res) {
     if (!email) return json(res, 401, { erro: "Faça login no Integra." });
     const cad = await cadastrosAtivos(email);
     if (!(Array.isArray(cad) && cad.some((x) => ehPerfilAdmin(x.perfil || x.profile_name)))) return json(res, 403, { erro: "Só o administrador vê a saúde das rotinas." });
+    if (String(req.method || "").toUpperCase() === "POST") {
+      let b = req.body;
+      if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = {}; } }
+      b = b || {};
+      const chave = String(b.chave || "").slice(0, 120);
+      if (b.acao !== "silenciar" || !chave || !RS.crons().has(chave)) return json(res, 400, { erro: "Pedido inválido." });
+      const r = await RS.silenciar(chave, b.ligado !== false);
+      return json(res, 200, { ok: true, silenciadas: r.itens });
+    }
     const lista = await RS.avaliar();
-    return json(res, 200, { agora: new Date().toISOString(), lista });
+    const silenciadas = await RS.silenciadasHoje().catch(() => ({}));
+    return json(res, 200, { agora: new Date().toISOString(), lista, silenciadas });
   } catch (e) {
     console.error("[rotinas-saude] " + e.message);
     return json(res, 500, { erro: "Não consegui ler as rotinas." });
