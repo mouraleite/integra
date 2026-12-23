@@ -26,7 +26,9 @@ const PADRAO = {
   interno: {
     nome: "Integra",
     saudacao: "Oi, {nome}! Em que posso te ajudar?",
-    voz: "pt-BR-AntonioNeural", velocidade: 5, respostaEmAudio: true
+    voz: "pt-BR-AntonioNeural", velocidade: 5, respostaEmAudio: true,
+    // 23/12/2026: app de gestão sai sozinho depois desse tempo sem uso (vistoria-app/app.js).
+    sessaoInativaMin: 30
   },
   tempos: {
     chatInativoMin: 10,
@@ -59,6 +61,7 @@ const FAIXAS = {
   "assistente.mensagensDia": [1, 200],
   "voz.velocidade": [-30, 30],
   "interno.velocidade": [-30, 30],
+  "interno.sessaoInativaMin": [5, 480],
   "voz.maxAudioSeg": [10, 180],
   "tempos.chatInativoMin": [2, 120],
   "tempos.avisoAntesMin": [0, 30],

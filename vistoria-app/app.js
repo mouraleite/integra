@@ -258,6 +258,38 @@
     telaEntrar();
   }
 
+  /* 23/12/2026: sessão parada no app de gestão. Sem tocar no app pelo tempo configurado (Integra › Configurações ›
+     App › Assistente interno › Segurança do app de gestão; padrão 30 min), a sessão termina por segurança e o app volta
+     para a tela de entrada. Vale também ao reabrir o app depois desse tempo. Quem acaba de voltar do login não sai. */
+  const CHAVE_USO_G = "integra-gestao-uso-v1", CHAVE_INAT_G = "integra-gestao-inativo-min";
+  let inativoMin = 30;
+  try { const n = Number(localStorage.getItem(CHAVE_INAT_G)); if (n >= 5 && n <= 480) inativoMin = n; } catch (e) {}
+  let usoGravadoG = 0;
+  function marcarUsoG(forcar) {
+    const t = Date.now();
+    if (!forcar && t - usoGravadoG < 5000) return;
+    usoGravadoG = t;
+    try { localStorage.setItem(CHAVE_USO_G, String(t)); } catch (e) {}
+  }
+  function sessaoParadaG() {
+    let u = 0; try { u = Number(localStorage.getItem(CHAVE_USO_G)) || 0; } catch (e) {}
+    return !!u && Date.now() - u > inativoMin * 60000;
+  }
+  async function lerInatividade() {
+    try {
+      const r = await window.sb.from("configuracoes").select("valor").eq("chave", "app_cliente_config").maybeSingle();
+      const v = r && r.data && r.data.valor;
+      const n = Number(v && v.interno && v.interno.sessaoInativaMin);
+      if (n >= 5 && n <= 480) { inativoMin = n; try { localStorage.setItem(CHAVE_INAT_G, String(n)); } catch (e) {} }
+    } catch (e) { /* fica o último valor lido ou o padrão */ }
+  }
+  async function sairPorInatividade() {
+    await sair();
+    telaEntrar("Sua sessão terminou depois de " + inativoMin + " min sem uso, por segurança. Entre de novo.");
+  }
+  ["pointerdown", "keydown", "touchstart", "scroll", "input"].forEach((ev) => window.addEventListener(ev, () => { if (estado.usuario) marcarUsoG(); }, { passive: true, capture: true }));
+  setInterval(() => { if (estado.usuario && sessaoParadaG()) sairPorInatividade(); }, 15000);
+
   /** Cadastro de usuários do Integra (tabela usuarios no Supabase; antes config/crm_users).
       null = sem token do banco (não cadastrado/inativo); undefined = token ok, mas linha não encontrada. */
   async function lerUsuario(email) {
@@ -1311,6 +1343,10 @@
       if (typeof msalApp.initialize === "function") await msalApp.initialize();
       const resp = await msalApp.handleRedirectPromise();
       estado.conta = (resp && resp.account) || msalApp.getAllAccounts()[0] || null;
+      // Voltou agora do login: começa a contar a inatividade do zero. Reabriu o app depois do tempo: entra de novo.
+      if (resp && resp.account) marcarUsoG(true);
+      else if (estado.conta && sessaoParadaG()) { await sairPorInatividade(); return; }
+      else if (estado.conta) marcarUsoG(true);
       mostrarGestao();
     } catch (e) {
       const msg = String((e && (e.errorMessage || e.message)) || e);
@@ -1358,6 +1394,7 @@
           try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
         } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
       }
+      lerInatividade();
       try { await Promise.race([carregarPrefServidor(), new Promise((r) => setTimeout(r, 2500))]); } catch (e) {}
       const mods = liberados();
       if (!mods.length) {

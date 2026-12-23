@@ -155,6 +155,9 @@
       { t: "Voz do assistente interno", ic: "🔊", larga: true, resumo: (r) => nomeVoz(r.interno.voz) + " · " + (r.interno.velocidade > 0 ? "+" : "") + r.interno.velocidade + "%", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes", g: "interno" }] },
       { t: "Áudio", ic: "🎙️", resumo: (r) => r.interno.respostaEmAudio ? "Responde em áudio" : "Só texto", itens: [
         { g: "interno", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando a pessoa fala no microfone, a resposta também vem falada." }
+      ] },
+      { t: "Segurança do app de gestão", ic: "🔐", resumo: (r) => "sai após " + r.interno.sessaoInativaMin + " min sem uso", d: "Vale para todo o app de gestão (funcionários e parceiros), não só para o Pergunte.", itens: [
+        { g: "interno", k: "sessaoInativaMin", rot: "Encerrar a sessão sem uso depois de", tipo: "num", un: "min", ajuda: "Sem tocar no app por esse tempo, ele volta para a tela de entrada e pede o login de novo. Entre 5 e 480 minutos." }
       ] }
     ],
     // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
