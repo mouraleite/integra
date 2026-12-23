@@ -10853,6 +10853,83 @@ window.cancelamentoGuardarDocsESeguir = function(customerId, saleId) {
   window.abrirCancelamentoContrato(customerId, saleId);
 };
 
+/* 23/12/2026: títulos de IPTU do cancelamento que não terminaram (título não criado ou anexo faltando). Ficam em
+   configuracoes iptu_pendentes/<título> e aparecem numa faixa na Avaliação do cancelamento, com "Retomar". */
+window.iptuPendentesFaixa = async function() {
+  const el = document.getElementById("iptu-pend-faixa");
+  if (!el || !window.IptuCancelamento || !window.IptuCancelamento.listarPendentes) return;
+  let L = [];
+  try { L = await window.IptuCancelamento.listarPendentes(); } catch (e) { return; }
+  if (!L.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div style="margin:12px 18px 0;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <span style="flex:1;min-width:200px;font-size:0.82rem;color:#7c2d12;"><b>${L.length === 1 ? "1 título de IPTU pendente" : L.length + " títulos de IPTU pendentes"}</b> de cancelamentos anteriores (título não criado ou anexo faltando).</span>
+    <button type="button" class="btn btn-outline btn-sm" onclick="window.iptuPendentesAbrir()">Ver e retomar</button></div>`;
+};
+
+window.iptuPendentesAbrir = async function() {
+  const IC = window.IptuCancelamento;
+  const esc = window.cancelContratoEsc;
+  let L = [];
+  try { L = await IC.listarPendentes(); } catch (e) { if (window.showToast) window.showToast("Não consegui ler os pendentes: " + e.message, "error"); return; }
+  const velho = document.getElementById("iptu-pend-pop"); if (velho) velho.remove();
+  const pop = document.createElement("div");
+  pop.id = "iptu-pend-pop";
+  pop.style.cssText = "position:fixed;inset:0;background:rgba(12,41,29,0.55);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;";
+  const linha = function(g) {
+    const f = IC.faltandoDe(g), st = g.estado || {}, c = g.client || {}, sid = esc(c.saleId);
+    return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#f8fafc;" data-iptu-sale="${sid}">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b style="font-size:0.88rem;color:#0f172a;">Título ${sid} · ${esc(IC.descricao(c.costCenterId, c.unitName))}</b>
+        <small style="color:#64748b;">${esc(String(g.atualizadoEm || "").slice(0, 10).split("-").reverse().join("/"))}${g.por ? " · " + esc(String(g.por).split("@")[0]) : ""}</small></div>
+      <div style="font-size:0.8rem;color:#475569;margin-top:4px;">IPTU ${esc(window.cancelamentoDinheiro(g.iptu && g.iptu.valor))} · vence ${esc(String((g.iptu || {}).vencimento || "").split("-").reverse().join("/"))} ·
+        ${st.billId ? "título a pagar <b>" + esc(st.billId) + "</b> criado" : "<b style='color:#b91c1c'>título a pagar ainda não criado</b>"}${st.followup === "faltou" ? " · <b style='color:#9a3412'>Follow-up CND: faltou</b>" : ""}</div>
+      ${f.arquivos.length ? `<div style="margin-top:8px;display:grid;gap:6px;">${f.arquivos.map(function(a) { return `<label style="font-size:0.76rem;font-weight:700;color:#334155;">${esc(a.nome)} (faltou)<input type="file" data-iptu-arq="${esc(a.k)}" accept=".pdf,application/pdf,image/*" style="display:block;width:100%;margin-top:3px;font-size:0.8rem;"></label>`; }).join("")}</div>` : ""}
+      ${f.outros.length ? `<ul style="margin:8px 0 0;padding-left:18px;font-size:0.76rem;color:#9a3412;">${f.outros.map(function(x) { return "<li>" + esc(x) + "</li>"; }).join("")}</ul>` : ""}
+      <p data-iptu-st style="margin:6px 0 0;min-height:1em;font-size:0.78rem;color:#475569;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button type="button" class="btn btn-outline btn-sm" data-iptu-tirar="${sid}">Tirar da lista</button>
+        <button type="button" class="btn btn-primary btn-sm" data-iptu-retomar="${sid}">Retomar</button></div></div>`;
+  };
+  pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(640px,100%);max-height:88vh;overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+    <div style="background:#105436;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <div style="color:#fff;font-size:0.95rem;font-weight:800;">Títulos de IPTU pendentes</div>
+      <button type="button" class="btn btn-fechar" data-iptu-fechar>Fechar</button></div>
+    <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;">
+      <p style="margin:0;font-size:0.78rem;color:#475569;">O contrato já foi cancelado. Retomar procura o título no Sienge antes de criar (não duplica) e anexa só o que faltou. Escolha de novo os arquivos marcados como "faltou".</p>
+      ${L.length ? L.map(linha).join("") : `<p style="margin:0;color:#64748b;">Nenhum título pendente.</p>`}</div></div>`;
+  document.body.appendChild(pop);
+  pop.onclick = async function(ev) {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-iptu-fechar")) { pop.remove(); window.iptuPendentesFaixa(); return; }
+    const sid = b.getAttribute("data-iptu-retomar") || b.getAttribute("data-iptu-tirar"); if (!sid) return;
+    const card = b.closest("[data-iptu-sale]"), stEl = card.querySelector("[data-iptu-st]");
+    const g = L.find(function(x) { return String(x.client.saleId) === sid; }); if (!g) return;
+    if (b.hasAttribute("data-iptu-tirar")) {
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Tirar o título " + sid + " da lista de pendentes? Use só se o IPTU foi resolvido à mão no Sienge.") : confirm("Tirar da lista?");
+      if (!ok) return;
+      await IC.removerPendente(sid).catch(function() {});
+      card.remove(); return;
+    }
+    const arquivos = {};
+    card.querySelectorAll("[data-iptu-arq]").forEach(function(inp) { if (inp.files && inp.files[0]) arquivos[inp.getAttribute("data-iptu-arq")] = inp.files[0]; });
+    const job = IC.jobDe(g, arquivos);
+    job.aoMudar = function(j) { return IC.guardarPendente(j).catch(function() { return false; }); };
+    b.disabled = true;
+    try {
+      job.estado = await IC.executar(job, function(t) { stEl.style.color = "#475569"; stEl.textContent = t; });
+      const st = job.estado, faltas = st.faltas || [];
+      const txt = "Título a pagar de IPTU " + st.billId + " ok." + (st.avisos && st.avisos.length ? " " + st.avisos.join(" ") : "") + (faltas.length ? " Ainda faltou: " + faltas.join("; ") + "." : "");
+      window.cancelContratoRegistrar(job.client, faltas.length ? "aviso" : "ok", "Retomada do título a pagar de IPTU " + st.billId + " do título " + sid + ". " + txt, { billId: st.billId });
+      if (faltas.length) { await IC.guardarPendente(job).catch(function() {}); stEl.style.color = "#9a3412"; stEl.textContent = txt; b.disabled = false; }
+      else { await IC.removerPendente(sid).catch(function() {}); stEl.style.color = "#105436"; stEl.textContent = txt; b.textContent = "Concluído"; }
+    } catch (e) {
+      await IC.guardarPendente(job).catch(function() {});
+      stEl.style.color = "#b91c1c"; stEl.textContent = (e && e.message) || String(e);
+      window.cancelContratoRegistrar(job.client, "erro", "Retomada do título a pagar de IPTU do título " + sid + ": " + ((e && e.message) || e), { billId: (job.estado || {}).billId || "" });
+      b.disabled = false;
+    }
+  };
+};
+
 window.fecharAvaliacaoCancelamento = function() {
   const pop = document.getElementById("cancel-avaliacao-pop");
   if (pop) pop.remove();
@@ -10897,6 +10974,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
         </div>
         <button type="button" class="btn btn-fechar" onclick="window.fecharAvaliacaoCancelamento()">Fechar</button>
       </div>
+      <div id="iptu-pend-faixa"></div>
       <div id="cancel-avaliacao-corpo" style="padding:18px;">
         <div class="ml-load" style="padding:28px 0;">
           <div class="loading-spinner" aria-hidden="true"></div>
@@ -10905,6 +10983,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
       </div>
     </div>`;
   document.body.appendChild(pop);
+  window.iptuPendentesFaixa();
   const corpo = document.getElementById("cancel-avaliacao-corpo");
   try {
     const obra = await window.cancelamentoLerConstrucao(client);
@@ -11243,8 +11322,12 @@ window.cancelamentoIptuExecutar = async function(prefixo) {
   if (!job) return true;
   const diz = function(t) { if (aviso) { aviso.style.color = "#475569"; aviso.textContent = t; } };
   if (btn) btn.disabled = true;
+  // 23/12/2026: o trabalho fica guardado (configuracoes iptu_pendentes/<título>) até terminar; dá para retomar depois.
+  const IC = window.IptuCancelamento;
+  const guardar = function() { return IC.guardarPendente ? IC.guardarPendente(job).catch(function() { return false; }) : Promise.resolve(false); };
+  job.aoMudar = guardar;
   try {
-    job.estado = await window.IptuCancelamento.executar(job, diz);
+    job.estado = await IC.executar(job, diz);
     const st = job.estado;
     const faltas = st.faltas || [];
     const txt = (prefixo ? prefixo + " " : "") + "Título a pagar de IPTU " + st.billId + " criado no Sienge." +
@@ -11252,8 +11335,9 @@ window.cancelamentoIptuExecutar = async function(prefixo) {
       (faltas.length ? " Faltou anexar: " + faltas.join("; ") + "." : "");
     window.cancelContratoRegistrar(job.client, faltas.length ? "aviso" : "ok", "Título a pagar de IPTU " + st.billId + " criado para o título " + job.client.saleId + " (" + window.IptuCancelamento.descricao(job.client.costCenterId, job.client.unitName) + ", R$ " + Number(job.iptu.valor).toFixed(2) + ", vencimento " + job.iptu.vencimento + ", credor " + (job.iptu.credorNome || job.iptu.credorId) + ")." + (faltas.length ? " Faltou: " + faltas.join("; ") : ""), { billId: st.billId, rateio: st.rateio || [], faltas: faltas });
     if (window.showToast) window.showToast(txt, faltas.length || (st.avisos && st.avisos.length) ? "warning" : "success");
+    if (faltas.length) await guardar(); else if (IC.removerPendente) await IC.removerPendente(job.client.saleId).catch(function() {});
     if (faltas.length) {
-      if (aviso) { aviso.style.color = "#9a3412"; aviso.textContent = txt; }
+      if (aviso) { aviso.style.color = "#9a3412"; aviso.textContent = txt + " Ficou em Títulos de IPTU pendentes (Avaliar cancelamento) para retomar depois."; }
       if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo os anexos do IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
       return false;
     }
@@ -11262,6 +11346,7 @@ window.cancelamentoIptuExecutar = async function(prefixo) {
   } catch (e) {
     const msg = (e && e.message) || String(e);
     const st = job.estado || {};
+    await guardar();
     if (aviso) { aviso.style.color = "#b91c1c"; aviso.textContent = (prefixo ? prefixo + " " : "") + (st.billId ? "Título de IPTU " + st.billId + " criado, mas " : "O título a pagar de IPTU não foi criado: ") + msg; }
     window.cancelContratoRegistrar(job.client, "erro", "Título a pagar de IPTU do título " + job.client.saleId + ": " + msg, { billId: st.billId || "" });
     if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo o título de IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }

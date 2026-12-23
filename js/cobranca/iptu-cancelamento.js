@@ -248,12 +248,19 @@
       }), "Calculo restituicao com IPTU titulo " + c.saleId + ".pdf")
       : null;
 
+    // 23/12/2026: antes de (re)criar, procura o título desta venda no Sienge (mesma empresa, credor e número do
+    // documento, cadastrado no dia da 1ª tentativa). Evita título duplicado quando o Sienge criou e não respondeu.
+    if (!st.billId && st.tentouEm) {
+      diz("Conferindo se o título de IPTU já existe no Sienge…");
+      const ja = await acharIptu(p, empresa, ip.credorId, ("IPTU " + c.saleId).slice(0, 20), st.tentouEm);
+      if (ja) { st.billId = String(ja); st.avisos.push("O título " + ja + " já estava no Sienge (tentativa anterior): foi aproveitado."); }
+    }
     if (!st.billId) {
       diz("Criando o título a pagar de IPTU no Sienge…");
       const dep = await p.departamentoTesouraria();
       await p.garantirCentros();
       const rat = await rateio(cc, empresa, ip.planoId);
-      const hoje = p.hoje();
+      const hoje = st.tentouEm || p.hoje();
       const docNum = ("IPTU " + c.saleId).slice(0, 20);
       const catalogo = unidade ? await p.unidade(cc, unidade) : null;
       const candidatos = [unidade];
@@ -291,6 +298,8 @@
         throw ultimo;
       };
       let created = null;
+      st.tentouEm = hoje;
+      if (typeof d.aoMudar === "function") { try { await d.aoMudar(d); } catch (e) {} }
       try {
         created = await criar();
       } catch (e) {
@@ -308,7 +317,7 @@
         const last = loc.split("/").filter(Boolean).pop();
         if (last && !isNaN(parseInt(last, 10))) billId = last;
       }
-      if (!billId && typeof p.acharTitulo === "function") billId = await p.acharTitulo(parseInt(empresa, 10), docNum, hoje);
+      if (!billId) billId = await acharIptu(p, empresa, ip.credorId, docNum, hoje);
       if (!billId) throw new Error("O Sienge criou o título de IPTU, mas não devolveu o número. Confira no Contas a pagar antes de tentar de novo.");
       st.billId = String(billId);
       st.rateio = payload.budgetCategories.map((b) => ({ cc: b.costCenterId, pct: b.percentage }));
@@ -350,12 +359,78 @@
           Object.assign(it, { tituloPagar: st.billId, tituloDoc: "IPTU " + sid, tituloOrigem: "cancelamento", tituloInformadoEm: new Date().toISOString() });
           await FC.persistir();
           st.followup = true;
+        } else {
+          // 23/12/2026: antes sumia sem aviso. Não trava o fim: fica o aviso para incluir à mão.
+          st.followup = "faltou";
+          const t = "Follow-up CND: faltou. O título " + sid + " não está no acompanhamento (ou a CND já foi entregue); inclua o título a pagar " + st.billId + " à mão.";
+          if (st.avisos.indexOf(t) < 0) st.avisos.push(t);
         }
       } catch (e) { faltas.push("Follow-up CND: " + ((e && e.message) || e)); }
     }
     st.faltas = faltas;
     (nexDocs.erros || []).forEach((x) => { if (!/não encontrad/.test(x) && st.avisos.indexOf(x) < 0) st.avisos.push(x); });
     return st;
+  }
+
+  /** Título a pagar de IPTU já criado: empresa, credor (prefeitura), número do documento e data de cadastro. */
+  async function acharIptu(p, empresa, credorId, docNum, dia) {
+    try {
+      const cred = String(credorId || "").replace(/\D/g, "");
+      const busca = await p.get("/bills?startDate=" + encodeURIComponent(dia) + "&endDate=" + encodeURIComponent(dia) + "&debtorId=" + encodeURIComponent(empresa) + (cred ? "&creditorId=" + encodeURIComponent(cred) : ""));
+      const achou = ((busca && busca.results) || []).find((b) => String(b.documentNumber || "") === String(docNum));
+      return (achou && (achou.id || achou.billId)) || "";
+    } catch (e) { return ""; }
+  }
+
+  /* 23/12/2026: trabalho guardado. O título de IPTU do cancelamento deixa de existir só na memória da página:
+     fica em configuracoes "iptu_pendentes/<título>" até terminar, com o que já foi feito (título criado, anexos,
+     unidade, follow-up). Os arquivos não são guardados: ao retomar, o operador escolhe de novo só os que faltaram. */
+  const PEND = "iptu_pendentes/";
+  const sbOk = () => raiz.sb && typeof raiz.sb.from === "function";
+  const ARQS = [["cpd", "CPD IPTU"], ["boleto", "BOLETO IPTU"], ["extrato", "EXTRATO DIVIDA IPTU"]];
+  function paraGuardar(job) {
+    const c = job.client || {}, ip = job.iptu || {}, st = job.estado || {};
+    const op = (raiz.AppState && raiz.AppState.currentUser) || {};
+    return {
+      client: { saleId: c.saleId, customerId: c.customerId, customerName: c.customerName, costCenterId: c.costCenterId, unitName: c.unitName, companyId: c.companyId },
+      iptu: { valor: ip.valor, vencimento: ip.vencimento, credorId: ip.credorId, credorNome: ip.credorNome || "", planoId: ip.planoId },
+      resumo: job.resumo || {},
+      estado: { billId: st.billId || "", tentouEm: st.tentouEm || "", anexos: st.anexos || {}, unidade: st.unidade || {}, followup: st.followup || false, avisos: st.avisos || [], faltas: st.faltas || [], rateio: st.rateio || null },
+      atualizadoEm: new Date().toISOString(), por: op.email || ""
+    };
+  }
+  async function guardarPendente(job) {
+    if (!sbOk() || !job || !job.client || !job.client.saleId) return false;
+    const r = await raiz.sb.from("configuracoes").upsert({ chave: PEND + String(job.client.saleId), valor: paraGuardar(job), atualizado_em: new Date().toISOString() }, { onConflict: "chave" });
+    return !(r && r.error);
+  }
+  async function removerPendente(saleId) {
+    if (!sbOk() || !saleId) return false;
+    const r = await raiz.sb.from("configuracoes").delete().eq("chave", PEND + String(saleId));
+    return !(r && r.error);
+  }
+  async function listarPendentes() {
+    if (!sbOk()) return [];
+    const r = await raiz.sb.from("configuracoes").select("chave, valor").like("chave", PEND + "%");
+    if (r && r.error) throw new Error(r.error.message || String(r.error));
+    return ((r && r.data) || []).map((x) => x.valor).filter((v) => v && v.client && v.client.saleId)
+      .sort((a, b) => String(b.atualizadoEm || "").localeCompare(String(a.atualizadoEm || "")));
+  }
+  /** O que ainda falta no trabalho guardado: título, arquivos do operador (cpd/boleto/extrato) e etapas. */
+  function faltandoDe(g) {
+    const st = (g && g.estado) || {};
+    return {
+      titulo: !st.billId,
+      // Boleto e extrato vão também para a unidade: faltando lá, o arquivo é pedido de novo.
+      arquivos: ARQS.filter(([k]) => !(st.anexos || {})[k] || (k !== "cpd" && !(st.unidade || {})[k])).map(([k, nome]) => ({ k, nome })),
+      outros: (st.faltas || []).filter((f) => !ARQS.some(([, nome]) => String(f).indexOf(nome) === 0))
+    };
+  }
+  /** Job de volta a partir do guardado (sem arquivos: entram os que o operador escolher). */
+  function jobDe(g, arquivos) {
+    const st = JSON.parse(JSON.stringify((g && g.estado) || {}));
+    st.anexos = st.anexos || {}; st.unidade = st.unidade || {}; st.avisos = st.avisos || [];
+    return { client: Object.assign({}, g.client), iptu: Object.assign({}, g.iptu, arquivos || {}), resumo: g.resumo || {}, estado: st, contract: null, data: null };
   }
 
   /**
@@ -393,7 +468,8 @@
     return out;
   }
 
-  const API = { lerBoletoTexto, descricao, htmlCalculo, planosIptu, credoresPrefeitura, rateio, documentosNex, executar, valorBr, previa };
+  const API = { lerBoletoTexto, descricao, htmlCalculo, planosIptu, credoresPrefeitura, rateio, documentosNex, executar, valorBr, previa,
+    acharIptu, guardarPendente, removerPendente, listarPendentes, faltandoDe, jobDe, paraGuardar };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (raiz && typeof raiz === "object" && raiz.window === raiz) raiz.IptuCancelamento = API;
 })(typeof window !== "undefined" ? window : this);
