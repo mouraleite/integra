@@ -542,7 +542,30 @@
   }
 
   aba.addEventListener('click', () => setTimeout(() => carregar(false), 0));
-  atualizar.addEventListener('click', () => carregar(true));
+  // Atualizar (pedido da Isabella, 23/12/2026): só as obras com medição nova ou título lançado desde a última
+  // atualização têm as medições relidas no Sienge; o Custo por Nível delas fica pendente para a próxima coleta.
+  // Sem o módulo de atualização (ou na Doação), relê tudo como antes.
+  atualizar.addEventListener('click', async () => {
+    const A = window.ProjetosAtualizacao;
+    if (!A || Number(cfg.unidade) !== 1) return carregar(true);
+    atualizar.disabled = true;
+    try {
+      const obras = projetos.map(p => p.id).filter(Boolean);
+      const r = await A.atualizarAlteradas(cfg.unidade, obras, texto => { status.textContent = texto; });
+      const lista = Object.keys(r.alteradas);
+      for (const o of lista) D.esquecer?.(o);
+      await carregar(true);
+      status.textContent = (lista.length
+        ? 'Atualizadas as medições de ' + lista.length + ' obra' + (lista.length > 1 ? 's' : '') + ' com lançamento novo: ' + lista.join(', ')
+          + '. O IDT delas entra na próxima coleta do Custo por Nível.'
+        : 'Nenhuma obra com medição ou título novo desde ' + r.desde.split('-').reverse().join('/') + '.') + ' ' + status.textContent;
+    } catch (e) {
+      console.error('Falha ao atualizar as obras alteradas', e);
+      status.textContent = 'Não foi possível procurar as obras alteradas no Sienge agora. Tente de novo em alguns minutos.';
+    } finally {
+      atualizar.disabled = false;
+    }
+  });
   obra.addEventListener('change', () => { if (projetos.length) aplicarFiltroProjeto(); });
   // A Doação abre no Consolidado: carrega ao entrar no painel.
   const iniciar = window[cfg.iniciar];

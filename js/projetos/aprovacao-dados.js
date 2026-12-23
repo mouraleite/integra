@@ -386,6 +386,10 @@
       guardadas.delete('pesos|' + u + '|' + obra);
     },
     lerPlanilhaPesos,
+    // Esquece as consultas guardadas de uma obra (depois do botão Atualizar).
+    esquecer(obra) {
+      for (const k of [...guardadas.keys()]) if (k.includes('|' + u + '|' + obra)) guardadas.delete(k);
+    },
     planilhasOrcamento(obra) {
       return guardar('planilhas|' + obra, () => window.SiengeApiService.getBuildingBudgetSheets(obra));
     },

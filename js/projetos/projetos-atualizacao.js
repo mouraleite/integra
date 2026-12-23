@@ -142,7 +142,15 @@
 
   async function marcarStatus(pares) {
     const atual = (await ler('_status', COL_ST)) || { obras: {} };
-    for (const [chave, dados] of pares) atual.obras[chave] = { ...(atual.obras[chave] || {}), ...dados };
+    atual.obras = atual.obras || {};
+    for (const [chave, dados] of pares) {
+      atual.obras[chave] = { ...(atual.obras[chave] || {}), ...dados };
+      // Custo por Nível baixado: a obra sai da lista de pendentes.
+      if (dados.custoNivel && atual.pendentesCustoNivel) {
+        const obra = String(chave).split('_')[1];
+        atual.pendentesCustoNivel = atual.pendentesCustoNivel.filter(o => String(o) !== obra);
+      }
+    }
     atual.em = new Date().toISOString();
     atual.por = usuario();
     await window.DadosNucleo.gravarConfig('_status', atual, {}, COL_ST);
@@ -169,6 +177,63 @@
     return resultado;
   }
 
+  // Botão "Atualizar" (pedido da Isabella, 23/12/2026): só as obras com algo novo desde a última atualização,
+  // para não gastar consultas no Sienge. Duas consultas acham as obras alteradas:
+  //   - medições de todas as obras (lista sem filtro de obra), comparadas com as guardadas no banco;
+  //   - títulos emitidos desde a última atualização (Bulk Data de parcelas a pagar) apropriados na unidade.
+  // As medições dessas obras são relidas na hora; o Custo por Nível delas fica marcado como pendente
+  // ("pendentesCustoNivel") para a próxima coleta na tela do Sienge.
+  async function atualizarAlteradas(unidade, obrasDoPainel, aoAndar) {
+    const u = String(Number(unidade));
+    const painel = new Set((obrasDoPainel || []).map(String));
+    const st = await status();
+    const hoje = hojeISO();
+    const ultima = String(st.em || '').slice(0, 10) || hoje;
+    const desde = new Date(Date.parse(ultima + 'T12:00:00') - 86400000).toISOString().slice(0, 10);
+    const alteradas = new Map();
+    aoAndar?.('Procurando medições novas no Sienge…');
+    const inicio = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
+    const lista = await paginas('/building-projects/progress-logs?' + new URLSearchParams({
+      buildingUnitId: u, measurementStartDate: inicio, measurementEndDate: '2200-01-01'
+    }));
+    const porObra = new Map();
+    for (const m of lista) {
+      const o = String(m.buildingId);
+      if (painel.size && !painel.has(o)) continue;
+      if (!porObra.has(o)) porObra.set(o, []);
+      porObra.get(o).push(m);
+    }
+    for (const [o, meds] of porObra) {
+      const indice = await ler(u + '_' + o, COL_MED);
+      const conhecidas = new Set((indice?.medicoes || []).map(x => x.numero + '|' + x.data + '|' + x.status));
+      if (meds.some(m => !conhecidas.has(Number(m.measurementNumber) + '|' + String(m.date ?? '').slice(0, 10) + '|' + (m.statusApproval || '')))) {
+        alteradas.set(o, 'medição');
+      }
+    }
+    aoAndar?.('Procurando notas e títulos lançados desde ' + desde.split('-').reverse().join('/') + '…');
+    const titulos = await window.siengeFetchWithRetry('/bulk-data/v1/outcome?startDate=' + desde + '&endDate=' + hoje
+      + '&selectionType=I&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false', 3);
+    for (const t of (titulos?.data ?? titulos) || []) {
+      for (const bc of t.buildingsCosts || []) {
+        const o = String(bc.buildingId);
+        if (String(bc.buildingUnitId) !== u || (painel.size && !painel.has(o))) continue;
+        if (!alteradas.has(o)) alteradas.set(o, 'título');
+      }
+    }
+    const obras = [...alteradas.keys()];
+    let res = { ok: [], erro: [] };
+    if (obras.length) {
+      res = await atualizarMedicoesDe(obras, u, (i, n, o) => aoAndar?.('Atualizando as medições: obra ' + o + ' (' + (i + 1) + ' de ' + n + ')…'));
+    }
+    const atual = (await ler('_status', COL_ST)) || { obras: {} };
+    atual.pendentesCustoNivel = [...new Set([...(atual.pendentesCustoNivel || []), ...obras])].sort();
+    atual.em = new Date().toISOString();
+    atual.por = usuario();
+    await window.DadosNucleo.gravarConfig('_status', atual, {}, COL_ST);
+    guardadas.delete('status');
+    return { alteradas: Object.fromEntries(alteradas), medicoes: res, desde };
+  }
+
   // Pacote do Custo por Nível vindo da aba do Sienge pelo endereço (#custonivel=<gzip em base64url>):
   // grava no banco, limpa o endereço e deixa o resultado em window.__custoNivelRecebido.
   async function receberDoEndereco() {
@@ -192,7 +257,7 @@
   }
 
   window.ProjetosAtualizacao = {
-    CAMPOS_CN, hojeISO, atualizarMedicoes, atualizarMedicoesDe, ultimaMedicao, medidoPorTarefa, custoNivel,
+    CAMPOS_CN, hojeISO, atualizarMedicoes, atualizarMedicoesDe, atualizarAlteradas, ultimaMedicao, medidoPorTarefa, custoNivel,
     gravarCustoNivel, status, marcarStatus, receberDoEndereco,
     limpar() { guardadas.clear(); }
   };
