@@ -5299,17 +5299,17 @@ window.MAPA_PROCESSOS_BASE = {
      "objetivo": "Corrigir um envio errado cancelando o envelope e reenviando com os dados atuais do cliente.",
      "gatilho": "manual",
      "onde": "Relacionamento > Documentos para assinar > Cancelar e reenviar",
-     "quem": "Somente ADMINISTRADOR PRINCIPAL",
+     "quem": "Quem trabalha com o documento, se ninguém assinou; com assinatura, só o ADMINISTRADOR PRINCIPAL (o operador pede pelo pop-up)",
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "ADMINISTRADOR PRINCIPAL clica em Cancelar e reenviar e informa o motivo"
+       "texto": "Clica em Cancelar e reenviar e informa o motivo (o servidor lê na hora quem já assinou)"
       },
       {
        "tipo": "decisao",
        "texto": "Alguém já assinou?",
-       "sim": "Pede confirmação extra para forçar o cancelamento",
-       "nao": "Segue"
+       "sim": "Operador: Pedir cancelamento ao ADM (motivo) → pop-up do ADMINISTRADOR PRINCIPAL, que cancela (confirmação extra) ou recusa",
+       "nao": "Qualquer um cancela"
       },
       {
        "tipo": "integracao",

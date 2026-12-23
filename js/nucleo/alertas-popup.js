@@ -312,6 +312,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há Contatado, Não serve, Ver diagnóstico e Decidir depois.</p>`
     },
     {
+      id: "clicksign-cancelamento",
+      nome: "Pedido de cancelamento na Clicksign",
+      quando: "No login e a cada 15 minutos, enquanto houver pedido sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
+      logica: "Documento na Clicksign sem nenhuma assinatura: quem trabalha com ele cancela e reenvia sozinho. Se alguém já assinou, só o ADMINISTRADOR PRINCIPAL cancela: o operador clica em Pedir cancelamento ao ADM (motivo obrigatório) e o pedido aparece aqui. O administrador abre o documento e usa Cancelar e reenviar (motivo já preenchido) ou Recusar.",
+      quem: "Só o ADMINISTRADOR PRINCIPAL.",
+      titulo: "Pedidos de cancelamento na Clicksign",
+      corpo: `<div class="apa-item"><strong>Distrato · CLIENTE EXEMPLO · título 9044</strong><span>Pedido por OPERADOR EXEMPLO em 23/12/2026 · 1 já assinou · motivo: e-mail do cônjuge errado</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Abrir o documento e Recusar.</p>`
+    },
+    {
       id: "reneg-baixa-acordo",
       nome: "Pedido de baixa do acordo",
       quando: "No login e a cada 15 minutos, enquanto houver pedido sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
@@ -396,7 +406,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["aditamento-vencimento", "lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila", "reneg-baixa-acordo"],
+  COM_CHAVE: ["clicksign-cancelamento", "aditamento-vencimento", "lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila", "reneg-baixa-acordo"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

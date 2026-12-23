@@ -2043,6 +2043,16 @@ const DocAssinaturaApp = {
       : `<span class="docs-cs-st esp" style="opacity:.75;" title="Ainda não abriu o documento na Clicksign">Ainda não visualizou</span>`;
     const principal = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
     const cancelado = cs.status === "canceled";
+    // 23/12/2026: ninguém assinou → qualquer um cancela; alguém assinou → só o ADM principal, o operador pede.
+    const euEmail = String(((this.usuarioEfetivo && this.usuarioEfetivo()) || {}).email || "").toLowerCase();
+    const pedidoCanc = cs.pedidoCancelamento && !cs.pedidoCancelamento.decidido ? cs.pedidoCancelamento : null;
+    const podeCancelar = !fechado && !cancelado && (principal || n === 0);
+    const podePedir = !fechado && !cancelado && !principal && n > 0 && !pedidoCanc;
+    const podeReenviar = cancelado && (principal || (euEmail && String(cs.canceladoPor || "").toLowerCase() === euEmail));
+    const pedidoInfo = pedidoCanc && !cancelado
+      ? `<div style="font-size:.82rem;color:#9a3412;font-weight:600;margin:6px 0 0;">⏳ Cancelamento pedido ao administrador por ${this.esc(pedidoCanc.nome || pedidoCanc.por || "—")} em ${br(pedidoCanc.em)} ${hora(pedidoCanc.em)} · motivo: ${this.esc(pedidoCanc.motivo || "—")}${principal ? " · use Cancelar e reenviar ou Recusar o pedido." : ""}</div>`
+      : (cs.pedidoCancelamento && cs.pedidoCancelamento.decidido === "recusado" && !cancelado
+        ? `<div style="font-size:.8rem;color:#64748b;margin:6px 0 0;">Pedido de cancelamento recusado pelo administrador em ${br(cs.pedidoCancelamento.decididoEm)}.</div>` : "");
     const conf = cs.emailsConferidos && cs.emailsConferidos.em
       ? `<div class="docs-cs-conf" style="font-size:.8rem;color:#255742;margin:6px 0 0;">✓ E-mails conferidos por ${this.esc(cs.emailsConferidos.por || cs.emailsConferidos.porEmail || "—")} em ${br(cs.emailsConferidos.em)} ${hora(cs.emailsConferidos.em)}</div>` : "";
     const cancInfo = cancelado
@@ -2058,15 +2068,17 @@ const DocAssinaturaApp = {
       <div class="docs-cs-cab"><div><b>${fechado ? "✅ Assinado por todos na Clicksign" : "✍️ Assinatura digital na Clicksign"}</b>
         <span>Enviado pelo Integra${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""}${cs.porEmail ? " · por " + this.esc(r.userName || cs.porEmail) : ""}${cs.atualizadoEm ? " · lido às " + hora(cs.atualizadoEm) : ""} · atualiza sozinho</span></div>
         <div class="docs-cs-prog"><b>${n} de ${pes.length}</b> assinaram<i><u style="width:${pct}%"></u></i></div></div>
-      ${cancInfo}${conf}${hist}
+      ${cancInfo}${pedidoInfo}${conf}${hist}
       <div class="docs-cs-passos">${passoHtml || '<p class="docs-vazio">Toque em Atualizar situação para ler os assinantes.</p>'}</div>
       <div class="docs-cs-acoes">
         ${fechado ? `<button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','signed',this)">📄 Ver documento assinado por todos</button>` : ""}
         <button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','original',this)">📄 Ver documento enviado</button>
         <button type="button" class="btn ${fechado ? "btn-outline" : "btn-primary"} btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','atualizar',this)">Atualizar situação</button>
         ${fechado || cancelado ? "" : `<button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','lembrar',this)">Reenviar lembrete</button>`}
-        ${principal && !fechado && !cancelado ? `<button type="button" class="btn btn-outline btn-sm" style="color:#b91c1c;border-color:#fca5a5;" title="Cancela o documento na Clicksign e abre o reenvio com os e-mails para corrigir" onclick="DocAssinaturaApp.csCancelarReenviar('${chave}',this)">Cancelar e reenviar</button>` : ""}
-        ${principal && cancelado ? `<button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csReenviar('${chave}',this)">Reenviar</button>` : ""}
+        ${podeCancelar ? `<button type="button" class="btn btn-outline btn-sm cs-btn-cancelar" style="color:#b91c1c;border-color:#fca5a5;" title="${n ? "Alguém já assinou: as assinaturas se perdem" : "Ninguém assinou ainda"}. Cancela o documento na Clicksign e abre o reenvio" onclick="DocAssinaturaApp.csCancelarReenviar('${chave}',this)">Cancelar e reenviar</button>` : ""}
+        ${podePedir ? `<button type="button" class="btn btn-outline btn-sm cs-btn-pedir" style="color:#9a3412;border-color:#fdba74;" title="Alguém já assinou: o cancelamento precisa do administrador principal" onclick="DocAssinaturaApp.csPedirCancelamento('${chave}',this)">Pedir cancelamento ao ADM</button>` : ""}
+        ${principal && pedidoCanc && !cancelado ? `<button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csRecusarCancelamento('${chave}',this)">Recusar o pedido</button>` : ""}
+        ${podeReenviar ? `<button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csReenviar('${chave}',this)">Reenviar</button>` : ""}
         <a class="btn btn-outline btn-sm" href="https://${this.esc(cs.host || "app.clicksign.com")}" target="_blank" rel="noopener">Abrir a Clicksign ↗</a></div></div>`;
   },
   async csArquivo(chave, qual, bt) {
@@ -2089,13 +2101,16 @@ const DocAssinaturaApp = {
     this.pintar();
   },
   setFiltroCs(k) { this.filtroCs = k; this.pintar(); },
-  /* 21/12/2026: só o ADMINISTRADOR PRINCIPAL. Cancela o documento na Clicksign (o servidor confere o perfil) e abre o
-     reenvio do mesmo PDF com os assinantes do envio anterior, para corrigir os e-mails. Nada vai para o cadastro do Sienge. */
+  /* 21/12/2026: cancela o documento na Clicksign e abre o reenvio do mesmo PDF com os assinantes do envio anterior.
+     23/12/2026: ninguém assinou → qualquer usuário; alguém assinou → só o ADMINISTRADOR PRINCIPAL (o servidor confere
+     quem assinou na hora); o operador recebe a opção de pedir ao administrador. Nada vai para o cadastro do Sienge. */
   async csCancelarReenviar(chave, bt) {
-    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave)) || (this._csPopRows || []).find((x) => String(x.id) === decodeURIComponent(chave));
     if (!r || !r.clicksign) return;
     const perguntar = typeof window.mouraPrompt === "function" ? window.mouraPrompt : (m, d) => Promise.resolve(prompt(m, d));
-    const motivo = await perguntar("Cancelar este documento na Clicksign e reenviar. Os assinantes deixam de poder assinar o envio atual. Informe o motivo (ex.: e-mail do cliente errado):", "E-mail do cliente errado");
+    const ped = r.clicksign.pedidoCancelamento && !r.clicksign.pedidoCancelamento.decidido ? r.clicksign.pedidoCancelamento : null;
+    const motivo = await perguntar("Cancelar este documento na Clicksign e reenviar. Os assinantes deixam de poder assinar o envio atual. Informe o motivo (ex.: e-mail do cliente errado):",
+      ped ? "Pedido de " + (ped.nome || ped.por || "") + ": " + (ped.motivo || "") : "E-mail do cliente errado");
     if (motivo == null) return;
     if (String(motivo).trim().length < 3) { alert("Informe o motivo do cancelamento."); return; }
     if (bt) bt.disabled = true;
@@ -2106,6 +2121,13 @@ const DocAssinaturaApp = {
         return { resp, j };
       };
       let { resp, j } = await pedir(false);
+      if (resp.status === 403 && j.precisaPedir) {
+        const confirmar = typeof window.mouraConfirm === "function" ? window.mouraConfirm : (m) => Promise.resolve(confirm(m));
+        if (bt) bt.disabled = false;
+        if (await confirmar(j.error + " Enviar o pedido agora, com este motivo?")) await this.csPedirCancelamento(chave, null, String(motivo).trim());
+        else await this.lerClicksign();
+        return;
+      }
       if (resp.status === 409 && j.precisaConfirmar) {
         const confirmar = typeof window.mouraConfirm === "function" ? window.mouraConfirm : (m) => Promise.resolve(confirm(m));
         if (!(await confirmar(j.error + " As assinaturas já feitas se perdem e todos precisam assinar de novo."))) { if (bt) bt.disabled = false; return; }
@@ -2116,6 +2138,75 @@ const DocAssinaturaApp = {
       await this.csReenviar(chave);
     } catch (e) { alert((e && e.message) || e); }
     if (bt) bt.disabled = false;
+  },
+  /* 23/12/2026: alguém já assinou → o operador pede o cancelamento ao ADMINISTRADOR PRINCIPAL (pop-up dele). */
+  async csPedirCancelamento(chave, bt, motivoPronto) {
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    if (!r || !r.clicksign) return;
+    let motivo = motivoPronto;
+    if (!motivo) {
+      const perguntar = typeof window.mouraPrompt === "function" ? window.mouraPrompt : (m, d) => Promise.resolve(prompt(m, d));
+      motivo = await perguntar("Alguém já assinou este documento: o cancelamento precisa do administrador principal. Informe o motivo do pedido:", "");
+      if (motivo == null) return;
+    }
+    if (String(motivo).trim().length < 3) { alert("Informe o motivo do pedido."); return; }
+    if (bt) bt.disabled = true;
+    try {
+      const u = this.usuarioEfetivo() || {};
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "pedir-cancelamento", envelopeId: r.clicksign.envelopeId, motivo: String(motivo).trim(), nome: u.name || u.nome || "" }) });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(j.error || "Erro " + resp.status);
+      await this.lerClicksign();
+      alert("Pedido enviado ao administrador principal. Quando ele cancelar, o botão Reenviar aparece aqui.");
+    } catch (e) { alert((e && e.message) || e); }
+    if (bt) bt.disabled = false;
+  },
+  async csRecusarCancelamento(chave, bt) {
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave)) || (this._csCancRows || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    if (!r || !r.clicksign) return;
+    const confirmar = typeof window.mouraConfirm === "function" ? window.mouraConfirm : (m) => Promise.resolve(confirm(m));
+    if (!(await confirmar("Recusar o pedido de cancelamento? O documento continua na Clicksign para as assinaturas."))) return;
+    if (bt) bt.disabled = true;
+    try {
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "recusar-cancelamento", envelopeId: r.clicksign.envelopeId }) });
+      const j = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(j.error || "Erro " + resp.status);
+      await this.lerClicksign();
+      const pop = document.getElementById("cs-canc-pop");
+      if (pop) { this._csCancRows = (this._csCancRows || []).filter((x) => String(x.id) !== String(r.id)); if (this._csCancRows.length) this.popupCsCancelamento(this._csCancRows); else pop.remove(); }
+    } catch (e) { alert((e && e.message) || e); }
+    if (bt) bt.disabled = false;
+  },
+  /* Pop-up do ADMINISTRADOR PRINCIPAL: pedidos de cancelamento abertos (chave clicksign-cancelamento em Pop-ups). */
+  async verificarPedidosCancelamento(daTela) {
+    if (typeof window.crmAdminPrincipal !== "function" || !window.crmAdminPrincipal() || !window.DadosCobranca) return;
+    if (!daTela && typeof window.PopupAtivo === "function" && window.PopupAtivo("clicksign-cancelamento") === false) return;
+    if (document.getElementById("cs-canc-pop")) return;
+    let rows = [];
+    try { rows = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["extra->clicksign->pedidoCancelamento", "not.is", "null"]] }); } catch (e) { return; }
+    this._csCancAdiados = this._csCancAdiados || new Set();
+    const abertos = (rows || []).filter((x) => { const c = x.clicksign || {}; return c.pedidoCancelamento && !c.pedidoCancelamento.decidido && c.status !== "canceled" && !this.csFechado(c) && !this._csCancAdiados.has(String(x.id)); });
+    if (abertos.length) this.popupCsCancelamento(abertos);
+  },
+  popupCsCancelamento(rows) {
+    this._csCancRows = rows;
+    let ov = document.getElementById("cs-canc-pop");
+    if (!ov) { ov = document.createElement("div"); ov.id = "cs-canc-pop"; ov.className = "cs-pop-ov"; document.body.appendChild(ov); }
+    const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
+    const linhas = rows.map((r) => {
+      const c = r.clicksign || {}, p = c.pedidoCancelamento || {};
+      const chave = encodeURIComponent(String(r.id));
+      return `<div class="cs-pop-item"><div><b>${this.esc(this.tipoLabel(r.tipo))}</b> · ${this.esc(this.nomeExibido(r))}${r.titulo ? " · título " + this.esc(r.titulo) : ""}
+        <br><small>Pedido por ${this.esc(p.nome || p.por || "—")} em ${br(p.em)} · ${Number(p.assinados) || 0} já assinou(aram) · motivo: ${this.esc(p.motivo || "—")}</small></div>
+        <div class="cs-pop-acoes"><button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csPopAbrir('${chave}');document.getElementById('cs-canc-pop')&&document.getElementById('cs-canc-pop').remove()">Abrir o documento</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csRecusarCancelamento('${chave}',this)">Recusar</button></div></div>`;
+    }).join("");
+    ov.innerHTML = `<div class="cs-pop" role="dialog" aria-modal="true" aria-labelledby="cs-canc-tit">
+      <div class="cs-pop-topo"><span class="cs-pop-ico">✍️</span><div><h3 id="cs-canc-tit">Pedidos de cancelamento na Clicksign</h3>
+      <p>Alguém já assinou estes documentos. Abra o documento e use Cancelar e reenviar (o motivo vem preenchido), ou recuse o pedido.</p></div></div>
+      <div class="cs-pop-lista">${linhas}</div>
+      <div class="cs-pop-rodape"><button type="button" class="btn btn-outline" onclick="(DocAssinaturaApp._csCancRows||[]).forEach(function(x){(DocAssinaturaApp._csCancAdiados=DocAssinaturaApp._csCancAdiados||new Set()).add(String(x.id))});document.getElementById('cs-canc-pop').remove()">Decidir depois</button>
+      <button type="button" class="btn btn-fechar" onclick="document.getElementById('cs-canc-pop').remove()">Fechar</button></div></div>`;
   },
   async csReenviar(chave, bt) {
     const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
@@ -2432,6 +2523,9 @@ document.addEventListener("DOMContentLoaded", function () {
     app.avisarBaixasAdmin();
     // 14/12/2026 (Z92): andamento da Clicksign sem clicar: aviso a cada 2 min; lista aberta relida a cada 60 s.
     app.avisarClicksign();
+    // 23/12/2026: pedidos de cancelamento na Clicksign (ADMINISTRADOR PRINCIPAL), no login e a cada 15 minutos.
+    app.verificarPedidosCancelamento();
+    if (!app._timerCsCanc) app._timerCsCanc = setInterval(() => app.verificarPedidosCancelamento(), 15 * 60 * 1000);
     if (!app._timerCs) app._timerCs = setInterval(() => { app.avisarClicksign(); if (document.getElementById("docs-ass-body") && document.getElementById("docs-ass-body").offsetParent) app.lerClicksign(); }, 60 * 1000);
     // 15/12/2026: distrato permuta com os clientes já assinados → transferência de valores (ADMINISTRADOR PRINCIPAL).
     app.avisarTransferenciaPermuta();
