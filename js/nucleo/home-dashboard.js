@@ -958,6 +958,8 @@ const HomeDashboard = {
       bar.setAttribute('role', 'tablist');
       tab.insertBefore(bar, tab.firstChild);
     }
+    // 23/12/2026: em "Minha cobrança" a barra ocupa a largura toda, como o conteúdo da aba (antes ficava uma faixa branca centralizada).
+    bar.classList.toggle('is-cobranca', this.aba === 'cobranca');
     const itens = [['geral', 'layout-dashboard', 'Home'], ['cobranca', 'headphones', 'Minha cobrança']];
     bar.innerHTML = itens.map(([id, ic, t]) => `<button type="button" role="tab" class="home-aba${this.aba === id ? ' ativa' : ''}" aria-selected="${this.aba === id}" data-aba="${id}"><i data-lucide="${ic}"></i>${t}</button>`).join('');
     bar.querySelectorAll('.home-aba').forEach((b) => { b.onclick = () => { if (this.aba === b.dataset.aba) return; this.aba = b.dataset.aba; this.init(); }; });
