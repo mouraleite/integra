@@ -8,7 +8,17 @@ const DocAssinaturaApp = {
     { id: "aditamento", label: "Aditamento" },
     { id: "vencimento", label: "Alteração de vencimento" },
     { id: "terceiros", label: "Autorização de terceiros" },
-    { id: "reneg", label: "Confissão de dívida" }
+    { id: "reneg", label: "Confissão de dívida" },
+    // 23/12/2026: modelos que já podem ir à Clicksign (Documentos padrões) e não entravam no acompanhamento.
+    { id: "permuta", label: "Permuta de lote" },
+    { id: "escritura", label: "Escritura" },
+    { id: "quitacao", label: "Termo de quitação" },
+    { id: "carta", label: "Carta de cobrança" },
+    { id: "suspensao", label: "Suspensão / cancelamento" },
+    { id: "cec", label: "CEC" },
+    { id: "simiq", label: "Termo de simulação do saldo devedor" },
+    { id: "deciq", label: "Declaração de saldo devedor" },
+    { id: "quifin", label: "Termo de quitação por financiamento" }
   ],
   itens: [],
   vista: "todos",
@@ -976,7 +986,9 @@ const DocAssinaturaApp = {
 
   async registrar(dados) {
     const tipo = String((dados && dados.tipo) || "");
-    if (!this.TIPOS.some((t) => t.id === tipo)) return;
+    // 23/12/2026: tipo novo não some mais em silêncio: registra com o próprio nome (o envio à Clicksign já foi feito).
+    if (!tipo) return;
+    if (!this.TIPOS.some((t) => t.id === tipo)) console.warn("[Assinatura] tipo sem nome na lista:", tipo);
     const eu = this.eu();
     const row = {
       id: "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
