@@ -339,7 +339,12 @@
     },
     medicoes(obra, idsTarefas) {
       const chave = 'medicoes|' + u + '|' + obra;
-      const promessa = guardar(chave, () => window.SiengeApiService.getBuildingPlanningMeasurements(obra, u.padStart(2, '0'), idsTarefas));
+      // Medições guardadas no banco do Integra (atualização diária); sem elas, consulta o Sienge.
+      const promessa = guardar(chave, async () => {
+        const doBanco = await window.ProjetosAtualizacao?.medidoPorTarefa(u, obra).catch(() => undefined);
+        if (doBanco !== undefined) return doBanco;
+        return window.SiengeApiService.getBuildingPlanningMeasurements(obra, u.padStart(2, '0'), idsTarefas);
+      });
       // Leitura incompleta dos itens (ex.: limite do Sienge) não fica guardada.
       promessa.then(r => { if (r?.itemError && guardadas.get(chave)?.promessa === promessa) guardadas.delete(chave); }, () => {});
       return promessa;
@@ -348,6 +353,9 @@
     // Com "ate" (AAAA-MM-DD), a última medição até essa data: o Resumo usa a do mês de referência.
     ultimaMedicao(obra, ate) {
       return guardar('ultima|' + u + '|' + obra + '|' + (ate || ''), async () => {
+        // Medições guardadas no banco do Integra (atualização diária); sem elas, consulta o Sienge.
+        const doBanco = await window.ProjetosAtualizacao?.ultimaMedicao(u, obra, ate).catch(() => undefined);
+        if (doBanco !== undefined) return doBanco;
         const filtros = new URLSearchParams({
           buildingId: obra, buildingUnitId: u, measurementStartDate: '2000-01-01', measurementEndDate: '2200-01-01'
         });

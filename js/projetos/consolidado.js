@@ -83,8 +83,11 @@
     });
     const etapaDoacao = entradas.filter(e => e.level === 2 && /^DOAC/.test(D.calculo.etapaPlanejamento(e.description))).at(-1);
     const fimDoacao = etapaDoacao && Number.isFinite(etapaDoacao.finish) ? etapaDoacao.finish : null;
+    // IDT pelo Custo por Nível do Sienge guardado no banco (último baixado): tendência ÷ orçado.
+    const cn = Dx === D ? await window.ProjetosAtualizacao?.custoNivel(cfg.planilha, id).catch(() => null) : null;
+    const idt = cn?.total?.orcado > 0 ? cn.total.tendencia / cn.total.orcado : null;
     return {
-      previsto, medido,
+      previsto, medido, idt, idtEm: cn?.baixadoEm || null,
       doacao: etapaDoacao ? { fim: fimDoacao, feita: etapaDoacao.measured >= 100 } : null,
       idp: semMedicao ? 1 : Number.isFinite(medido) && previsto > 0 ? medido / previsto : null,
       marcos,
@@ -157,11 +160,19 @@
       cIdp.classList.add(r.idp >= 1 ? 'consol-bom' : r.idp >= 0.85 ? 'consol-atencao' : 'consol-ruim');
     } else cIdp.textContent = '—';
     if (r.parcial) cIdp.title = 'Parte das medições não pôde ser lida no Sienge.';
-    for (let i = 0; i < 2; i++) {
-      const c = linha.insertCell();
-      c.className = 'is-num';
-      c.textContent = '—';
-      c.title = i === 0 ? 'Fórmula do IDC ainda não definida.' : 'O IDT vem do relatório de custo por nível do Sienge, sem consulta pela API.';
+    const cIdc = linha.insertCell();
+    cIdc.className = 'is-num';
+    cIdc.textContent = '—';
+    cIdc.title = 'Fórmula do IDC ainda não definida.';
+    // Tend. IDT: relatório Custo por Nível do Sienge (baixado toda manhã), sem cor até a Isabella definir as faixas.
+    const cIdt = linha.insertCell();
+    cIdt.className = 'is-num';
+    if (Number.isFinite(r.idt)) {
+      cIdt.textContent = indice.format(r.idt);
+      cIdt.title = 'Custo por Nível do Sienge baixado em ' + String(r.idtEm).slice(0, 10).split('-').reverse().join('/') + '.';
+    } else {
+      cIdt.textContent = '—';
+      cIdt.title = 'Custo por Nível do Sienge ainda não baixado para esta obra.';
     }
   }
 

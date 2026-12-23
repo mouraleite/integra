@@ -140,6 +140,21 @@
 
   async function carregarOrcamento(id, pedidoAtual, opcoes = {}) {
     desenharFinanceiro(null, 'Consultando o orçamento no Sienge…');
+    // IDT pelo relatório Custo por Nível do Sienge (Fórmula 3), baixado toda manhã e guardado no banco do
+    // Integra (pedido da Isabella, 23/12/2026): orçado, tendência e comprometido do nível 1 da unidade.
+    // Sem relatório guardado para a obra, continua o cálculo pelos títulos (abaixo).
+    const mesRef = String(opcoes.ate || '').slice(0, 7);
+    const cn = await window.ProjetosAtualizacao?.custoNivel(cfg.planilha, id, mesRef).catch(() => null);
+    if (pedidoAtual !== pedido) return;
+    if (cn?.total?.orcado > 0) {
+      const t = cn.total;
+      const quando = String(cn.baixadoEm).slice(0, 10).split('-').reverse().join('/');
+      const nota = 'Custo por Nível do Sienge baixado em ' + quando + '.';
+      const fin = { I: t.orcado, Y: t.tendencia, T: t.comprometido };
+      desenharFinanceiro(t.orcado, nota, fin);
+      desenharIdt(fin, 'Tendência ÷ orçado (marcador em 100%), do relatório Custo por Nível do Sienge (Fórmula 3) baixado em ' + quando + '.');
+      return;
+    }
     try {
       const planilhas = await D.planilhasOrcamento(id);
       if (pedidoAtual !== pedido) return;
