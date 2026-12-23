@@ -207,17 +207,41 @@ async function prepararPrvEmail(o) {
     (Array.isArray(p.socios) ? p.socios : []).forEach((x) => add(x, String(x.papel || "sócio")));
   });
   const de = pedido.de || "2015-01-01", ate = pedido.ate || "2040-12-31";
-  const anos = [];
-  for (let a = Number(de.slice(0, 4)); a <= Number(ate.slice(0, 4)); a++) anos.push(a);
-  const est = Object.assign({ anos: [], itens: [], vistos: [] }, pedido.estado || {});
+  // Fila de faixas de vencimento. Cada faixa tem um tempo máximo; se o Sienge não responder a tempo, a faixa é dividida
+  // ao meio e volta para a fila. O progresso é salvo depois de cada faixa (a rotina inteira tem 60 s).
+  const est = Object.assign({ itens: [], vistos: [] }, pedido.estado || {});
+  if (!Array.isArray(est.faixas)) {
+    const feitos = est.anos || [];
+    est.faixas = [];
+    for (let a = Number(de.slice(0, 4)); a <= Number(ate.slice(0, 4)); a++) {
+      if (feitos.indexOf(a) >= 0) continue;
+      est.faixas.push([a === Number(de.slice(0, 4)) ? de : a + "-01-01", a === Number(ate.slice(0, 4)) ? ate : a + "-12-31"]);
+    }
+  }
   const vistos = new Set(est.vistos);
-  const fim = Date.now() + (o.tempoMs || 40000);
-  for (const ano of anos) {
-    if (est.anos.indexOf(ano) >= 0) continue;
-    if (Date.now() > fim) break;
-    const ini = ano === Number(de.slice(0, 4)) ? de : ano + "-01-01";
-    const fi = ano === Number(ate.slice(0, 4)) ? ate : ano + "-12-31";
-    const bills = await bulk(o, "outcome", ini, fi, "&selectionType=D&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false");
+  const inicio = Date.now(), limite = o.tempoMs != null ? o.tempoMs : 30000;
+  const salvar = () => gravar(D, CHAVE, Object.assign({}, pedido, { estado: Object.assign({}, est, { vistos: [...vistos] }) }));
+  while (est.faixas.length) {
+    const resta = limite - (Date.now() - inicio);
+    if (resta < 5000) break;
+    const [ini, fi] = est.faixas[0];
+    let bills;
+    try {
+      const f = (o && o.fetch) || fetch;
+      const comPrazo = (url, op) => f(url, Object.assign({}, op, { signal: AbortSignal.timeout(Math.min(resta - 2000, 25000)) }));
+      bills = await bulk(Object.assign({}, o, { fetch: comPrazo }), "outcome", ini, fi, "&selectionType=D&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false");
+    } catch (e) {
+      const nome = String((e && e.name) || "");
+      if (!/Timeout|Abort/i.test(nome) && !/aborted|timeout/i.test(String(e && e.message))) throw e;
+      est.faixas.shift();
+      const dias = Math.round((Date.parse(fi) - Date.parse(ini)) / 864e5);
+      if (dias < 1) throw new Error("O Sienge não respondeu nem para um dia (" + ini + ").");
+      const meio = new Date(Date.parse(ini) + Math.floor(dias / 2) * 864e5).toISOString().slice(0, 10);
+      const depois = new Date(Date.parse(meio) + 864e5).toISOString().slice(0, 10);
+      est.faixas.unshift([ini, meio], [depois, fi]);
+      await salvar();
+      continue;
+    }
     for (const b of bills) {
       const cod = String(b.documentIdentificationId || "").trim().toUpperCase();
       if (cod !== "PRV" && cod !== "PRVR" && cod !== "PRVC") continue;
@@ -233,14 +257,10 @@ async function prepararPrvEmail(o) {
         venc: String(b.dueDate || "").slice(0, 10), valor: Math.round(saldo * 100) / 100, cc: String(pc.costCenterId || ""), ccNome: String(pc.costCenterName || ""),
         plano: String(pc.financialCategoryName || pc.financialCategoryId || ""), parceria: cred ? cred.parceria : "", papel: cred ? cred.papel : "" });
     }
-    est.anos.push(ano);
+    est.faixas.shift();
+    await salvar();
   }
-  est.vistos = [...vistos];
-  const pronto = anos.every((a) => est.anos.indexOf(a) >= 0);
-  if (!pronto) {
-    await gravar(D, CHAVE, Object.assign({}, pedido, { estado: est }));
-    return { anos: est.anos.length + "/" + anos.length, itens: est.itens.length };
-  }
+  if (est.faixas.length) return { faltam: est.faixas.length, itens: est.itens.length };
   const { html, csv } = montarEmailPrv(est.itens, hoje);
   const { sendMail } = require("../../lib/graph-mail");
   await (o.sendMail || sendMail)({ to: pedido.email, subject: "PRV, PRVR e PRVC em aberto no Sienge (" + est.itens.length + " parcelas)", html,

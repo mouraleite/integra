@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
 const re = require.resolve("../api/_lib/repasse-estimativa");
-require.cache[re] = { id: re, filename: re, loaded: true, exports: { _t: { bulk: async (o, cam, de) => o.bills[de.slice(0, 4)] || [] } } };
+require.cache[re] = { id: re, filename: re, loaded: true, exports: { _t: { bulk: async (o, cam, de, ate) => { if (o.lento && o.lento(de, ate)) { const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; throw e; } return (o.bills[de.slice(0, 4)] || []).filter((b) => b.dueDate >= de && b.dueDate <= ate); } } } };
 const { prepararPrvEmail, montarEmailPrv } = require("../api/_lib/aviso-pdf")._t;
 
 function banco(conf, parcerias) {
@@ -40,9 +40,18 @@ test("coleta só PRV/PRVR/PRVC com saldo, sem repetir, marca estimativa e manda 
 
 test("retoma de onde parou quando o tempo acaba", async () => {
   const conf = { "avisos/prv_email_pedido": { email: "x@exemplo", de: "2025-01-01", ate: "2026-12-31" } };
-  const bills = { "2025": [b({ billId: 1 })], "2026": [b({ billId: 2 })] };
+  const bills = { "2025": [b({ billId: 1, dueDate: "2025-03-01" })], "2026": [b({ billId: 2 })] };
   const r1 = await prepararPrvEmail({ db: banco(conf, []), bills, tempoMs: -1, sendMail: async () => { throw new Error("cedo"); } });
-  assert.strictEqual(r1.anos, "0/2");
+  assert.strictEqual(r1.faltam, 2);
   const r2 = await prepararPrvEmail({ db: banco(conf, []), bills, sendMail: async () => {} });
   assert.strictEqual(r2.itens, 2);
+});
+
+test("faixa que não responde a tempo é dividida ao meio e segue", async () => {
+  const conf = { "avisos/prv_email_pedido": { email: "x@exemplo", de: "2026-01-01", ate: "2026-12-31" } };
+  const bills = { "2026": [b({ billId: 1, dueDate: "2026-02-01" }), b({ billId: 2, dueDate: "2026-11-01" })] };
+  const lento = (de, ate) => (Date.parse(ate) - Date.parse(de)) > 200 * 864e5; // ano inteiro "estoura"
+  const r = await prepararPrvEmail({ db: banco(conf, []), bills, lento, sendMail: async () => {} });
+  assert.strictEqual(r.enviado, true);
+  assert.strictEqual(r.itens, 2);
 });
