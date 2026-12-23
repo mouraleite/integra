@@ -4790,6 +4790,7 @@ const AnexosApp = {
               return `<span class="badge badge-warning" style="white-space:nowrap;">Não foi possível conferir o QR</span>`;
             })()}
             <span class="badge ${badgeClass}" style="white-space: nowrap; display: inline-block;">${f.status}</span>
+            ${f._anterior && f._anterior.decisao !== 'nada' && !f.sentOk ? `<div class="anexos-aviso-anterior" style="font-size:0.74rem;text-align:right;max-width:300px;border-radius:6px;padding:4px 8px;${f._anterior.decisao === 'bloquear' ? 'background:#fee2e2;color:#991b1b;' : (f._anterior.decisao === 'informar' ? 'background:#ecfdf5;color:#065f46;' : 'background:#fef3c7;color:#92400e;')}">${escTag(anexosTextoAnterior(f._anterior))}</div>` : ''}
             ${(f._iaResumo || f._iaNome || f._iaErro) ? `<div style="font-size:0.72rem;color:${f._iaErro ? '#b45309' : '#475569'};text-align:right;max-width:260px;" title="O que a leitura do documento encontrou">${f._iaErro ? 'Não consegui ler: ' + escTag(f._iaErro) : 'Lido: ' + escTag(f._iaResumo || '') + (f._iaNome ? ' · titular: ' + escTag(f._iaNome) : '')}${f._sugestaoMemoria ? ' · TAG sugerida pela memória, confira' : ''}</div>` : ''}
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
               ${!f.sentOk && f.file && ['pdf', 'jpg', 'jpeg', 'png'].includes(String(f.ext || '').toLowerCase()) && f.status !== 'Processando' ? `<button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:0.72rem;height:auto;" onclick="AnexosApp.lerDocumento('${f.id}')" title="Ler o documento e sugerir a TAG e o cliente titular" ${f._lendo ? 'disabled' : ''}><i data-lucide="scan-text" style="width:13px;"></i> ${f._lendo ? 'Lendo…' : 'Ler documento'}</button>` : ''}
@@ -4899,6 +4900,8 @@ const AnexosApp = {
     file._tcdData = "";
     file._tcdRotulo = "";
     file._arquivoHash = "";
+    file._anteriorPronto = false;
+    file._anterior = null;
     if (file.tagFeedback === 'pending') file.tagFeedback = 'changed';
     this.evalFileStatus(file);
     this.renderFilesList();
@@ -5193,6 +5196,15 @@ const AnexosApp = {
       }
     });
 
+    // 23/12/2026: documento enviado antes (arquivo, texto e assinatura).
+    let anteriorPendente = false, anteriorBloqueia = false, anteriorAvisos = 0;
+    if (!isModal) AnexosState.files.forEach((f) => {
+      if (f.status !== 'Pronto' || f.sentOk) return;
+      if (!f._anteriorPronto) { anexosConferirAnterior(f); anteriorPendente = true; return; }
+      const a = f._anterior;
+      if (a && a.decisao === 'bloquear') anteriorBloqueia = true;
+      else if (a && a.decisao === 'avisar') anteriorAvisos++;
+    });
     const needsTagConfirm = !isModal && AnexosState.files.some(anexosFileNeedsTagConfirm);
     const hasMissingLegalFileContent = isModal && AnexosState.files.some((f) => !anexosHasFileContent(f));
 
@@ -5200,6 +5212,8 @@ const AnexosApp = {
 
     const canSend = AnexosState.files.length > 0 && 
                     !hasDuplicates && 
+                    !anteriorPendente &&
+                    !anteriorBloqueia &&
                     !cessaoPendente &&
                     !tcdPendente &&
                     !hasTcdSemData &&
@@ -5218,7 +5232,10 @@ const AnexosApp = {
       btn.removeAttribute('disabled');
       btn.innerHTML = `<i data-lucide="${isModal ? 'save' : 'send'}" style="width:20px"></i> ${isModal ? 'Enviar para Jurídico' : 'Enviar ' + AnexosState.files.filter(f => f.status === 'Pronto').length + ' para o Sienge'}`;
       if (hint) {
-        if (comprovanteRepetido) {
+        if (anteriorAvisos) {
+          hint.innerText = anteriorAvisos + ' arquivo(s) parecem já ter sido enviados antes. Confira se o anterior foi excluído no Sienge (aviso em cada arquivo).';
+          hint.style.display = 'block';
+        } else if (comprovanteRepetido) {
           hint.innerText = 'Já há um comprovante de endereço deste cliente: o novo entra como atualização de endereço.';
           hint.style.display = 'block';
         } else hint.style.display = 'none';
@@ -5236,6 +5253,10 @@ const AnexosApp = {
           hint.innerText = 'Preencha a data em todos os arquivos para enviar';
         } else if (hasMissingTarget) {
           hint.innerText = 'Selecione ao menos um cliente alvo para os documentos de Pessoa/Cliente';
+        } else if (anteriorPendente) {
+          hint.innerText = 'Conferindo documentos enviados antes (arquivo, texto e assinatura)...';
+        } else if (anteriorBloqueia) {
+          hint.innerText = 'O mesmo documento já está nos anexos do Sienge. Veja o aviso no arquivo.';
         } else if (cessaoPendente) {
           hint.innerText = 'Conferindo cedentes e cessionários das cessões...';
         } else if (tcdPendente) {
@@ -5314,9 +5335,11 @@ const AnexosApp = {
     else if (AnexosState.contexto === 'Cliente') msg += `\nDestino: Cliente ${idCliente}`;
     else msg += `\nOs destinos (Unidade ou Cliente) serão definidos automaticamente pelas TAGs selecionadas.`;
 
-    if (confirm(msg + `\nDeseja continuar?`)) {
-      this.iniciarUploadSequencial();
-    }
+    // 23/12/2026: documentos enviados antes: a pessoa confirma que conferiu a exclusão do anterior no Sienge.
+    const avisos = filesToSend.filter((f) => f._anterior && f._anterior.decisao === 'avisar').map((f) => '• ' + anexosTextoAnterior(f._anterior));
+    if (avisos.length) msg += `\n\nAtenção, documento(s) enviado(s) antes:\n${avisos.join('\n')}\n\nConfirme que o anterior foi excluído no Sienge (ou que não é duplicado).`;
+    const perguntar = typeof window.mouraConfirm === 'function' ? window.mouraConfirm : (m) => Promise.resolve(confirm(m));
+    Promise.resolve(perguntar(msg + `\nDeseja continuar?`)).then((ok) => { if (ok) this.iniciarUploadSequencial(); });
   },
 
   cancelarUpload() {
@@ -5643,7 +5666,10 @@ const AnexosApp = {
             description: descricaoSienge,
             fileName: nomeFinalArquivo,
             sentAt: new Date().toISOString(),
-            sentBy: (window.AppState && AppState.user && (AppState.user.email || AppState.user.name)) || '',
+            sentBy: (window.AppState && ((AppState.user && (AppState.user.email || AppState.user.name)) || (AppState.currentUser && (AppState.currentUser.name || AppState.currentUser.email)))) || '',
+            hash: (fileObj._imp && fileObj._imp.hash) || fileObj._arquivoHash || '',
+            amostra: (fileObj._imp && fileObj._imp.amostra) || [],
+            assinado: fileObj._imp ? fileObj._imp.assinado : null,
             _file: (ehTermo && !fileObj._copiaTermoFeita) ? fileBlob : null
           });
           if (ehTermo) fileObj._copiaTermoFeita = true;
@@ -6028,6 +6054,137 @@ async function anexosMapaTemArquivo(cc, contractId, tag, fileName) {
   return !!(rec && rec.fileName && anexosFoldTag(rec.fileName) === nome);
 }
 
+/* 23/12/2026: documento enviado antes, reconhecido pelo arquivo, pelo texto e pela assinatura (js/cobranca/anexos-duplicidade.js).
+   TIME e SUPERVISOR RELACIONAMENTO (podem excluir anexos da unidade no Sienge) só recebem o alerta para conferir se o
+   anterior foi excluído; para os demais, o mesmo documento que ainda está no Sienge bloqueia. Só lê o Sienge. */
+function anexosPerfilAtual() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  const rec = typeof window.findCrmRegisteredUser === 'function' ? window.findCrmRegisteredUser(u) : null;
+  return String((rec && (rec.profile_name || rec.perfil)) || u.profile_name || u.perfil || u.profile || '');
+}
+function anexosEhRelacionamento() {
+  return !!(window.AnexosDup && window.AnexosDup.ehRelacionamento(anexosPerfilAtual()));
+}
+async function anexosImpressaoDeBytes(buf, ext, textoExtra) {
+  const D = window.AnexosDup;
+  if (!D || !buf) return null;
+  const pdf = String(ext || '').toLowerCase() === 'pdf';
+  let hash = '';
+  try { hash = await AnexosApp.sha256Arquivo(buf); } catch (e) {}
+  let texto = String(textoExtra || '');
+  if (pdf) { try { texto = (await anexosTextoPdf(buf, 6)) || texto; } catch (e) {} }
+  let bytesLatin1 = '';
+  if (pdf) {
+    // o campo de assinatura costuma estar no fim do PDF; lê o começo e o fim
+    const pedaco = (a, b) => { let t = ''; for (let i = a; i < b; i++) t += String.fromCharCode(buf[i]); return t; };
+    const n = buf.length;
+    bytesLatin1 = pedaco(0, Math.min(n, 200000)) + (n > 200000 ? pedaco(Math.max(200000, n - 400000), n) : '');
+  }
+  return { hash, amostra: D.amostraTexto(texto), assinado: D.assinado({ pdf, texto, bytesLatin1 }) };
+}
+async function anexosImpressaoArquivo(f) {
+  if (f._imp !== undefined) return f._imp;
+  if (!f.file || !f.file.size) { f._imp = null; return null; }
+  const buf = new Uint8Array(await f.file.arrayBuffer());
+  f._imp = await anexosImpressaoDeBytes(buf, f.ext, f._iaResumo || '');
+  return f._imp;
+}
+async function anexosImpressaoDoSienge(att) {
+  const id = anexosAttId(att);
+  if (!id) return null;
+  AnexosState._impSienge = AnexosState._impSienge || {};
+  if (AnexosState._impSienge[id] !== undefined) return AnexosState._impSienge[id];
+  let url = '';
+  if (att.isCustomerAttachment && att.customerId) url = `/sienge-proxy/customers/${encodeURIComponent(att.customerId)}/attachments/${encodeURIComponent(id)}/file`;
+  else if (att.isUnitAttachment) url = `/sienge-proxy/units/${encodeURIComponent(att.unitId || AnexosState.selectedUnidade)}/attachments/${encodeURIComponent(id)}/file`;
+  else if (AnexosState.activeContract && AnexosState.activeContract.id) url = `/sienge-proxy/sales-contracts/${encodeURIComponent(AnexosState.activeContract.id)}/attachments/${encodeURIComponent(id)}`;
+  let imp = null;
+  try {
+    const r = await fetch(anexosApiUrl(url), { headers: { Authorization: typeof getBasicAuthHeader === 'function' ? getBasicAuthHeader() : '' } });
+    const tipo = String(r.headers.get('content-type') || '');
+    if (r.ok && !/json|text\/html/i.test(tipo)) {
+      const nome = String(att.name || att.fileName || att.filename || '');
+      const ext = (nome.match(/\.([a-z0-9]{2,4})$/i) || [])[1] || (/pdf/i.test(tipo) ? 'pdf' : '');
+      imp = await anexosImpressaoDeBytes(new Uint8Array(await r.arrayBuffer()), ext, '');
+    }
+  } catch (e) { imp = null; }
+  AnexosState._impSienge[id] = imp;
+  return imp;
+}
+function anexosTagChave(f) {
+  return String((f && f.tags && f.tags[0]) || '').toUpperCase().split('-')[0].trim();
+}
+function anexosNoSiengeComTag(tagChave) {
+  const alvo = anexosFoldTag(tagChave);
+  if (!alvo) return [];
+  return (AnexosState.contractAttachments || []).filter((a) => {
+    const blob = anexosFoldTag(String(a.name || a.fileName || a.filename || '') + ' ' + String(a.description || ''));
+    return blob.indexOf(alvo) >= 0;
+  });
+}
+const ANEXOS_PESO_RESULTADO = { 'igual': 5, 'mesmo-texto': 4, 'versao-sem-assinatura': 3, 'diferente': 2, 'sem-leitura': 1, 'versao-assinada': 0 };
+async function anexosConferirAnterior(f) {
+  if (!f || f._anteriorLendo || f._anteriorPronto) return;
+  if (anexosTagEhTcd(f.tags) || anexosTagEhCessao(f.tags)) { f._anteriorPronto = true; return; }
+  const tagChave = anexosTagChave(f);
+  if (!tagChave || tagChave === 'DOC') { f._anteriorPronto = true; return; }
+  f._anteriorLendo = true;
+  try {
+    const novo = await anexosImpressaoArquivo(f);
+    const achados = [];
+    // 1) enviado antes pelo Integra (contrato + TAG), ainda no Sienge ou não
+    const contrato = AnexosState.activeContract && AnexosState.activeContract.id;
+    let byKey = AnexosState.mapaEnvios;
+    if ((!byKey || !Object.keys(byKey).length) && AnexosState.cc) { try { byKey = await anexosLoadMapaEnvios(AnexosState.cc); } catch (e) { byKey = {}; } }
+    const rec = contrato && byKey ? byKey[anexosEnvioKey(contrato, tagChave)] : null;
+    const noSienge = anexosNoSiengeComTag(tagChave);
+    if (rec) {
+      const nome = anexosFoldTag(rec.fileName);
+      const ainda = noSienge.some((a) => anexosFoldTag(a.name || a.fileName || a.filename) === nome);
+      achados.push({ onde: 'integra', quando: rec.sentAt, por: rec.sentBy || '', nome: rec.fileName || '', aindaNoSienge: ainda,
+        resultado: rec.hash || (rec.amostra && rec.amostra.length) ? AnexosDup.comparar(novo, rec) : 'sem-leitura' });
+    }
+    // 2) o que ainda está no Sienge com a mesma TAG (no máximo 3 lidos)
+    for (const att of noSienge.slice(0, 3)) {
+      const imp = await anexosImpressaoDoSienge(att);
+      achados.push({ onde: 'sienge', quando: att.createdAt || att.date || att.uploadDate || '', por: '', nome: String(att.name || att.fileName || ''), aindaNoSienge: true,
+        resultado: imp ? AnexosDup.comparar(novo, imp) : 'sem-leitura' });
+    }
+    // Conteúdo diferente só avisa quando é o envio anterior da mesma TAG no contrato e o destino é a unidade.
+    // Nos anexos do Sienge (ex.: RG do cônjuge) e no comprovante de endereço, só conta o mesmo documento.
+    const tagObj = (AnexosState.tagsAtivas || []).find((t) => t.name === f.tags[0]);
+    const doCliente = !!(tagObj && tagObj.destino === 'Cliente');
+    const mesmo = (a) => a.resultado === 'igual' || a.resultado === 'mesmo-texto' || a.resultado === 'versao-assinada' || a.resultado === 'versao-sem-assinatura';
+    const lista = achados.filter((a) => mesmo(a) || (a.onde === 'integra' && !doCliente && !anexosTagEhComprovanteEndereco(f.tags)));
+    lista.sort((a, b) => (ANEXOS_PESO_RESULTADO[b.resultado] || 0) - (ANEXOS_PESO_RESULTADO[a.resultado] || 0) || (b.aindaNoSienge ? 1 : 0) - (a.aindaNoSienge ? 1 : 0));
+    f._anterior = lista[0] || null;
+    if (f._anterior) {
+      f._anterior.tag = tagChave;
+      f._anterior.decisao = AnexosDup.decisao({ resultado: f._anterior.resultado, relacionamento: anexosEhRelacionamento(), aindaNoSienge: f._anterior.aindaNoSienge });
+    }
+  } catch (e) {
+    console.warn('[Anexos] conferência de documento enviado antes', e);
+    f._anterior = null;
+  } finally {
+    f._anteriorLendo = false;
+    f._anteriorPronto = true;
+    if (window.AnexosApp) { try { AnexosApp.renderFilesList(); AnexosApp.checkCanSend(); } catch (e) {} }
+  }
+}
+function anexosTextoAnterior(a) {
+  if (!a) return '';
+  const br = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+  const como = { 'igual': 'arquivo igual', 'mesmo-texto': 'mesmo conteúdo (texto igual)', 'versao-sem-assinatura': 'mesmo texto, mas o anterior estava assinado e este não',
+    'diferente': 'mesma TAG, conteúdo diferente', 'sem-leitura': 'mesma TAG (não consegui ler o conteúdo)', 'versao-assinada': 'versão assinada do documento enviado antes' }[a.resultado] || a.resultado;
+  const quem = a.onde === 'integra'
+    ? 'Enviado antes pelo Integra' + (a.quando ? ' em ' + br(a.quando) : '') + (a.por ? ' por ' + a.por : '')
+    : 'Está nos anexos do Sienge' + (a.quando ? ' desde ' + br(a.quando) : '');
+  const situacao = a.onde === 'integra' ? (a.aindaNoSienge ? ' · ainda aparece no Sienge' : ' · não aparece mais no Sienge (excluído?)') : '';
+  if (a.decisao === 'informar') return `${a.tag}: ${como}. ${quem}.`;
+  if (a.decisao === 'bloquear') return `${a.tag}: ${como}. ${quem}${situacao}. O mesmo documento já está no Sienge: não envie de novo.`;
+  return `Identifiquei um documento enviado antes · ${a.tag}: ${como}. ${quem}${situacao}. Confira se o anterior foi excluído no Sienge para não ficar duplicado.`;
+}
+
 /* "enviar" reserva o nome. "ja" não pode postar, e quem chamou não solta a reserva. */
 async function anexosReservarEnvioUnidade(unitId, fileName, ctx) {
   const chave = anexosChaveEnvioUnidade(unitId, fileName);
@@ -6036,7 +6193,7 @@ async function anexosReservarEnvioUnidade(unitId, fileName, ctx) {
   const o = ctx || {};
   const tem = await anexosUnidadeTemArquivo(unitId, fileName);
   if (tem === "sim") return "ja";
-  if (tem === "nao") return "enviar";
+  if (tem === "nao" || tem === "vazio") return "enviar"; // 23/12/2026: unidade vazia (anexo excluído no Sienge) envia
   const noMapa = await anexosMapaTemArquivo(o.costCenterId, o.contractId, o.tag, fileName);
   if (noMapa) return "ja";
   return "enviar";

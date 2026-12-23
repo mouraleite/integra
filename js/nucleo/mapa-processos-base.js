@@ -8429,6 +8429,17 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Confere duplicidades, termos de cessão e TCD repetidos antes de liberar o botão Enviar."
       },
       {
+       "tipo": "sistema",
+       "texto": "Confere se o documento já foi enviado antes: pelo envio anterior da mesma TAG no contrato e pelos anexos que ainda estão no Sienge, comparando o arquivo, a leitura do texto e a assinatura.",
+       "detalhe": "Arquivo igual ou mesmo texto conta como o mesmo documento; a versão assinada de um documento sem assinatura é só informada. Só lê o Sienge."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Quem envia é do TIME ou SUPERVISOR RELACIONAMENTO?",
+       "sim": "Só alerta: identifiquei um documento enviado antes; confira se o anterior foi excluído no Sienge para não ficar duplicado (o Enviar pede a confirmação).",
+       "nao": "O mesmo documento que ainda está no Sienge bloqueia o envio; o resto vira o mesmo alerta."
+      },
+      {
        "tipo": "decisao",
        "texto": "A TAG repetida para o mesmo cliente é de comprovante de endereço/residência?",
        "sim": "Libera o envio: o novo comprovante entra como atualização de endereço (o anterior continua no Sienge).",
@@ -8457,6 +8468,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
+      "Documento enviado antes (23/12/2026): reconhecido pelo arquivo, pelo texto e pela assinatura, não só pela TAG; relacionamento é só alertado para conferir a exclusão do anterior no Sienge. Unidade sem anexos no Sienge envia normalmente.",
       "Não envia sem confirmar as TAGs sugeridas automaticamente",
       "Bloqueia envio de arquivo duplicado ou cessão/TCD repetidos (exceto comprovante de endereço/residência, que pode repetir por atualização de endereço)",
       "Só lotes com contrato ativo são clicáveis no mapa"
