@@ -155,7 +155,8 @@
   .fn-ver{border:1px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:8px;padding:6px;font-size:12px;font-weight:700;cursor:pointer;}
   .fn-bar-sep.is-jd{color:var(--fn-rd);}
   .fn-atalho.is-jd{border-color:#f5b5ad;background:#fff5f4;color:var(--fn-rd);}
-  .fn-topo.is-45{display:grid;grid-template-columns:minmax(0,1fr) 380px 250px;gap:0;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);overflow:hidden;}
+  .fn-topo.is-45{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:0;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);overflow:hidden;}
+  .fn-topo.is-45.is-so{grid-template-columns:1fr;}
   .fn-topo.is-45>div{box-shadow:none;border-radius:0;flex:none;min-width:0;}
   .fn-topo.is-45>div+div{border-left:1px solid #eef2ef;}
   .fn-topo.is-45 .fn-cab h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;}
@@ -164,13 +165,14 @@
   .fn-score-t b{font-size:13px;color:var(--fn-tx);letter-spacing:0;}
   .fn-topo.is-45 .fn-faixas{padding:7px 0 6px;gap:2px;}
   .fn-topo.is-45 .fn-faixa{font-size:9.5px;padding:4px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .fn-topo.is-45 .fn-faixa small{display:none;}
+  .fn-topo.is-45 .fn-faixa small{display:block;font-size:8.5px;opacity:.9;}
+  .fn-topo.is-45 .fn-faixa{padding:4px 2px;}
   .fn-topo.is-45 .fn-perfil{background:#ecfdf3;padding:8px 14px;}
   .fn-topo.is-45 .fn-perfil b{font-size:12.5px;line-height:1.25;}
   .fn-relogio .fn-barra{margin-top:24px;}
   .fn-card-h>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .fm-piloto{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:11px;font-weight:700;cursor:help;}
-  @media (max-width:1280px){.fn-topo.is-45{grid-template-columns:1fr 1fr;}.fn-topo.is-45 .fn-cab{grid-column:1/-1;}.fn-topo.is-45>div+div{border-left:0;border-top:1px solid #eef2ef;}}
+  @media (max-width:900px){.fn-topo.is-45{grid-template-columns:1fr;}.fn-topo.is-45>div+div{border-left:0;border-top:1px solid #eef2ef;}}
   @media (max-width:1100px){.fn-grade3{grid-template-columns:1fr;}.fn-meio{grid-template-columns:1fr;}}
   @media (max-width:900px){.fn-grade{grid-template-columns:1fr;}.fn-grupos{grid-template-columns:1fr;}.fn-top{grid-template-columns:1fr 1fr;}.fn-campos{grid-template-columns:1fr 1fr;}}
   @media (max-width:640px){.fn-score{flex-wrap:wrap;}.fn-faixa small{display:none;}.fn-menu{bottom:58px;}}
@@ -299,8 +301,8 @@
       // Faixas como no SDR: Risco alto 0–299 · Atenção 300–449 · Regular 450–649 · Bom 650–799 · Excelente 800+ (régua até 1000).
       const pos = pts == null ? null : Math.max(0, Math.min(100, pts / 1000 * 100));
       const c = d.cad || {};
-      return `<div class="fn-topo is-45">
-        <div class="fn-cab"><h2 title="${esc(tit)}">${esc(tit || "Ficha do cliente")}</h2><div class="fn-selos">${selos.join("")}</div></div>
+      return `<div class="fn-topo is-45${c.perfil ? "" : " is-so"}">
+        ${/* 23/12/2026: nome, título, unidade, vencidas e empreendimento já estão no cabeçalho verde e nos cartões; aqui fica só score e perfil. */ ""}
         <div class="fn-score"><div class="fn-score-t"><span>SCORE</span><b>${pts == null ? "sem score" : esc(pts + " pts")}</b></div>
           <div class="fn-faixas is-5">
             <div class="fn-faixa" style="background:#c0392b" title="Risco alto: 0–299 pontos">Risco alto<small>0–299</small></div>
