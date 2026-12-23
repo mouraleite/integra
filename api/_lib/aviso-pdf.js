@@ -151,6 +151,105 @@ async function prepararPrv(o) {
   return { empresas: est.feitas.length + "/" + empresas.length, itens: est.itens.length };
 }
 
+/* 23/12/2026: e-mail com todos os PRV, PRVR e PRVC em aberto no Sienge, para avaliar baixa ou cancelamento.
+   Pedido em configuracoes "avisos/prv_email_pedido" { email, de, ate }. Lê um ano por vez (retoma na rodada seguinte),
+   marca os que têm estimativa de repasse (credor parceiro ou sócio de parceria) e manda resumo + CSV. Só lê o Sienge. */
+function csvCampo(v) { const t = String(v == null ? "" : v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
+function brl(n) { return "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function dataBr(iso) { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; }
+function esc(t) { return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+function montarEmailPrv(itens, hoje) {
+  const tot = (l) => l.reduce((a, i) => a + i.valor, 0);
+  const grupos = {};
+  itens.forEach((i) => {
+    const sit = i.venc < hoje ? "Vencido" : "A vencer";
+    const k = i.doc + "|" + (i.parceria ? "Com estimativa de repasse" : "Sem estimativa") + "|" + sit;
+    (grupos[k] = grupos[k] || []).push(i);
+  });
+  const linhas = Object.keys(grupos).sort().map((k) => { const [doc, est, sit] = k.split("|"); const l = grupos[k];
+    return "<tr><td>" + doc + "</td><td>" + est + "</td><td>" + sit + "</td><td style='text-align:right'>" + l.length + "</td><td style='text-align:right'>" + brl(tot(l)) + "</td></tr>"; }).join("");
+  const porEmp = {};
+  itens.forEach((i) => { const k = i.empresa + " " + (i.empresaNome || ""); (porEmp[k] = porEmp[k] || []).push(i); });
+  const linhasEmp = Object.keys(porEmp).sort((a, b) => parseInt(a) - parseInt(b)).map((k) =>
+    "<tr><td>" + esc(k) + "</td><td style='text-align:right'>" + porEmp[k].length + "</td><td style='text-align:right'>" + brl(tot(porEmp[k])) + "</td></tr>").join("");
+  const th = "style='background:#105436;color:#fff;padding:5px 8px;text-align:left'";
+  const tab = "style='border-collapse:collapse;font-size:13px' border='1' cellpadding='5'";
+  const html = "<div style='font-family:Arial,sans-serif;color:#1f2937'>"
+    + "<p>Títulos de previsão (PRV, PRVR e PRVC) em aberto no Sienge em " + dataBr(hoje) + ": <b>" + itens.length + " parcelas, " + brl(tot(itens)) + "</b>.</p>"
+    + "<p>\"Com estimativa de repasse\" = o credor é parceiro ou sócio de parceria: a estimativa do Integra já projeta esse valor no Fluxo de caixa, "
+    + "então esses são os candidatos a cancelamento. Os vencidos sem estimativa são candidatos a baixa ou a revisão.</p>"
+    + "<table " + tab + "><tr><th " + th + ">Documento</th><th " + th + ">Estimativa</th><th " + th + ">Situação</th><th " + th + ">Parcelas</th><th " + th + ">Saldo</th></tr>" + linhas + "</table>"
+    + "<p style='margin-top:14px'><b>Por empresa</b></p><table " + tab + "><tr><th " + th + ">Empresa</th><th " + th + ">Parcelas</th><th " + th + ">Saldo</th></tr>" + linhasEmp + "</table>"
+    + "<p style='margin-top:14px'>A lista completa, com título, parcela, credor, centro de custo e plano, está no anexo (abre no Excel). Nada foi alterado no Sienge.</p>"
+    + "<p style='color:#64748b;font-size:12px'>Integra · uso interno</p></div>";
+  const cab = ["Empresa", "Nome da empresa", "Título", "Parcela", "Documento", "Número", "Credor (código)", "Credor", "Vencimento", "Situação", "Saldo", "Centro de custo", "Nome do centro", "Plano financeiro", "Estimativa de repasse", "Parceria", "Papel"];
+  const ord = itens.slice().sort((a, b) => (parseInt(a.empresa) - parseInt(b.empresa)) || a.venc.localeCompare(b.venc) || a.titulo.localeCompare(b.titulo));
+  const csv = "\ufeff" + [cab.join(";")].concat(ord.map((i) => [i.empresa, i.empresaNome, i.titulo, i.parcela, i.doc, i.numero, i.credorId, i.credor, dataBr(i.venc),
+    i.venc < hoje ? "Vencido" : "A vencer", String(i.valor.toFixed(2)).replace(".", ","), i.cc, i.ccNome, i.plano, i.parceria ? "Sim" : "Não", i.parceria || "", i.papel || ""].map(csvCampo).join(";"))).join("\r\n");
+  return { html, csv };
+}
+
+async function prepararPrvEmail(o) {
+  o = o || {};
+  const D = o.db || supabaseAdmin();
+  const CHAVE = "avisos/prv_email_pedido";
+  const pedido = await ler(D, CHAVE);
+  if (!pedido || pedido.feitoEm || !pedido.email) return null;
+  const { bulk } = require("./repasse-estimativa")._t;
+  const hoje = require("../../lib/br-calendar").todayIsoSP(new Date());
+  const r = await D.from("parcerias").select("partner_name, company_name, creditor, socios");
+  if (r.error) throw new Error(r.error.message);
+  const credores = {};
+  (r.data || []).forEach((p) => {
+    const add = (c, papel) => { if (c && c.id != null && String(c.id).trim()) credores[String(c.id).trim()] = { papel, parceria: String(p.partner_name || p.company_name || "") }; };
+    add(p.creditor, "parceiro");
+    (Array.isArray(p.socios) ? p.socios : []).forEach((x) => add(x, String(x.papel || "sócio")));
+  });
+  const de = pedido.de || "2015-01-01", ate = pedido.ate || "2040-12-31";
+  const anos = [];
+  for (let a = Number(de.slice(0, 4)); a <= Number(ate.slice(0, 4)); a++) anos.push(a);
+  const est = Object.assign({ anos: [], itens: [], vistos: [] }, pedido.estado || {});
+  const vistos = new Set(est.vistos);
+  const fim = Date.now() + (o.tempoMs || 40000);
+  for (const ano of anos) {
+    if (est.anos.indexOf(ano) >= 0) continue;
+    if (Date.now() > fim) break;
+    const ini = ano === Number(de.slice(0, 4)) ? de : ano + "-01-01";
+    const fi = ano === Number(ate.slice(0, 4)) ? ate : ano + "-12-31";
+    const bills = await bulk(o, "outcome", ini, fi, "&selectionType=D&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false");
+    for (const b of bills) {
+      const cod = String(b.documentIdentificationId || "").trim().toUpperCase();
+      if (cod !== "PRV" && cod !== "PRVR" && cod !== "PRVC") continue;
+      const saldo = b.balanceAmount != null ? Number(b.balanceAmount) : Number(b.originalAmount) || 0;
+      if (!(saldo > 0.009)) continue;
+      const k = String(b.billId) + "|" + String(b.installmentId || b.installmentNumber || "");
+      if (vistos.has(k)) continue;
+      vistos.add(k);
+      const cred = credores[String(b.creditorId || "").trim()];
+      const pc = (b.paymentsCategories || [])[0] || {};
+      est.itens.push({ empresa: String(b.companyId || ""), empresaNome: String(b.companyName || ""), titulo: String(b.billId || ""), parcela: String(b.installmentId || b.installmentNumber || ""),
+        doc: cod, numero: String(b.documentNumber || ""), credorId: String(b.creditorId || ""), credor: String(b.creditorName || ""),
+        venc: String(b.dueDate || "").slice(0, 10), valor: Math.round(saldo * 100) / 100, cc: String(pc.costCenterId || ""), ccNome: String(pc.costCenterName || ""),
+        plano: String(pc.financialCategoryName || pc.financialCategoryId || ""), parceria: cred ? cred.parceria : "", papel: cred ? cred.papel : "" });
+    }
+    est.anos.push(ano);
+  }
+  est.vistos = [...vistos];
+  const pronto = anos.every((a) => est.anos.indexOf(a) >= 0);
+  if (!pronto) {
+    await gravar(D, CHAVE, Object.assign({}, pedido, { estado: est }));
+    return { anos: est.anos.length + "/" + anos.length, itens: est.itens.length };
+  }
+  const { html, csv } = montarEmailPrv(est.itens, hoje);
+  const { sendMail } = require("../../lib/graph-mail");
+  await (o.sendMail || sendMail)({ to: pedido.email, subject: "PRV, PRVR e PRVC em aberto no Sienge (" + est.itens.length + " parcelas)", html,
+    attachments: [{ name: "prv-em-aberto-" + hoje + ".csv", contentType: "text/csv", contentBytes: Buffer.from(csv, "utf8").toString("base64") }] });
+  const resumo = { itens: est.itens.length, total: Math.round(est.itens.reduce((a, i) => a + i.valor, 0) * 100) / 100 };
+  await gravar(D, CHAVE, Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), resumo }));
+  return Object.assign({ enviado: true }, resumo);
+}
+
 async function abrir(req, res, o) {
   const t = String((req.query && req.query.t) || (String(req.url || "").match(/[?&]t=([A-Za-z0-9_-]{20,80})/) || [])[1] || "");
   if (!/^[A-Za-z0-9_-]{20,80}$/.test(t)) return json(res, 404, { error: "Link inválido." });
@@ -176,10 +275,11 @@ module.exports = async function handler(req, res) {
       try { out.avare = await prepararAvare(); } catch (e) { out.avareErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] avare: " + out.avareErro); }
       try { out.risco = await prepararRisco(); } catch (e) { out.riscoErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] risco: " + out.riscoErro); }
       try { out.prv = await prepararPrv(); } catch (e) { out.prvErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv: " + out.prvErro); }
+      try { out.prvEmail = await prepararPrvEmail(); } catch (e) { out.prvEmailErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv e-mail: " + out.prvEmailErro); }
       out.push = await enviarPendentes();
       // 16/12/2026: Saúde das rotinas: push ao ADMINISTRADOR PRINCIPAL quando alguma rotina estoura, dá erro ou não roda.
       try { const a = await require("../../lib/rotinas-saude").alertar(); if (a.novos) out.rotinas = a; } catch (e) { console.error("[aviso-pdf] rotinas: " + e.message); }
-      if (out.push.length || out.rotinas || out.avare || out.risco || out.prv || out.avareErro || out.riscoErro || out.prvErro) console.log("[aviso-pdf] " + JSON.stringify(out));
+      if (out.push.length || out.rotinas || out.avare || out.risco || out.prv || out.prvEmail || out.prvEmailErro || out.avareErro || out.riscoErro || out.prvErro) console.log("[aviso-pdf] " + JSON.stringify(out));
       return json(res, 200, out);
     }
     return await abrir(req, res);
@@ -188,4 +288,4 @@ module.exports = async function handler(req, res) {
     return json(res, 500, { error: "Não foi possível agora." });
   }
 };
-module.exports._t = { enviarPendentes, prepararAvare, prepararRisco, prepararPrv, abrir, authorized };
+module.exports._t = { enviarPendentes, prepararAvare, prepararRisco, prepararPrv, prepararPrvEmail, montarEmailPrv, abrir, authorized };
