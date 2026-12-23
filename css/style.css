@@ -14952,6 +14952,22 @@ a.pc-arq:hover { border-color: #105436; }
 .pc-nota-meta { font-size: .74rem; color: #64748b; }
 .pc-nota-meta b { color: #105436; }
 .pc-nota-c p { margin: 2px 0 4px; font-size: .84rem; color: #1c2e24; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-nota-nova { min-height: 46px; transition: min-height .15s; }
+.pc-nota-nova:focus { min-height: 84px; }
+.pc-nota-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pc-nota-acoes { margin-left: auto; display: inline-flex; gap: 4px; }
+.pc-nota-acao { border: 1px solid transparent; background: transparent; color: #475569; font-size: .72rem; font-weight: 600; border-radius: 6px; padding: 3px 8px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.pc-nota-acao:hover { background: #f1f5f9; border-color: #e2e8f0; color: #105436; }
+.pc-nota-acao.is-del:hover { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.pc-nota-acao svg { width: 13px; height: 13px; }
+.pc-nota-selo { font-size: .66rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: #f1f5f9; color: #64748b; }
+.pc-nota-selo.is-errata { background: #fff4e5; color: #b45309; }
+.pc-nota-selo.is-corrigida { background: #fef2f2; color: #b91c1c; }
+.pc-nota.is-corrigida { background: #fafafa; }
+.pc-nota.is-corrigida .pc-nota-c > p { text-decoration: line-through; color: #94a3b8; }
+.pc-nota.is-errata { border-left: 3px solid #f59e0b; }
+.pc-nota-cita { font-size: .74rem; color: #64748b; font-style: italic; margin: 3px 0 2px; }
+.pc-nota-edit-acoes { display: flex; justify-content: flex-end; gap: 8px; margin: 6px 0 4px; }
 .pc-notas-vazio { margin: 0; font-size: .76rem; color: #94a3b8; }
 .pc-anexar-geral { height: 32px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin: 0; }
 .pc-anexar-geral svg { width: 14px; height: 14px; }

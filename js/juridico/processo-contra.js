@@ -1677,7 +1677,7 @@ const ProcessoContraApp = {
   },
 
   usuario() {
-    const u = (window.AppState && AppState.currentUser) || {};
+    const u = (window.AppState && window.AppState.currentUser) || {};
     return u.name || u.nome || u.email || "";
   },
 
@@ -1699,6 +1699,80 @@ const ProcessoContraApp = {
       : `<span class="pc-arq">${corpo}${remover != null ? ` <button type="button" class="pc-arq-x" data-pc-arq-x="${this.esc(remover)}" title="Tirar">×</button>` : ""}</span>`;
   },
 
+  // 23/12/2026: a nota pode ser editada ou excluída pelo autor até 24 h depois de incluída.
+  // Depois disso só cabe errata: o texto antigo fica tachado e a correção entra como nova nota.
+  NOTA_PRAZO_MS: 24 * 60 * 60 * 1000,
+  limiteNota(n) {
+    const t = new Date((n && n.em) || "").getTime();
+    return isNaN(t) ? "" : new Date(t + this.NOTA_PRAZO_MS).toISOString();
+  },
+  podeMexerNota(n) {
+    if (!n || n.errata || !this.podeEditar()) return false;
+    const t = new Date(n.em || "").getTime();
+    if (isNaN(t) || Date.now() - t > this.NOTA_PRAZO_MS) return false;
+    const u = (window.AppState && window.AppState.currentUser) || {};
+    const email = String(u.email || "").toLowerCase();
+    if (n.porEmail && email) return String(n.porEmail).toLowerCase() === email;
+    return !!n.por && n.por === this.usuario();
+  },
+
+  async acaoNota(acao, ref) {
+    const i = ref.lastIndexOf("|");
+    const etapaId = ref.slice(0, i), notaId = ref.slice(i + 1);
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    if (!item) return;
+    const lista = this.notasDe(item, etapaId);
+    const n = lista.find((x) => String(x.id) === notaId);
+    if (!n) return;
+    const chave = etapaId + "|" + notaId;
+    this.notaEdit = this.notaEdit || {};
+    if (acao === "cancelar") { delete this.notaEdit[chave]; this.render(); return; }
+    if (acao === "editar" || acao === "errata") { this.notaEdit[chave] = { tipo: acao, texto: null }; this.render(); return; }
+    if (this.salvandoNota) return;
+    const gravar = async (novaLista, msgErro) => {
+      this.salvandoNota = etapaId;
+      try {
+        const notas = Object.assign({}, item.notas || {});
+        notas[etapaId] = novaLista;
+        await this.gravarItem(item, { notas });
+        delete this.notaEdit[chave];
+        return true;
+      } catch (e) {
+        alert(msgErro + ((e && e.message) || e));
+        return false;
+      } finally {
+        this.salvandoNota = "";
+        this.render();
+      }
+    };
+    if (acao === "excluir") {
+      if (!this.podeMexerNota(n)) { alert("Passadas 24 h a nota não pode mais ser excluída. Use Errata."); this.render(); return; }
+      const pergunta = "Excluir esta nota? Esta ação não pode ser desfeita.";
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
+      if (!ok) return;
+      await gravar(lista.filter((x) => x !== n), "Não consegui excluir a nota: ");
+      return;
+    }
+    const modo = this.notaEdit[chave] || {};
+    const texto = String(modo.texto != null ? modo.texto : (acao === "salvar-edicao" ? n.texto || "" : "")).trim();
+    if (acao === "salvar-edicao") {
+      if (!this.podeMexerNota(n)) { alert("Passadas 24 h a nota não pode mais ser editada. Use Errata."); delete this.notaEdit[chave]; this.render(); return; }
+      if (!texto && !(n.anexos || []).length) { alert("A nota ficaria vazia. Para tirar a nota, use Excluir."); return; }
+      const agora = new Date().toISOString();
+      await gravar(lista.map((x) => (x === n ? Object.assign({}, x, { texto, editadaEm: agora, editadaPor: this.usuario() }) : x)), "Não consegui salvar a edição: ");
+      return;
+    }
+    if (acao === "salvar-errata") {
+      if (!texto) { alert("Escreva a correção da nota."); return; }
+      if (n.errata) { delete this.notaEdit[chave]; this.render(); return; }
+      const u = (window.AppState && window.AppState.currentUser) || {};
+      const agora = new Date().toISOString();
+      const nova = { id: "n" + Date.now(), texto, em: agora, por: this.usuario(), porEmail: String(u.email || "").toLowerCase(), anexos: [], errataDe: n.id };
+      const novaLista = lista.map((x) => (x === n ? Object.assign({}, x, { errata: { em: agora, por: this.usuario(), notaId: nova.id } }) : x)).concat([nova]);
+      await gravar(novaLista, "Não consegui registrar a errata: ");
+    }
+  },
+
   /** Bloco de notas internas de uma etapa ou sub-etapa (texto, anexos, autor e data). */
   notasHtml(item, etapaId, editavel) {
     const notas = this.notasDe(item, etapaId).slice().sort((a, b) => String(b.em || "").localeCompare(String(a.em || "")));
@@ -1706,15 +1780,44 @@ const ProcessoContraApp = {
     this.notaTxt = this.notaTxt || {};
     const pend = this.notaArqs[etapaId] || [];
     const k = this.esc(etapaId);
-    const lista = notas.map((n) => `<div class="pc-nota">
+    this.notaEdit = this.notaEdit || {};
+    const porId = {};
+    notas.forEach((n) => { porId[n.id] = n; });
+    const lista = notas.map((n) => {
+      const nid = this.esc(n.id || "");
+      const ref = k + "|" + nid;
+      const modo = this.notaEdit[etapaId + "|" + n.id];
+      const mexe = editavel && this.podeMexerNota(n);
+      const errata = editavel && !mexe && !n.errata && !n.errataDe && this.podeEditar();
+      const acoes = modo ? "" : (mexe
+        ? `<button type="button" class="pc-nota-acao" data-pc-nota-acao="editar" data-pc-nota-ref="${ref}" title="Pode editar até ${this.esc(this.quando(this.limiteNota(n)))}"><i data-lucide="pencil"></i> Editar</button>
+           <button type="button" class="pc-nota-acao is-del" data-pc-nota-acao="excluir" data-pc-nota-ref="${ref}" title="Pode excluir até ${this.esc(this.quando(this.limiteNota(n)))}"><i data-lucide="trash-2"></i> Excluir</button>`
+        : (errata ? `<button type="button" class="pc-nota-acao" data-pc-nota-acao="errata" data-pc-nota-ref="${ref}" title="Passadas 24 h a nota não pode ser editada: a errata deixa o texto antigo tachado e registra a correção."><i data-lucide="file-pen-line"></i> Errata</button>` : ""));
+      const orig = n.errataDe && porId[n.errataDe];
+      const selos = (n.errataDe ? `<span class="pc-nota-selo is-errata">Errata</span>` : "")
+        + (n.errata ? `<span class="pc-nota-selo is-corrigida">Corrigida por errata em ${this.esc(this.quando(n.errata.em))} · ${this.esc(n.errata.por || "")}</span>` : "")
+        + (n.editadaEm ? `<span class="pc-nota-selo">editada</span>` : "");
+      let corpo;
+      if (modo) {
+        const val = modo.tipo === "editar" ? (modo.texto != null ? modo.texto : n.texto || "") : (modo.texto || "");
+        corpo = `<textarea class="form-control pc-nota-txt" rows="3" data-pc-nota-edit="${ref}" placeholder="${modo.tipo === "errata" ? "Escreva a correção desta nota..." : ""}">${this.esc(val)}</textarea>
+          <div class="pc-nota-edit-acoes"><button type="button" class="btn btn-outline btn-sm" data-pc-nota-acao="cancelar" data-pc-nota-ref="${ref}">Cancelar</button>
+          <button type="button" class="btn btn-primary btn-sm" data-pc-nota-acao="${modo.tipo === "errata" ? "salvar-errata" : "salvar-edicao"}" data-pc-nota-ref="${ref}"${this.salvandoNota ? " disabled" : ""}>${modo.tipo === "errata" ? "Registrar errata" : "Salvar"}</button></div>`;
+        if (modo.tipo === "errata" && n.texto) corpo = `<p>${this.esc(n.texto)}</p>` + corpo;
+      } else {
+        corpo = (orig ? `<div class="pc-nota-cita">Corrige a nota de ${this.esc(this.quando(orig.em))}: “${this.esc(String(orig.texto || "").slice(0, 90))}${String(orig.texto || "").length > 90 ? "…" : ""}”</div>` : "")
+          + (n.texto ? `<p>${this.esc(n.texto)}</p>` : "");
+      }
+      return `<div class="pc-nota${n.errata ? " is-corrigida" : ""}${n.errataDe ? " is-errata" : ""}">
         <span class="pc-nota-av">${this.esc(this.iniciais(n.por))}</span>
-        <div class="pc-nota-c"><div class="pc-nota-meta"><b>${this.esc(n.por || "—")}</b> · ${this.esc(this.quando(n.em))}</div>
-          ${n.texto ? `<p>${this.esc(n.texto)}</p>` : ""}
+        <div class="pc-nota-c"><div class="pc-nota-meta"><span><b>${this.esc(n.por || "—")}</b> · ${this.esc(this.quando(n.em))}</span>${selos}<span class="pc-nota-acoes">${acoes}</span></div>
+          ${corpo}
           ${(n.anexos || []).length ? `<div class="pc-arqs">${n.anexos.map((a) => this.htmlArquivo(a)).join("")}</div>` : ""}</div>
-      </div>`).join("");
+      </div>`;
+    }).join("");
     return `<div class="pc-notas" data-pc-notas="${k}">
       <div class="pc-notas-cab"><i data-lucide="message-square-text"></i><b>Notas internas</b>${notas.length ? `<span class="pc-notas-n">${notas.length}</span>` : ""}<span class="pc-notas-priv"><i data-lucide="lock"></i> Visível apenas para a equipe</span></div>
-      ${editavel ? `<textarea class="form-control pc-nota-txt" rows="3" data-pc-nota-txt="${k}" placeholder="Escreva uma nota interna sobre esta etapa (ex.: protocolo, contato com o cartório, observações do advogado)...">${this.esc(this.notaTxt[etapaId] || "")}</textarea>
+      ${editavel ? `<textarea class="form-control pc-nota-txt pc-nota-nova" rows="2" data-pc-nota-txt="${k}" placeholder="Escreva uma nota interna sobre esta etapa (ex.: protocolo, contato com o cartório, observações do advogado)...">${this.esc(this.notaTxt[etapaId] || "")}</textarea>
         ${pend.length ? `<div class="pc-arqs">${pend.map((f, i) => this.htmlArquivo({ name: f.name, size: f.size }, etapaId + "|" + i)).join("")}</div>` : ""}
         <div class="pc-nota-barra">
           <small>PDF, imagens, DOC e XLS · até 20 MB${this.notaSalvaEm === etapaId ? ` <span class="pc-nota-ok">✓ Nota salva</span>` : ""}</small>
@@ -1932,6 +2035,13 @@ const ProcessoContraApp = {
       this.render();
     }));
     root.querySelectorAll("[data-pc-nota-add]").forEach((b) => b.addEventListener("click", () => this.adicionarNota(b.getAttribute("data-pc-nota-add"))));
+    root.querySelectorAll("[data-pc-nota-acao]").forEach((b) => b.addEventListener("click", () => this.acaoNota(b.getAttribute("data-pc-nota-acao"), b.getAttribute("data-pc-nota-ref"))));
+    root.querySelectorAll("[data-pc-nota-edit]").forEach((t) => t.addEventListener("input", () => {
+      const ref = t.getAttribute("data-pc-nota-edit");
+      const i = ref.lastIndexOf("|");
+      const m = this.notaEdit && this.notaEdit[ref.slice(0, i) + "|" + ref.slice(i + 1)];
+      if (m) m.texto = t.value;
+    }));
     const geral = root.querySelector("[data-pc-anexo-geral]");
     if (geral && item) geral.addEventListener("change", () => this.anexarGeral(item, Array.from(geral.files || [])));
   },
@@ -1967,7 +2077,7 @@ const ProcessoContraApp = {
     try {
       const anexos = await this.subirArquivos(item.id, arqs, "notas");
       const notas = Object.assign({}, item.notas || {});
-      notas[etapaId] = this.notasDe(item, etapaId).concat([{ id: "n" + Date.now(), texto, em: new Date().toISOString(), por: this.usuario(), anexos }]);
+      notas[etapaId] = this.notasDe(item, etapaId).concat([{ id: "n" + Date.now(), texto, em: new Date().toISOString(), por: this.usuario(), porEmail: String(((window.AppState && window.AppState.currentUser) || {}).email || "").toLowerCase(), anexos }]);
       await this.gravarItem(item, { notas });
       this.notaTxt[etapaId] = "";
       this.notaArqs[etapaId] = [];
@@ -2026,7 +2136,7 @@ const ProcessoContraApp = {
     if (!info.etapa) return;
     // Nota escrita e não salva vai junto da etapa atual antes de mudar de etapa.
     if (!(await this.adicionarNota(String(info.etapa.id), { silencioso: true }))) return;
-    const u = (window.AppState && AppState.currentUser) || {};
+    const u = (window.AppState && window.AppState.currentUser) || {};
     const por = u.name || u.nome || u.email || "";
     const agora = new Date().toISOString();
     const feitas = Object.assign({}, item.etapasConcluidas || {});
@@ -2541,7 +2651,7 @@ const ProcessoContraApp = {
     if (!this.temPdf()) { alert("Anexe o PDF do processo aberto. Ele é obrigatório."); return; }
     const D = this.dados();
     if (!D) { alert("O banco de dados não está disponível."); return; }
-    const u = (window.AppState && AppState.currentUser) || {};
+    const u = (window.AppState && window.AppState.currentUser) || {};
     const id = "pc_" + Date.now();
     this.salvando = true;
     this.render();
@@ -2842,7 +2952,7 @@ const ProcessoContraApp = {
     if (!D) { alert("O banco de dados não está disponível."); return; }
     const btn = document.getElementById("pc-imp-gravar"), box = document.getElementById("pc-imp-prev");
     btn.disabled = true;
-    const u = (window.AppState && AppState.currentUser) || {};
+    const u = (window.AppState && window.AppState.currentUser) || {};
     const por = u.name || u.nome || u.email || "";
     let ok = 0; const erros = [];
     for (let k = 0; k < L.length; k++) {
