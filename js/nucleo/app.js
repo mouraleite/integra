@@ -15665,8 +15665,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
               ${typeof window.renegTagFilaHtml === "function" ? window.renegTagFilaHtml(client) : ""}
               ${(() => {
-                  // 14/12/2026: em renegociação, a etiqueta da renegociação fica sozinha na célula (sobrepõe as outras).
-                  if (typeof window.renegTagFilaHtml === "function" && window.renegTagFilaHtml(client)) return "";
+                  // 23/12/2026: a etiqueta 🤝 Reneg é complementar: a do grupo (Sub judice, Acordo quebrado...) continua ao lado.
                   const agingInner = (typeof window.clientTemPropostaPermuta === "function" && window.clientTemPropostaPermuta(client))
                   ? window.getPropostaPermutaAgingHtml(client)
                   : (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")

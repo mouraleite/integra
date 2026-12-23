@@ -16238,7 +16238,7 @@ button.rel-travado::after { content: " 🔒"; }
 .cdash-selo.andamento { background: #fef3c7; color: #92400e; }
 .cdash-selo.erro { background: #fee2e2; color: #991b1b; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 /* 14/12/2026: fila — tag "Em renegociação" e quadro da etapa ao passar o mouse (reneg-etapas.js) */
-.rg-tag-fila { display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 12px; font-size: .72rem; font-weight: 700; background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; cursor: help; white-space: nowrap; }
+.rg-tag-fila { display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px; border-radius: 12px; font-size: .72rem; font-weight: 800; background: #ea580c; color: #fff; border: 1px solid #c2410c; box-shadow: 0 0 0 2px #fed7aa; cursor: help; white-space: nowrap; }
 .rg-pop { position: fixed; z-index: 10060; width: 740px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 16px 40px rgba(15,23,42,.22); padding: 12px 14px; }
 .rg-pop-cab { font-weight: 700; color: #9a3412; margin-bottom: 2px; }
 .rg-pop-res { font-size: .82rem; color: #475569; }
