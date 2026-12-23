@@ -16178,6 +16178,26 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-bloco h4 { margin: 0 0 4px; color: #105436; }
 .rg-resumo { font-size: .85rem; color: #475569; }
 .rg-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* 23/12/2026: pop-up das etapas da renegociação maior (quadro e letras), só dentro do pop-up. */
+.rg-modal { width: min(1240px, 96vw); max-height: 94vh; }
+.rg-modal .rg-modal-cab { padding: 18px 26px; }
+.rg-modal .rg-modal-cab h3 { font-size: 1.3rem; }
+.rg-modal .rg-modal-corpo { padding: 20px 26px; }
+.rg-modal .rg-modal-rod { padding: 16px 26px; }
+.rg-modal .rg-etapas-topo { font-size: 1.05rem; margin-bottom: 10px; }
+.rg-modal .rg-etapas-lista { gap: 8px; }
+.rg-modal .rg-et { flex: 1 0 110px; min-width: 110px; padding: 10px 6px; font-size: .85rem; gap: 6px; }
+.rg-modal .rg-et-n { width: 28px; height: 28px; font-size: .9rem; }
+.rg-modal .rg-et-d { font-size: .75rem; }
+.rg-modal .rg-cards { gap: 18px; }
+.rg-modal .rg-card { padding: 16px 20px; }
+.rg-modal .rg-card h4 { font-size: 1rem; margin-bottom: 10px; }
+.rg-modal .rg-l { font-size: 1.02rem; padding: 7px 0; }
+.rg-modal .rg-forte { font-size: 1.2rem; }
+.rg-modal .rg-prox { font-size: 1rem; padding: 12px 16px; margin-top: 16px; }
+.rg-modal .rg-modal-rod .btn { font-size: 1rem; padding: 10px 22px; }
+.rg-modal .rg-bloco { padding: 16px 20px; }
+.rg-modal .rg-resumo { font-size: .98rem; }
 .rg-acoes .rg-prox { flex-basis: 100%; margin-top: 0; }
 .rg-pessoas { flex-basis: 100%; margin: 0; padding-left: 4px; list-style: none; font-size: .85rem; }
 .rg-pessoas small { color: #64748b; }
