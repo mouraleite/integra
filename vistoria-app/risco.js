@@ -293,6 +293,12 @@
     // 22/12/2026: entrada Webro só com 15+ dias (mesma regra do servidor), mesmo se a lista guardada for de antes da regra.
     const todos = (D.itens || []).filter((t) => !t.subj && t.tipo !== "n" && !(t.tipo === "w" && (Number(t.atraso) || 0) < 15)).map((t) => Object.assign({}, t, { dias: diasAte(t.cancela) }));
     const cols = colunas();
+    // 23/12/2026 (Israel): com "Devendo entrada (15+ dias)" a régua começa em 15 dias, anda de 15 em 15 e vai até o maior atraso da entrada.
+    const rEnt = est.filtro === "w";
+    const rMin = rEnt ? 15 : 0, rPasso = rEnt ? 15 : 5;
+    const rMax = rEnt ? Math.max(60, Math.ceil(Math.max(0, ...todos.filter((t) => t.tipo === "w").map((t) => Number(t.atraso) || 0)) / 15) * 15) : 180;
+    if (rEnt && est.minAtraso && est.minAtraso < rMin) est.minAtraso = 0;
+    const rTxt = (v) => (!v || v <= rMin) ? (rEnt ? "15 dias (todos)" : "todos") : int(v) + " dias";
     const comAtraso = est.minAtraso ? todos.filter((t) => (Number(t.atraso) || 0) >= est.minAtraso) : todos;
     const q = dobra(est.busca).trim();
     const base0 = q ? comAtraso.filter((t) => [t.emp, t.unidade, t.cliente, t.empresa].some((x) => dobra(x).indexOf(q) >= 0)) : comAtraso;
@@ -359,8 +365,9 @@
       <div class="rk-chips">${chips}</div>${subChips}
       <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
       <div class="card rk-atraso">
-        <label for="rk-min">Atraso mínimo: <b id="rk-min-v">${est.minAtraso ? int(est.minAtraso) + " dias" : "todos"}</b></label>
-        <input type="range" id="rk-min" min="0" max="180" step="5" value="${est.minAtraso}">
+        <label for="rk-min">Atraso mínimo: <b id="rk-min-v">${rTxt(est.minAtraso)}</b></label>
+        <input type="range" id="rk-min" min="${rMin}" max="${rMax}" step="${rPasso}" value="${Math.max(rMin, Math.min(rMax, est.minAtraso || rMin))}">
+        ${rEnt ? `<div class="rk-regua-marcas">${Array.from({ length: (rMax - rMin) / rPasso + 1 }, (_, i) => rMin + i * rPasso).filter((v, i, a) => a.length <= 7 || i === 0 || i === a.length - 1).map((v) => `<span>${v}</span>`).join("")}</div>` : ""}
         <small>${est.minAtraso ? `${int(lista.length)} ${lista.length === 1 ? "lote" : "lotes"} com ${int(est.minAtraso)} dias ou mais de atraso${lista.length !== comAtraso.length ? ` (${int(comAtraso.length)} sem os filtros)` : ""}` : "Arraste para ver só quem tem mais dias de atraso"}</small>
       </div>
       <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês${fPrazo ? ` <small class="rk-graf-filtro">${esc(fPrazo.nome)} <button type="button" data-prazo="${fPrazo.id}">✕</button></small>` : ""}</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
@@ -375,8 +382,8 @@
     const mesX = raiz.querySelector("#rk-mes-x");
     if (mesX) mesX.onclick = () => { est.mes = ""; pintar(); };
     const min = raiz.querySelector("#rk-min");
-    min.oninput = () => { const v = raiz.querySelector("#rk-min-v"); if (v) v.textContent = +min.value ? int(+min.value) + " dias" : "todos"; };
-    min.onchange = () => { est.minAtraso = +min.value || 0; pintar(); };
+    min.oninput = () => { const v = raiz.querySelector("#rk-min-v"); if (v) v.textContent = rTxt(+min.value); };
+    min.onchange = () => { est.minAtraso = +min.value > rMin ? +min.value : 0; pintar(); };
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
     raiz.querySelectorAll("[data-prazo]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-prazo"); est.prazo = est.prazo === v ? "" : v; pintar();
       // 15/12/2026: o toque na faixa leva direto à lista filtrada.

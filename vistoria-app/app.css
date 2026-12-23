@@ -132,6 +132,7 @@ header img { padding: 0 !important; background: transparent !important; }
 .rk-atraso label { display: block; font-size: 0.82rem; color: var(--texto); }
 .rk-atraso label b { color: var(--verde); }
 .rk-atraso input { width: 100%; accent-color: var(--verde); margin: 8px 0 2px; }
+.rk-regua-marcas { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--cinza, #64748b); margin: 0 2px 4px; }
 .rk-atraso small { font-size: 0.72rem; color: var(--suave); }
 .rk-graf { margin-bottom: 10px; }
 .rk-graf-box { position: relative; height: 210px; }
