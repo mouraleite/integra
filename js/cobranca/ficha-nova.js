@@ -1,0 +1,389 @@
+/* 23/12/2026: Ficha do cliente — Modelo 43 ("Cartões com sombra · Gestão de contrato") como ABA DE TESTE.
+   Só o ADMINISTRADOR PRINCIPAL vê a aba "Ficha nova (teste)". A ficha atual continua igual para todos.
+   Usa só o que a ficha já carregou (AppState e os campos da aba Contrato de Venda): nenhuma chamada nova ao
+   Sienge ou ao CV e nenhuma gravação. Os botões da "Gestão de contrato" chamam as funções que já existem. */
+(function () {
+  "use strict";
+
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const num = (n) => (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const txt = (id) => { const el = document.getElementById(id); const t = el ? String(el.textContent || "").trim() : ""; return t && t !== "---" && t !== "Carregando..." ? t : ""; };
+  const dia = (s) => { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const br = (s) => { const d = dia(s); return d ? String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear() : "—"; };
+  const difDias = (a, b) => { const x = dia(a), y = dia(b); return x && y ? Math.round((x - y) / 864e5) : null; };
+  const iniciais = (n) => String(n || "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+
+  const CSS = `
+  #tab-ficha-nova{--fn-ve:#105436;--fn-vc:#1b8253;--fn-la:#f37021;--fn-tx:#1c2e24;--fn-tm:#6b8474;--fn-rd:#b91c1c;--fn-rdl:#fde2e0;}
+  .fn-wrap{display:flex;flex-direction:column;gap:12px;color:var(--fn-tx);font-size:13px;padding-bottom:70px;position:relative;}
+  .fn-aviso{padding:8px 12px;border-radius:8px;background:#fff7ed;border:1px dashed #fdba74;color:#9a3412;font-size:12px;}
+  .fn-topo{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;}
+  .fn-cab{flex:1 1 420px;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);padding:12px 14px;}
+  .fn-cab h2{margin:0;font-size:16px;font-weight:800;color:var(--fn-tx);}
+  .fn-selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+  .fn-selo{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#ecfdf3;color:var(--fn-ve);}
+  .fn-selo.is-rd{background:var(--fn-rdl);color:var(--fn-rd);}
+  .fn-selo.is-la{background:#fff1e7;color:#c2410c;}
+  .fn-score{flex:0 1 420px;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);padding:10px 14px;display:flex;align-items:center;gap:12px;}
+  .fn-score>b{font-size:11px;color:var(--fn-tm);letter-spacing:.04em;}
+  .fn-faixas{flex:1;display:grid;grid-template-columns:2fr 1fr 1fr;gap:3px;position:relative;padding:8px 0;}
+  .fn-faixa{border-radius:4px;color:#fff;text-align:center;font-size:10px;font-weight:700;line-height:1.15;padding:4px 2px;}
+  .fn-faixa small{display:block;font-weight:500;opacity:.85;}
+  .fn-marca{position:absolute;top:0;bottom:0;width:0;}
+  .fn-marca:before,.fn-marca:after{content:"";position:absolute;left:-6px;border:6px solid transparent;}
+  .fn-marca:before{top:-4px;border-top-color:#1c2e24;}
+  .fn-marca:after{bottom:-4px;border-bottom-color:#1c2e24;}
+  .fn-pts{font-size:12px;color:var(--fn-tm);white-space:nowrap;}
+  .fn-grade{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;}
+  .fn-card{background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);overflow:hidden;}
+  .fn-card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;font-size:12px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
+  .fn-card-h.is-ve{background:var(--fn-ve);color:#fff;}
+  .fn-card-h.is-cl{background:#fff;color:var(--fn-ve);border-bottom:1px solid #e5efe9;}
+  .fn-card-h button{background:transparent;border:0;color:inherit;font-size:11px;cursor:pointer;opacity:.85;text-transform:none;}
+  .fn-card-b{padding:10px 14px;}
+  .fn-campos{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;}
+  .fn-campo span{display:block;font-size:10px;font-weight:700;color:var(--fn-tm);text-transform:uppercase;letter-spacing:.03em;}
+  .fn-campo b{font-weight:500;}
+  .fn-campo.is-larga{grid-column:1/-1;}
+  .fn-campo i{color:#94a3b8;}
+  .fn-col{display:flex;flex-direction:column;gap:12px;min-width:0;}
+  .fn-kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .fn-kpi{border:1px solid #e5efe9;border-bottom:3px solid var(--fn-vc);border-radius:10px;padding:8px 12px;}
+  .fn-kpi.is-rd{border-bottom-color:var(--fn-rd);}
+  .fn-kpi span{font-size:11px;font-weight:800;color:var(--fn-ve);}
+  .fn-kpi.is-rd span,.fn-kpi.is-rd strong{color:var(--fn-rd);}
+  .fn-kpi strong{display:block;font-size:24px;line-height:1.1;color:var(--fn-ve);}
+  .fn-kpi small{color:var(--fn-tm);}
+  .fn-barra-t{display:flex;justify-content:space-between;gap:8px;margin:12px 0 4px;font-size:11px;}
+  .fn-barra-t b{color:var(--fn-ve);}
+  .fn-barra{position:relative;height:10px;border-radius:999px;background:#e5efe9;margin-top:18px;}
+  .fn-barra>i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,#1b8253,#4ade80);}
+  .fn-barra>em{position:absolute;top:-19px;transform:translateX(-50%);background:var(--fn-ve);color:#fff;font-style:normal;font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;}
+  .fn-anos{position:relative;height:16px;margin-top:3px;font-size:10px;color:var(--fn-tm);}
+  .fn-anos span{position:absolute;transform:translateX(-50%);white-space:nowrap;}
+  .fn-anos span:before{content:"";position:absolute;left:50%;top:-8px;height:6px;border-left:1px solid #b6c8bd;}
+  .fn-ext-acoes{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 0;}
+  .fn-chip{border:1px solid #d6e4dc;background:#fff;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;color:var(--fn-ve);cursor:pointer;}
+  .fn-chip.is-on{background:var(--fn-ve);color:#fff;border-color:var(--fn-ve);}
+  .fn-chip.is-rd{color:var(--fn-rd);border-color:#f5b5ad;}
+  .fn-chip.is-rd.is-on{background:var(--fn-rd);color:#fff;}
+  .fn-chip[disabled]{opacity:.5;cursor:not-allowed;}
+  .fn-ext{max-height:420px;overflow:auto;margin-top:8px;}
+  .fn-ext table{width:100%;font-size:12px;border-collapse:collapse;}
+  .fn-ext th{position:sticky;top:0;background:#f3f8f5;color:var(--fn-ve);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;padding:6px 8px;text-align:left;}
+  .fn-ext td{padding:5px 8px;border-bottom:1px solid #eef2ef;}
+  .fn-card-h svg,.fn-menu-h svg{width:16px;height:16px;display:inline-block;vertical-align:-3px;margin-right:4px;}
+  .fn-ext td.is-r,.fn-ext th.is-r{text-align:right;white-space:nowrap;}
+  .fn-ext tr.is-venc td{background:#fff5f4;color:var(--fn-rd);}
+  .fn-var{font-size:10px;color:var(--fn-tm);margin-left:4px;}
+  .fn-var.is-rd{color:var(--fn-rd);}
+  .fn-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:8px;overflow-x:auto;padding:8px 10px;background:#fff;border-radius:12px;box-shadow:0 -2px 12px rgba(16,84,54,.12);}
+  .fn-gestao{display:inline-flex;align-items:center;gap:6px;background:var(--fn-la);color:#fff;border:0;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px rgba(243,112,33,.35);}
+  .fn-bar-sep{font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;white-space:nowrap;margin-left:6px;}
+  .fn-atalho{display:inline-flex;align-items:center;gap:5px;border:1px solid #d6e4dc;background:#f8fbf9;color:var(--fn-ve);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+  .fn-atalho svg,.fn-gestao svg{width:14px;height:14px;}
+  .fn-menu{position:absolute;left:0;bottom:62px;z-index:6;width:min(760px,100%);background:#fff;border-radius:14px;box-shadow:0 10px 40px rgba(12,41,29,.25);}
+  .fn-menu-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #eef2ef;}
+  .fn-menu-h b{display:block;font-size:14px;}
+  .fn-menu-h small{color:var(--fn-tm);}
+  .fn-menu-x{border:0;background:transparent;font-size:18px;cursor:pointer;color:#64748b;line-height:1;}
+  .fn-menu-b{padding:10px 16px 14px;max-height:62vh;overflow:auto;}
+  .fn-g-t{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin:8px 0 6px;}
+  .fn-top{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+  .fn-top button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:64px;border:0;border-radius:10px;color:#fff;font-weight:700;font-size:12px;cursor:pointer;padding:8px;}
+  .fn-top button svg{width:20px;height:20px;}
+  .fn-grupos{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;}
+  .fn-it{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;text-align:left;padding:5px 4px;border-radius:7px;cursor:pointer;color:var(--fn-tx);font-size:12.5px;}
+  .fn-it:hover{background:#f3f8f5;}
+  .fn-it .fn-ic{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:#f1f5f3;flex:none;}
+  .fn-it .fn-ic svg{width:14px;height:14px;}
+  .fn-it.is-off{color:#94a3b8;cursor:not-allowed;}
+  .fn-it.is-off .fn-ic{opacity:.55;}
+  .fn-it .fn-tag{margin-left:auto;font-size:10px;font-weight:700;color:#b45309;background:#fef3c7;border-radius:999px;padding:1px 7px;white-space:nowrap;}
+  .fn-tog{margin-left:auto;width:32px;height:18px;border-radius:999px;background:#cbd5e1;position:relative;flex:none;}
+  .fn-tog:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s;}
+  .fn-tog.is-on{background:var(--fn-vc);}
+  .fn-tog.is-on:after{left:16px;}
+  @media (max-width:900px){.fn-grade{grid-template-columns:1fr;}.fn-grupos{grid-template-columns:1fr;}.fn-top{grid-template-columns:1fr 1fr;}.fn-campos{grid-template-columns:1fr 1fr;}}
+  @media (max-width:640px){.fn-score{flex-wrap:wrap;}.fn-faixa small{display:none;}.fn-menu{bottom:58px;}}
+  `;
+
+  const ICON = {
+    "refresh-cw": "refresh-cw", "calendar-clock": "calendar-clock", "file-plus": "file-plus", "arrow-left-right": "arrow-left-right",
+    handshake: "handshake", receipt: "receipt", "file-text": "file-text", "scroll-text": "scroll-text", "user-plus": "user-plus",
+    calculator: "calculator", "file-check": "file-check", "badge-check": "badge-check", stamp: "stamp", landmark: "landmark",
+    "bell-ring": "bell-ring", "message-circle-question": "message-circle-question", "pause-circle": "pause-circle", "file-x": "file-x"
+  };
+  const ic = (n) => `<i data-lucide="${ICON[n] || n}"></i>`;
+
+  const FichaNova = {
+    filtro: "todas",
+    menuAberto: false,
+
+    pode() { return typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal(); },
+
+    /** Mostra o botão da aba só para o ADMINISTRADOR PRINCIPAL. */
+    atualizarBotao() {
+      const b = document.getElementById("btn-tab-ficha-nova");
+      if (!b) return;
+      const ok = this.pode();
+      b.style.display = ok ? "" : "none";
+      const pane = document.getElementById("tab-ficha-nova");
+      if (!ok && pane && pane.style.display !== "none" && typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-contrato");
+    },
+
+    dados() {
+      const A = window.AppState || {};
+      const insts = Array.isArray(A.currentContractInstallments) ? A.currentContractInstallments : [];
+      const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+      const pagas = insts.filter((i) => i && i.installmentSituation === 2);
+      const abertas = insts.filter((i) => i && i.installmentSituation !== 2);
+      const vencidas = abertas.filter((i) => { const d = dia(i.dueDate); return d && d < hoje; });
+      const distr = pagas.some((i) => /distrato|cancelamento/i.test(String(i.receiptTypeStr || "")));
+      const quitado = !distr && insts.length > 0 && abertas.length === 0;
+      const status = distr ? "Distratado" : quitado ? "Quitado" : vencidas.length ? "Inadimplente" : "Adimplente";
+      const atrasoMax = vencidas.reduce((m, i) => Math.max(m, difDias(hoje.toISOString().slice(0, 10), i.dueDate) || 0), 0);
+      const recibos = pagas.filter((i) => i.receiptDate).map((i) => ({ data: String(i.receiptDate).slice(0, 10), venc: String(i.dueDate || "").slice(0, 10), parc: i.installmentNumber }));
+      recibos.sort((a, b) => a.data.localeCompare(b.data));
+      const atrasos = recibos.map((r) => difDias(r.data, r.venc)).filter((n) => n != null);
+      const pmp = atrasos.length ? atrasos.reduce((t, n) => t + n, 0) / atrasos.length : null;
+      const ult = recibos[recibos.length - 1] || null;
+      const venctos = insts.map((i) => String(i.dueDate || "").slice(0, 10)).filter(Boolean).sort();
+      const K = A.currentContractKpis || {};
+      return {
+        customerId: String(A.selectedCustomerId || ""), saleId: String(A.selectedSaleId || A.selectedTitulo || ""),
+        contractId: String(A.selectedContractId || A.currentSalesContractId || ""), contractNumber: String(A.currentContractNumber || txt("det-contract-num") || ""),
+        nome: txt("det-name"), cc: String(A.currentCostCenterId || ""), empresa: String(A.currentCompanyId || ""),
+        empreendimento: txt("det-project-name"), unidade: txt("det-block-lot"), area: txt("det-area"), matricula: txt("det-matricula"),
+        registro: txt("det-municipal-reg"), venda: txt("det-sale-date"),
+        score: parseInt(txt("score-points"), 10), scoreRot: txt("score-label"),
+        insts, pagas, abertas, vencidas, status, quitado, distr, atrasoMax, pmp, ult, primeiro: recibos[0] || null,
+        anoIni: venctos.length ? +venctos[0].slice(0, 4) : null, anoFim: venctos.length ? +venctos[venctos.length - 1].slice(0, 4) : null,
+        valorPago: Number(K.kpiLiquido || K.kpiPago || 0), valorVencido: Number(K.kpiVencidas || 0),
+        whatsOn: /\bON\b/i.test(txt("text-whatsapp-alert"))
+      };
+    },
+
+    render() {
+      const pane = document.getElementById("tab-ficha-nova");
+      if (!pane) return;
+      if (!this.pode()) { pane.innerHTML = ""; return; }
+      if (!document.getElementById("fn-css")) { const st = document.createElement("style"); st.id = "fn-css"; st.textContent = CSS; document.head.appendChild(st); }
+      const d = this.dados();
+      this._d = d;
+      pane.innerHTML = `<div class="fn-wrap">
+        <div class="fn-aviso">🧪 Piloto da ficha nova (Modelo 43), visível só para o administrador principal. Os dados são os desta ficha; os botões abrem as telas que já existem.</div>
+        ${this.htmlTopo(d)}
+        <div class="fn-grade">
+          ${this.htmlDados(d)}
+          <div class="fn-col">${this.htmlResumo(d)}${this.htmlExtrato(d)}</div>
+        </div>
+        ${this.menuAberto ? this.htmlMenu(d) : ""}
+        ${this.htmlBarra()}
+      </div>`;
+      if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
+    },
+
+    htmlTopo(d) {
+      const tit = [d.customerId, d.nome, d.saleId ? "Título " + d.saleId : "", d.cc && d.unidade ? d.cc + " - " + d.unidade : d.unidade].filter(Boolean).join(" - ");
+      const selos = [];
+      if (d.vencidas.length) selos.push(`<span class="fn-selo is-rd">⚠ ${d.vencidas.length} vencida${d.vencidas.length > 1 ? "s" : ""} · ${d.atrasoMax} dia${d.atrasoMax === 1 ? "" : "s"}</span>`);
+      else selos.push(`<span class="fn-selo">${esc(d.status)}</span>`);
+      if (d.empreendimento) selos.push(`<span class="fn-selo">📍 ${esc(d.empreendimento)}</span>`);
+      const pts = Number.isFinite(d.score) ? d.score : null;
+      // Faixas como no SDR: Risco alto 0–299 · Atenção 300–449 · Regular 450–649 (régua até 649).
+      const pos = pts == null ? null : Math.max(0, Math.min(100, pts / 649 * 100));
+      return `<div class="fn-topo">
+        <div class="fn-cab"><h2>${esc(tit || "Ficha do cliente")}</h2><div class="fn-selos">${selos.join("")}</div></div>
+        <div class="fn-score"><b>SCORE</b>
+          <div class="fn-faixas">
+            <div class="fn-faixa" style="background:#c0392b">Risco alto<small>0–299</small></div>
+            <div class="fn-faixa" style="background:#e08e0b">Atenção<small>300–449</small></div>
+            <div class="fn-faixa" style="background:#1d4ed8">Regular<small>450–649</small></div>
+            ${pos == null ? "" : `<span class="fn-marca" style="left:${pos.toFixed(1)}%"></span>`}
+          </div>
+          <span class="fn-pts">${pts == null ? "sem score" : esc(pts + " pts")}</span>
+        </div>
+      </div>`;
+    },
+
+    htmlDados(d) {
+      const c = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b>${val ? esc(val) : "<i>no Sienge</i>"}</b></div>`;
+      const ult = d.ult ? br(d.ult.data) + " (parc. " + d.ult.parc + ")" : "—";
+      return `<div class="fn-card">
+        <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente e da unidade</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
+        <div class="fn-card-b"><div class="fn-campos">
+          ${c("Empresa", d.empresa, true)}
+          ${c("Empreendimento", [d.cc, d.empreendimento].filter(Boolean).join(" - "), true)}
+          ${c("Unidade", d.unidade)}${c("Área", d.area)}
+          ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
+          ${c("Data da venda", d.venda)}${c("Data da quitação", d.quitado && d.ult ? br(d.ult.data) : "—")}
+          ${c("Data do distrato", d.distr && d.ult ? br(d.ult.data) : "—")}${c("Último pagamento", ult)}
+          ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}
+        </div></div>
+      </div>`;
+    },
+
+    htmlResumo(d) {
+      const total = d.insts.length;
+      const pct = total ? d.pagas.length / total * 100 : 0;
+      let anos = "";
+      if (d.anoIni && d.anoFim && d.anoFim > d.anoIni) {
+        const passo = d.anoFim - d.anoIni > 10 ? 2 : 1;
+        for (let a = d.anoIni; a <= d.anoFim; a += passo) anos += `<span style="left:${((a - d.anoIni) / (d.anoFim - d.anoIni) * 100).toFixed(1)}%">${a}</span>`;
+      }
+      const parcVenc = d.vencidas.map((i) => i.installmentNumber).filter(Boolean).slice(0, 4).join(", ");
+      return `<div class="fn-card">
+        <div class="fn-card-h is-cl"><span>${ic("gauge")} Resumo do título ${esc(d.saleId)}</span></div>
+        <div class="fn-card-b">
+          <div class="fn-kpis">
+            <div class="fn-kpi"><span>PAGAS</span><strong>${d.pagas.length}</strong><small>R$ ${esc(num(d.valorPago))}</small></div>
+            <div class="fn-kpi${d.vencidas.length ? " is-rd" : ""}"><span>VENCIDAS</span><strong>${d.vencidas.length}</strong><small>${d.vencidas.length ? "R$ " + esc(num(d.valorVencido)) + (parcVenc ? " · parcela " + esc(parcVenc) : "") + " · " + d.atrasoMax + " dias" : "em dia"}</small></div>
+          </div>
+          <div class="fn-barra-t"><b>QUANTO O CLIENTE JÁ PAGOU</b><span>${d.pagas.length} de ${total} parcelas${d.primeiro ? " · 1º pagamento " + esc(br(d.primeiro.data)) : ""}</span></div>
+          <div class="fn-barra"><i style="width:${pct.toFixed(1)}%"></i><em style="left:${Math.max(4, Math.min(96, pct)).toFixed(1)}%">${Math.round(pct)}%</em></div>
+          <div class="fn-anos">${anos}</div>
+        </div>
+      </div>`;
+    },
+
+    htmlExtrato(d) {
+      const hoje = new Date().toISOString().slice(0, 10);
+      let linhas = d.insts;
+      if (this.filtro === "vencidas") linhas = d.vencidas;
+      else if (this.filtro === "pagas") linhas = d.pagas;
+      else if (this.filtro === "avencer") linhas = d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje);
+      const tr = linhas.map((i) => {
+        const pago = i.installmentSituation === 2;
+        const venc = !pago && String(i.dueDate || "").slice(0, 10) < hoje;
+        const var_ = pago && i.receiptDate ? difDias(i.receiptDate, i.dueDate) : null;
+        const varTxt = var_ == null ? "" : `<span class="fn-var${var_ > 0 ? " is-rd" : ""}">${var_ > 0 ? "+" : ""}${var_} d</span>`;
+        const corr = pago ? Number(i.receiptValue || 0) - Number(i.extra || 0) + Number(i.discount || 0) : Number(i.correctedValueWithoutAdditions || i.correctedValue || i.currentBalance || i.value || 0);
+        const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0);
+        const acr = pago ? Number(i.extra || 0) : Math.max(0, liq - corr);
+        return `<tr class="${venc ? "is-venc" : ""}"><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
+          <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? "vencida" : "—"}</td>
+          <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
+          <td class="is-r">${acr ? esc(num(acr)) : "—"}</td><td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>
+          <td class="is-r"><b>${esc(num(liq))}</b></td></tr>`;
+      }).join("");
+      const chip = (id, rot, cls) => `<button type="button" class="fn-chip${cls ? " " + cls : ""}${this.filtro === id ? " is-on" : ""}" onclick="FichaNova.filtrar('${id}')">${rot}</button>`;
+      return `<div class="fn-card">
+        <div class="fn-card-h is-ve"><span>${ic("receipt")} Extrato do título ${esc(d.saleId)}</span></div>
+        <div class="fn-ext-acoes">
+          ${chip("todas", "Todas (" + d.insts.length + ")")}${chip("pagas", "Pagas (" + d.pagas.length + ")")}
+          ${chip("vencidas", "Parcelas vencidas (" + d.vencidas.length + ")", "is-rd")}${chip("avencer", "A vencer")}
+          <button type="button" class="fn-chip" disabled title="Em preparação: falta definir de onde sai o boleto do mês">Boleto do mês</button>
+          <button type="button" class="fn-chip" onclick="FichaNova.acao('extrato')">Extrato completo</button>
+        </div>
+        <div class="fn-ext"><table class="cc-table">
+          <thead><tr><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th><th class="is-r">Acrésc.</th><th class="is-r">Desc.</th><th class="is-r">Líquido</th></tr></thead>
+          <tbody>${tr || `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
+        </table></div>
+      </div>`;
+    },
+
+    /* Ações da janela "Gestão de contrato": [id, ícone, rótulo]. Pendentes ficam esmaecidas com "Em preparação". */
+    PENDENTES: { simiq: 1, deciq: 1, quifin: 1, suspensao: 1 },
+    GRUPOS: [
+      { t: "Negociação", c: "#105436", l: [["reneg", "refresh-cw", "Renegociação"], ["vencimento", "calendar-clock", "Alteração de vencimento"], ["aditamento", "file-plus", "Aditamento"], ["permuta", "arrow-left-right", "Permuta de lote"], ["cessao", "handshake", "Cessão de direitos"]] },
+      { t: "Documentos", c: "#1b8253", l: [["extrato", "receipt", "Extrato"], ["informe", "file-text", "Informe de rendimentos"], ["autorizacao", "scroll-text", "Autorização de escritura"], ["terceiros", "user-plus", "Autorização de terceiros"], ["simiq", "calculator", "Simulação do saldo devedor (IQ)"], ["deciq", "file-check", "Declaração de saldo devedor (IQ)"], ["quitacao", "badge-check", "Termo de quitação"], ["averbacao", "stamp", "Averbação de quitação na matrícula"], ["quifin", "landmark", "Quitação por financiamento"]] },
+      { t: "Comunicação", c: "#f37021", l: [["whats", "bell-ring", "Alerta do WhatsApp (lembrete da remessa)"], ["explicacoes", "message-circle-question", "Solicitar explicações"]] },
+      { t: "Encerramento", c: "#b91c1c", l: [["suspensao", "pause-circle", "Suspensão de contrato"], ["distrato", "file-x", "Distrato / rescisão"]] }
+    ],
+    DOCS: { aditamento: 1, vencimento: 1, autorizacao: 1, terceiros: 1, cessao: 1, permuta: 1, quitacao: 1, averbacao: 1 },
+
+    bloqueio(id, d) {
+      if (this.PENDENTES[id]) return "Em preparação";
+      if (this.DOCS[id] && typeof window._gestaoDocBloqueio === "function") return window._gestaoDocBloqueio(id, d.status) || "";
+      if (id === "explicacoes" && !(window.FollowupGestor && typeof FollowupGestor.abrirPedido === "function")) return "Indisponível";
+      if (id === "reneg" && d.vencidas.length === 0) return "Sem parcelas vencidas para renegociar";
+      return "";
+    },
+
+    htmlMenu(d) {
+      const top = [["reneg", "refresh-cw", "Renegociação", "#105436"], ["vencimento", "calendar-clock", "Alteração de vencimento", "#0c4a32"], ["whats", "bell-ring", "Alerta WhatsApp", "#f37021"], ["extrato", "receipt", "Extrato", "#1b8253"]];
+      const item = (x) => {
+        const motivo = this.bloqueio(x[0], d);
+        const pend = this.PENDENTES[x[0]];
+        const tog = x[0] === "whats" ? `<span class="fn-tog${d.whatsOn ? " is-on" : ""}"></span>` : "";
+        return `<button type="button" class="fn-it${motivo ? " is-off" : ""}" ${motivo ? `title="${esc(motivo)}"` : ""} onclick="FichaNova.acao('${x[0]}')">
+          <span class="fn-ic">${ic(x[1])}</span><span>${esc(x[2])}</span>${pend ? `<span class="fn-tag">Em preparação</span>` : tog}</button>`;
+      };
+      const col = (gs) => gs.map((g) => `<div><div class="fn-g-t" style="color:${g.c}">${g.t}</div>${g.l.map(item).join("")}</div>`).join("");
+      return `<div class="fn-menu" role="dialog" aria-label="Gestão de contrato">
+        <div class="fn-menu-h"><div><b>${ic("briefcase")} Gestão de contrato</b><small>Título ${esc(d.saleId)}${d.unidade ? " · unidade " + esc(d.unidade) : ""} · ações que valem para este título</small></div>
+          <button type="button" class="fn-menu-x" aria-label="Fechar" onclick="FichaNova.menu(false)">×</button></div>
+        <div class="fn-menu-b">
+          <div class="fn-g-t" style="color:#f37021">☆ Mais usados</div>
+          <div class="fn-top">${top.map((x) => { const m = this.bloqueio(x[0], d); return `<button type="button" style="background:${x[3]};${m ? "opacity:.5;" : ""}" ${m ? `title="${esc(m)}"` : ""} onclick="FichaNova.acao('${x[0]}')">${ic(x[1])}<span>${esc(x[2])}</span></button>`; }).join("")}</div>
+          <div class="fn-grupos">
+            <div>${col([this.GRUPOS[0], this.GRUPOS[2]])}</div>
+            <div>${col([this.GRUPOS[1], this.GRUPOS[3]])}</div>
+          </div>
+        </div>
+      </div>`;
+    },
+
+    htmlBarra() {
+      const a = (id, icone, rot) => `<button type="button" class="fn-atalho" onclick="FichaNova.ir('${id}')">${ic(icone)} ${rot}</button>`;
+      return `<div class="fn-bar">
+        <button type="button" class="fn-gestao" onclick="FichaNova.menu(!FichaNova.menuAberto)">${ic("briefcase")} Gestão de contrato ${this.menuAberto ? "▴" : "▾"}</button>
+        <span class="fn-bar-sep">INFORMAÇÕES</span>
+        ${a("cadastro", "user", "Cadastro")}${a("lote", "map-pin", "Localização do lote")}${a("repactuacoes", "repeat", "Repactuações")}
+        ${a("anexos", "folder-open", "Anexos")}${a("ocorrencias", "message-square", "Ocorrências")}${a("construcao", "hard-hat", "Construção")}
+      </div>`;
+    },
+
+    filtrar(f) { this.filtro = f; this.render(); },
+    menu(abrir) { this.menuAberto = !!abrir; this.render(); },
+
+    /** Atalhos da barra: levam às abas da ficha atual. */
+    ir(onde) {
+      const aba = (id, depois) => { if (typeof window.switchCustomerTab === "function") window.switchCustomerTab(id); if (typeof depois === "function") { try { depois(); } catch (e) {} } };
+      const cad = (id) => { if (typeof window.switchFichaTab === "function") window.switchFichaTab(id); const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
+      if (onde === "cadastro") cad("ficha-cadastro");
+      else if (onde === "anexos") cad("ficha-anexos");
+      else if (onde === "lote") aba("tab-mapa-emp", () => window.renderMapaEmpTab && window.renderMapaEmpTab());
+      else if (onde === "repactuacoes") aba("tab-repactuacoes", () => window.loadRepactuacoes && window.loadRepactuacoes());
+      else if (onde === "ocorrencias") aba("tab-ocorrencias");
+      else if (onde === "construcao") aba("tab-construcao", () => window.loadConstrucoes && window.loadConstrucoes());
+    },
+
+    /** Ações da Gestão de contrato: só chamam o que já existe na ficha. */
+    acao(id) {
+      const d = this._d || this.dados();
+      const motivo = this.bloqueio(id, d);
+      if (motivo) {
+        const msg = motivo === "Em preparação" ? "Esta ação ainda está em preparação na ficha nova." : motivo;
+        if (typeof window.mouraAlert === "function") window.mouraAlert(msg); else alert(msg);
+        return;
+      }
+      const clicar = (elId) => { const el = document.getElementById(elId); if (el) { el.click(); return true; } return false; };
+      this.menuAberto = false;
+      if (this.DOCS[id]) {
+        if (typeof window.openGestaoDocumentoMenu === "function" && typeof window.escolherGestaoDocumento === "function") {
+          window.openGestaoDocumentoMenu({ customerId: d.customerId, contractId: d.contractId, titulo: d.saleId, contractNumber: d.contractNumber, customerName: d.nome, unidade: d.unidade, status: d.status });
+          window.escolherGestaoDocumento(id);
+        }
+      } else if (id === "reneg") clicar("btn-renegotiate-page");
+      else if (id === "distrato") clicar("btn-distrato-page");
+      else if (id === "extrato") clicar("btn-visualizar-extrato-ativo");
+      else if (id === "informe") { if (typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-informe-rendimentos"); }
+      else if (id === "whats") { if (typeof window.toggleWhatsappAlert === "function") Promise.resolve(window.toggleWhatsappAlert()).then(() => this.render(), () => this.render()); }
+      else if (id === "explicacoes") window.FollowupGestor.abrirPedido();
+      this.render();
+    }
+  };
+
+  window.FichaNova = FichaNova;
+
+  // A aba aparece quando a ficha abre (e some para quem não é o administrador principal).
+  document.addEventListener("DOMContentLoaded", () => {
+    const view = document.getElementById("view-customer-details");
+    FichaNova.atualizarBotao();
+    if (view && typeof MutationObserver === "function") {
+      new MutationObserver(() => { if (view.style.display !== "none") FichaNova.atualizarBotao(); }).observe(view, { attributes: true, attributeFilter: ["style"] });
+    }
+  });
+})();

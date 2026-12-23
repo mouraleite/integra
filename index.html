@@ -1878,7 +1878,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2997 &nbsp;&middot;&nbsp; 23/12/2026
+            v1.0.2998 &nbsp;&middot;&nbsp; 23/12/2026
           </span>
         </div>
       </div>
@@ -7214,11 +7214,15 @@ Promitente comprador(a)</textarea>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-notificacoes" onclick="switchCustomerTab('tab-notificacoes')"><i data-lucide="mail"></i> Notificações</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" id="btn-informe-rendimentos" data-target="tab-informe-rendimentos" onclick="switchCustomerTab('tab-informe-rendimentos')"><i data-lucide="scroll-text"></i> Informe de Rendimentos</button>
               <button type="button" class="ml-tab" id="btn-visualizar-extrato-ativo"><i data-lucide="file-text"></i> Visualizar Extrato</button>
+              <button type="button" role="tab" class="ml-tab" aria-selected="false" id="btn-tab-ficha-nova" data-target="tab-ficha-nova" style="display:none;" title="Piloto da ficha nova (Modelo 43). Só o administrador principal vê." onclick="switchCustomerTab('tab-ficha-nova'); if (window.FichaNova) FichaNova.render();"><i data-lucide="flask-conical"></i> Ficha nova (teste)</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" id="btn-anexos-juridico" data-target="tab-anexos-juridico" style="display:none;" onclick="switchCustomerTab('tab-anexos-juridico'); AnexosApp.renderAnexosJuridicoTab()"><i data-lucide="paperclip"></i> Anexos Jurídico</button>
             </div>
 
             <!-- Conteiner das Abas -->
             <div class="customer-tabs-content-container">
+
+              <!-- TAB: FICHA NOVA (TESTE, 23/12/2026): Modelo 43, só ADMINISTRADOR PRINCIPAL -->
+              <div id="tab-ficha-nova" class="customer-tab-pane" style="display: none;"></div>
 
               <!-- TAB: CUSTAS JUDICIAIS -->
               <div id="tab-custas-judiciais" class="customer-tab-pane" style="display: none;">
@@ -9877,7 +9881,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2997"></script>
+  <script defer src="js/nucleo/data.js?v=2998"></script>
   <script defer src="js/nucleo/sienge-api.js?v=5fd32a3fd2"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=333213ef60"></script>
@@ -9891,7 +9895,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos.js?v=d41a6e5654"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=63f8eebe49"></script>
+  <script defer src="js/nucleo/app.js?v=19171b8fd4"></script>
   <script defer src="js/nucleo/menu-celular.js?v=0700b306cb"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=867469ebdd"></script>
@@ -9972,6 +9976,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=66425baf9c"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=cef50b6343"></script>
+  <script defer src="js/cobranca/ficha-nova.js?v=d9103aa062"></script>
   <script defer src="js/cobranca/aditamento.js?v=3e3c4110cd"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=ee9ca9c8c5"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>

@@ -1217,6 +1217,8 @@ window.handleDynamicCustomerSearch = function(query, type, source) {
 window.FICHA_ABAS_OCULTAS_TERC = ["tab-quitacao", "tab-vizinhos", "tab-comportamento", "tab-repactuacoes", "tab-construcao", "tab-notificacoes"];
 window.FICHA_CADASTRO_OCULTAS_TERC = ["ficha-anexos"];
 window.fichaAbaOcultaPerfil = function(tabId) {
+  // 23/12/2026: aba de teste da ficha nova (Modelo 43) só para o ADMINISTRADOR PRINCIPAL.
+  if (tabId === "tab-ficha-nova") return !(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal());
   if (typeof window.crmUsuarioEhTerceirizada !== "function" || !window.crmUsuarioEhTerceirizada()) return false;
   return window.FICHA_ABAS_OCULTAS_TERC.indexOf(tabId) >= 0 || window.FICHA_CADASTRO_OCULTAS_TERC.indexOf(tabId) >= 0;
 };
