@@ -10582,6 +10582,8 @@ window.cancelamentoIptuAtualizar = async function() {
     <label style="${lab}">Plano financeiro</label>
     <select id="cancel-iptu-plano" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando o plano de IPTU…</option></select>
     <p style="margin:8px 0 0;font-size:0.76rem;color:#64748b;">Título: ${esc(window.IptuCancelamento.descricao(client.costCenterId, client.unitName))}. Restituição do cliente: valor pago ${esc(window.cancelamentoDinheiro(resumo.pago))} − multa ${esc(window.cancelamentoDinheiro(resumo.multa))} − IPTU = zero.</p>
+    <div style="margin-top:10px;"><button type="button" class="btn btn-outline" onclick="window.cancelamentoIptuPrevia()" style="font-size:0.8rem;padding:6px 12px;">Conferir o título antes de cancelar</button></div>
+    <div id="cancel-iptu-previa"></div>
   </div>`;
   window.cancelamentoLiberarSeguir();
   const IC = window.IptuCancelamento;
@@ -10608,6 +10610,43 @@ window.cancelamentoIptuAtualizar = async function() {
     if (sel) sel.innerHTML = `<option value="">Não li os credores</option>`;
   }
   window.cancelamentoLiberarSeguir();
+};
+/* 23/12/2026: prévia do título de IPTU (só leitura): o que vai para o Sienge e o que será anexado. */
+window.cancelamentoIptuPrevia = async function() {
+  const box = document.getElementById("cancel-iptu-previa");
+  if (!box || !window.IptuCancelamento) return;
+  const esc = window.cancelContratoEsc;
+  const client = window._cancelClienteDoc || {};
+  const d = window.cancelamentoIptuLer();
+  box.innerHTML = `<p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;">Montando a prévia…</p>`;
+  let pv;
+  try { pv = await window.IptuCancelamento.previa(client, d.planoId); }
+  catch (e) { box.innerHTML = `<p style="margin:8px 0 0;font-size:0.78rem;color:#b91c1c;">Não montei a prévia: ${esc((e && e.message) || e)}</p>`; return; }
+  const leitura = window._cancelLeitura || {};
+  const temCpd = !!((leitura.cnd && leitura.cnd.classe && leitura.cnd.classe.certidao) || (leitura.certidao && leitura.certidao.classe && leitura.certidao.classe.certidao));
+  const ok = (b) => b ? `<b style="color:#166534;">✓</b>` : `<b style="color:#b91c1c;">✗</b>`;
+  const plano = document.getElementById("cancel-iptu-plano");
+  const planoTxt = plano && plano.selectedOptions && plano.selectedOptions[0] ? plano.selectedOptions[0].textContent : "";
+  const dinheiro = (v) => window.cancelamentoDinheiro ? window.cancelamentoDinheiro(v) : String(v);
+  const venc = /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) ? d.vencimento.split("-").reverse().join("/") : "—";
+  const somaPct = pv.rateio.reduce((t, r) => t + r.pct, 0);
+  const linha = (r, v) => `<tr><td style="padding:3px 8px 3px 0;color:#64748b;white-space:nowrap;vertical-align:top;">${r}</td><td style="padding:3px 0;color:#0f172a;">${v}</td></tr>`;
+  box.innerHTML = `<div style="margin-top:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;font-size:0.8rem;">
+    <p style="margin:0 0 6px;font-weight:800;color:#0f172a;">Prévia do título a pagar (nada foi criado ainda)</p>
+    <table style="border-collapse:collapse;width:100%;">
+      ${linha("Empresa", esc(pv.empresa || "—"))}
+      ${linha("Credor", esc(d.credorNome || "— escolha a prefeitura"))}
+      ${linha("Documento", "IPTU · " + esc(("IPTU " + (client.saleId || "")).slice(0, 20)))}
+      ${linha("Descrição", esc(pv.descricao))}
+      ${linha("Valor / vencimento", esc(d.valor > 0 ? dinheiro(d.valor) : "—") + " · " + esc(venc))}
+      ${linha("Plano financeiro", esc(planoTxt || "—"))}
+      ${linha("Unidade", esc(pv.unidade || "—") + " (centro " + esc(pv.cc) + ")")}
+      ${linha("Rateio", pv.rateio.length ? pv.rateio.map((r) => esc(r.cc + (r.nome ? " · " + r.nome : "") + " — " + String(r.pct).replace(".", ",") + "%")).join("<br>") + (Math.abs(somaPct - 100) > 0.01 ? `<br><b style="color:#b91c1c;">Soma ${String(somaPct).replace(".", ",")}% (deveria ser 100%)</b>` : "") : "— escolha o plano")}
+      ${linha("Anexos", [[temCpd, "CPD"], [!!(document.getElementById("cancel-iptu-boleto") || {}).files && !!document.getElementById("cancel-iptu-boleto").files[0], "Boleto"], [!!(document.getElementById("cancel-iptu-extrato") || {}).files && !!document.getElementById("cancel-iptu-extrato").files[0], "Extrato"], [true, "Cálculo (gerado)"], [pv.nex, "NEX enviada"], [pv.ar, "AR digital"]].map((x) => ok(x[0]) + " " + x[1]).join(" &nbsp; "))}
+    </table>
+    ${pv.erros.length ? `<p style="margin:6px 0 0;color:#9a3412;">${pv.erros.map(esc).join(" ")}</p>` : ""}
+    <p style="margin:6px 0 0;color:#64748b;">O título só é criado quando você cancelar o contrato. Anexo marcado com ✗ não sobe: o título é criado mesmo assim e a tela avisa o que faltou.</p>
+  </div>`;
 };
 window.cancelamentoIptuAoAnexarBoleto = async function() {
   const input = document.getElementById("cancel-iptu-boleto");

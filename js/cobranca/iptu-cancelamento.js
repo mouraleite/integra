@@ -358,7 +358,42 @@
     return st;
   }
 
-  const API = { lerBoletoTexto, descricao, htmlCalculo, planosIptu, credoresPrefeitura, rateio, documentosNex, executar, valorBr };
+  /**
+   * 23/12/2026: prévia do título antes de cancelar (só leitura: nada é criado nem anexado). Mostra empresa, descrição,
+   * rateio que vai para o Sienge e se a NEX e o AR digital foram achados no histórico.
+   * Devolve { empresa, cc, unidade, descricao, rateio: [{ cc, nome, pct }], nex, ar, erros: [] }.
+   */
+  async function previa(client, planoId) {
+    const c = client || {};
+    const out = { empresa: "", cc: "", unidade: "", descricao: "", rateio: [], nex: false, ar: false, erros: [] };
+    const FC = raiz.FollowupCndApp;
+    out.cc = String(Array.isArray(c.costCenterId) ? c.costCenterId[0] : c.costCenterId || "").split(",")[0].replace(/\D/g, "");
+    const ccObj = FC && typeof FC.ccDe === "function" ? FC.ccDe(out.cc) : null;
+    out.empresa = String(c.companyId || (FC && ccObj ? FC.empresaDe(ccObj).id : "") || "").replace(/\D/g, "");
+    out.unidade = String(c.unitName || "").replace(new RegExp("^\\s*" + out.cc + "\\s*[-–]\\s*"), "").trim();
+    out.descricao = descricao(out.cc, out.unidade);
+    if (!out.empresa) out.erros.push("Empresa do centro de custo " + out.cc + " não encontrada.");
+    if (planoId && out.empresa) {
+      try {
+        const p = PR();
+        if (typeof p.garantirCentros === "function") await p.garantirCentros();
+        const rat = await rateio(out.cc, out.empresa, planoId);
+        const nomeCc = (id) => { const o = FC && typeof FC.ccDe === "function" ? FC.ccDe(String(id)) : null; return (o && o.name) || ""; };
+        out.rateio = (rat || []).map((r) => ({ cc: String(r.costCenterId), nome: nomeCc(r.costCenterId), pct: num(r.percentage) }));
+      } catch (e) { out.erros.push("Rateio: " + ((e && e.message) || e)); }
+    }
+    try {
+      const hist = typeof raiz.loadNexHistory === "function" ? ((await raiz.loadNexHistory(String(c.customerId), String(c.saleId))) || []) : [];
+      const item = (typeof raiz.nexCecReadyItem === "function" && raiz.nexCecReadyItem(hist)) || hist.find((x) => x && x.deliveredAt) || null;
+      if (item) {
+        out.nex = !!(item.centralEmailEnvioId || item.html);
+        out.ar = !!((item.arDigital && item.arDigital.dataUrl) || item.centralEmailEnvioId);
+      } else out.erros.push("NEX entregue não encontrada no histórico.");
+    } catch (e) { out.erros.push("Histórico da NEX: " + ((e && e.message) || e)); }
+    return out;
+  }
+
+  const API = { lerBoletoTexto, descricao, htmlCalculo, planosIptu, credoresPrefeitura, rateio, documentosNex, executar, valorBr, previa };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (raiz && typeof raiz === "object" && raiz.window === raiz) raiz.IptuCancelamento = API;
 })(typeof window !== "undefined" ? window : this);
