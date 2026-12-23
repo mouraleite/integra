@@ -3825,11 +3825,16 @@ const GerarPagamentoApp = {
   async roboNoAr() {
     try {
       const resp = await fetch(this.ROBO_URL + "/status", { method: "GET" });
+      const r = resp.ok ? await resp.clone().json().catch(() => ({})) : {};
+      this._roboVersao = Number(r && r.versao) || 0;
       return !!resp.ok;
     } catch (e) {
       return false;
     }
   },
+
+  /** Versão do robô que entra sozinho no Sienge (ferramentas/robo-pacote/robo.js, VERSAO). */
+  ROBO_VERSAO_MIN: 16,
 
   abrirProtocoloRobo(acao) {
     const email = (acao === "entrar" || acao === "preparar") ? this.emailAtual() : "";
@@ -3904,9 +3909,21 @@ const GerarPagamentoApp = {
       this.pintarRoboMsg();
       return;
     }
+    // 23/12/2026: robô v16 entra sozinho no Sienge. Robô mais antigo: baixa a atualização uma vez.
+    if (this._roboVersao && this._roboVersao < this.ROBO_VERSAO_MIN && !this._roboAvisouVersao) {
+      this._roboAvisouVersao = true;
+      if (this.baixarInstaladorUmaVez()) {
+        this.state.roboMsg = "Robô ligado, mas há uma versão nova que entra sozinha no Sienge. Abra o arquivo \"Ligar robo do Sienge\" que foi baixado, espere aparecer LIGADO e clique em Ligar robô de novo.";
+        this.state.roboLigando = false;
+        this.pintarRoboMsg();
+        return;
+      }
+    }
     this.state.roboMsg = jaEstava && !preparar
       ? "Robô ligado. O Integra já tem o código deste computador."
-      : "Robô ligado. A janela do Sienge abriu para o login neste computador.";
+      : (this._roboVersao >= this.ROBO_VERSAO_MIN
+        ? "Robô ligado. Ele está entrando sozinho no Sienge com o seu e-mail; se a Microsoft pedir a senha, digite na janela do Sienge. A janela fecha sozinha ao terminar."
+        : "Robô ligado. A janela do Sienge abriu: clique em Entrar com Sienge ID, faça o login e feche a janela.");
     this.state.roboLigando = false;
     this.pintarRoboMsg();
   },
