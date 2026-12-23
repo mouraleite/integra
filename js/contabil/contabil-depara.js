@@ -646,6 +646,140 @@ const ContabilDepara = {
     return lista;
   },
 
+  /* 23/12/2026: sugestões pelos lançamentos contábeis do Sienge (api/_lib/depara-sugestao.js). Só administrador.
+     Revisão antes de gravar; só preenche linha vazia; a conta precisa existir no plano contábil da empresa. */
+  ehAdmin() {
+    return typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal();
+  },
+
+  contaDoPlano(texto) {
+    const t = String(texto || "").trim();
+    const dig = this.digitos(t);
+    return (this.state.contas || []).find((c) => c.analitica !== false && (String(c.id) === t || String(c.codigo) === t || (dig && this.digitos(c.codigo) === dig)))
+      || (this.state.contas || []).find((c) => String(c.id) === t || String(c.codigo) === t) || null;
+  },
+
+  linhaGravada(parceiroId, cc, plano) {
+    const mapa = this.mapaDo(parceiroId);
+    const l = mapa._porCc[String(cc)] && mapa._porCc[String(cc)][String(plano)];
+    return l && l.codigo && l.reduzida && l.nome ? l : null;
+  },
+
+  async sugerir() {
+    const s = this.state;
+    const p = this.parceiroAtual();
+    const centros = this.centrosDo(p).map((c) => c.id);
+    if (!p || !centros.length) return;
+    s.sug = { rodando: true, aberto: true, msg: "Lendo títulos e lançamentos contábeis dos últimos 6 meses no Sienge…", erro: "", linhas: [], parceiroId: p.id };
+    this.pintar();
+    const chamar = async (reiniciar) => {
+      const r = await fetch("/api/depara-sugestao", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "sugerir", empresa: s.empresaId, parceiroId: p.id, centros, reiniciar }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
+      return j;
+    };
+    try {
+      await this.carregarContas(s.empresaId);
+      let j = await chamar(true);
+      for (let i = 0; i < 40 && j.fase !== "concluido"; i++) {
+        if (j.erro) throw new Error(j.erro + (j.acesso && j.acesso !== "ok" ? " · acesso à contabilidade: " + j.acesso : ""));
+        s.sug.msg = "Lendo lançamentos contábeis: " + j.i + " de " + j.de + " meses × centros…";
+        this.pintar();
+        j = await chamar(false);
+      }
+      if (j.fase !== "concluido") throw new Error("A leitura continua no servidor. Clique de novo em alguns minutos.");
+      const res = j.resultado || {};
+      const nomes = {};
+      (s.planos || []).forEach((c) => { nomes[c.id] = c.nome; });
+      s.sug.linhas = (res.sugestoes || []).map((x, i) => {
+        const conta = this.contaDoPlano(x.conta);
+        const gravada = this.linhaGravada(p.id, x.cc, x.plano);
+        const ok = !!conta && !gravada;
+        return Object.assign({}, x, {
+          idx: i,
+          planoNome: nomes[x.plano] || x.planoNome || "",
+          contaObj: conta,
+          gravada,
+          pode: ok,
+          marcada: ok && x.pct >= 60 && x.vezes >= 2
+        });
+      });
+      s.sug.msg = "Acesso à contabilidade: ok · " + (res.lancamentos || 0) + " lançamentos e " + (res.titulos || 0) + " títulos lidos ("
+        + String(res.de || "").split("-").reverse().join("/") + " a " + String(res.ate || "").split("-").reverse().join("/") + ")"
+        + (res.semTitulo ? " · " + res.semTitulo + " lançamentos sem título ligado" : "") + ".";
+    } catch (e) {
+      s.sug.erro = e.message;
+      s.sug.msg = "";
+    } finally {
+      s.sug.rodando = false;
+      this.pintar();
+    }
+  },
+
+  marcarSug(idx, v) {
+    const l = this.state.sug && this.state.sug.linhas[idx];
+    if (l && l.pode) l.marcada = !!v;
+  },
+
+  fecharSug() {
+    this.state.sug = null;
+    this.pintar();
+  },
+
+  async aplicarSug() {
+    const sg = this.state.sug;
+    if (!sg) return;
+    const escolhidas = sg.linhas.filter((l) => l.marcada && l.pode && l.contaObj);
+    if (!escolhidas.length) return;
+    const texto = "Gravar " + escolhidas.length + " conta(s) no de-para deste parceiro? Só linhas vazias são preenchidas; nada é enviado ao Sienge.";
+    const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(texto) : window.confirm(texto);
+    if (!ok) return;
+    const mapa = this.mapaDo(sg.parceiroId);
+    escolhidas.forEach((l) => {
+      if (this.linhaGravada(sg.parceiroId, l.cc, l.plano)) return;
+      if (!mapa._porCc[l.cc] || typeof mapa._porCc[l.cc] !== "object") mapa._porCc[l.cc] = {};
+      mapa._porCc[l.cc][String(l.plano)] = { codigo: String(l.contaObj.codigo || ""), reduzida: String(l.contaObj.id || ""), nome: String(l.contaObj.nome || "") };
+    });
+    await this.salvar();
+    this.state.sug = null;
+    this.pintar();
+  },
+
+  sugHtml() {
+    const sg = this.state.sug;
+    if (!sg || !sg.aberto) return "";
+    const linhas = (sg.linhas || []).map((l) => `<tr${l.pode ? "" : ' style="opacity:.6"'}>
+        <td><input type="checkbox" ${l.marcada ? "checked" : ""} ${l.pode ? "" : "disabled"} onchange="ContabilDepara.marcarSug(${l.idx}, this.checked)"></td>
+        <td>${this.esc(l.cc)}</td>
+        <td>${this.esc(this.formatarPlano(l.plano))} ${this.esc(l.planoNome)}</td>
+        <td>${l.contaObj ? this.esc(l.contaObj.codigo + " · " + l.contaObj.id + " · " + l.contaObj.nome) : `<span style="color:#b91c1c">${this.esc(l.conta)} não está no plano contábil</span>`}</td>
+        <td class="num">${String(l.pct).replace(".", ",")}% · ${l.vezes}/${l.total} · ${l.meses} mês(es)</td>
+        <td>${l.gravada ? this.esc(l.gravada.codigo + " · " + l.gravada.nome) : "—"}</td>
+        <td>${l.alternativa ? this.esc(l.alternativa.conta) + " (" + l.alternativa.vezes + ")" : ""}</td>
+      </tr>`).join("");
+    const marcadas = (sg.linhas || []).filter((l) => l.marcada).length;
+    return `<div style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)ContabilDepara.fecharSug()">
+      <div style="background:#fff;border-radius:12px;width:min(1100px,96vw);max-height:86vh;overflow:auto;padding:18px 20px;" role="dialog" aria-label="Sugestões do Sienge">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;">
+          <h3 style="margin:0;color:#0f766e;">Sugestões pelos lançamentos contábeis do Sienge</h3>
+          <span style="display:flex;gap:8px;">
+            ${sg.linhas && sg.linhas.length && !sg.rodando ? `<button type="button" class="btn btn-primary btn-sm" id="ctb-dp-aplicar" onclick="ContabilDepara.aplicarSug()">Aplicar marcadas</button>` : ""}
+            <button type="button" class="btn btn-fechar" onclick="ContabilDepara.fecharSug()">Fechar</button>
+          </span>
+        </div>
+        <p style="margin:8px 0;color:#64748b;font-size:.84rem;">Conta do lado de resultado (débito no contas a pagar, crédito no a receber), a mais usada por centro de custo e plano. Contas de fornecedor, cliente e banco ficam de fora. Vem marcada quando aparece em 60% ou mais das vezes e pelo menos duas vezes. Linha já preenchida não muda.</p>
+        ${sg.msg ? `<p style="margin:4px 0;color:#0f766e;font-size:.85rem;">${this.esc(sg.msg)}</p>` : ""}
+        ${sg.erro ? `<p style="margin:4px 0;color:#b91c1c;font-size:.85rem;">${this.esc(sg.erro)}</p>` : ""}
+        ${sg.rodando ? `<div class="loading-spinner" aria-hidden="true"></div>` : ""}
+        ${linhas ? `<table class="cc-table">
+          <thead><tr><th></th><th>Centro</th><th>Plano financeiro</th><th>Conta sugerida</th><th class="num">Confiança</th><th>Já gravada</th><th>Outra conta</th></tr></thead>
+          <tbody>${linhas}</tbody>
+        </table><p style="margin:6px 0 0;font-size:.8rem;color:#64748b;">${marcadas} marcada(s).</p>` : (!sg.rodando && !sg.erro ? "<p>Nenhum lançamento ligado a título nos centros deste parceiro.</p>" : "")}
+      </div>
+    </div>`;
+  },
+
   pintar() {
     const root = document.getElementById("ctb-depara-root");
     if (!root) return;
@@ -700,7 +834,8 @@ const ContabilDepara = {
         ${ccs ? `<div class="ctb-dp-grupo"><span class="ctb-dp-rot"><i data-lucide="landmark"></i> Centro de custo</span><div class="ctb-dp-pills" role="tablist">${ccs}</div></div>` : ""}
         ${tabela ? `<div class="ctb-dp-grupo ctb-dp-busca"><span class="ctb-dp-rot"><i data-lucide="search"></i> Buscar</span>
           <input type="search" class="ctb-depara-inp" value="${this.esc(s.busca)}" placeholder="Plano financeiro, conta ou nome" oninput="ContabilDepara.filtrar(this.value)">
-          <small>${ligadas} de ${total} contas ligadas</small></div>` : ""}
+          <small>${ligadas} de ${total} contas ligadas</small>
+          ${pode && this.ehAdmin() ? `<button type="button" class="btn btn-outline btn-sm" id="ctb-dp-sugerir" ${s.sug && s.sug.rodando ? "disabled" : ""} onclick="ContabilDepara.sugerir()" title="Lê os lançamentos contábeis dos últimos 6 meses e sugere a conta de cada plano">Sugerir pelo Sienge</button>` : ""}</div>` : ""}
       </div>` : ""}
       ${carga}
       ${s.erro && !s.lendo ? `<p class="ctb-eq-status" style="color:#b91c1c;margin:0 0 8px;">${this.esc(s.erro)}</p>` : ""}
@@ -716,6 +851,7 @@ const ContabilDepara = {
           <tbody>${linhas || `<tr><td colspan="5" style="text-align:center;padding:30px;">${this.esc(vazio)}</td></tr>`}</tbody>
         </table>
       </div>` : (s.lendo ? "" : `<p class="ctb-eq-help">${this.esc(vazio)}</p>`)}
+      ${this.sugHtml()}
     </div>`;
     if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
   }
