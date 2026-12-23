@@ -26671,16 +26671,49 @@ window.atualizarBotaoReneg = function() {
 window.renegPodeCancelarProposta = function() {
   return typeof window.crmAdminCadastrado === "function" && window.crmAdminCadastrado();
 };
+// 23/12/2026: janela de 24 h. Quem gravou a proposta (sem sinal pago e sem baixa pedida) cancela sozinho,
+// com motivo, até 24 h da gravação. Depois disso, só pelo pedido de baixa ao ADMINISTRADOR PRINCIPAL.
+window.RENEG_JANELA_CANCELAR_MS = 24 * 60 * 60 * 1000;
+window.renegFimJanelaCancelar = function(p) {
+  const t = Date.parse(String((p && p.createdAt) || ""));
+  return Number.isFinite(t) ? t + window.RENEG_JANELA_CANCELAR_MS : 0;
+};
+window.renegCancelaNaJanela = function(p, agora) {
+  if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago || p.baixaPedida) return false;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const eu = String(u.email || "").trim().toLowerCase();
+  const quem = String(p.createdByEmail || "").trim().toLowerCase();
+  if (!eu || !quem || eu !== quem) return false;
+  const fim = window.renegFimJanelaCancelar(p);
+  return !!fim && (agora != null ? agora : Date.now()) < fim;
+};
+window.renegBotaoCancelarJanela = function(p) {
+  if (window.renegPodeCancelarProposta() || !window.renegCancelaNaJanela(p)) return "";
+  const fim = new Date(window.renegFimJanelaCancelar(p));
+  const ate = fim.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + fim.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return '<div style="margin-top:6px;"><span style="color:#64748b;font-size:0.85em;">Você gravou esta proposta: se encontrou algum erro, pode cancelar sozinho até ' + ate + '. Depois disso, só pedindo a baixa ao administrador.</span> '
+    + '<button type="button" class="btn btn-outline" id="reneg-cancelar-janela" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (até ' + ate + ')</button></div>';
+};
 window.renegCancelarPropostaGravada = async function() {
   const p = renegPropostaAtual();
   if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago) return;
-  if (!window.renegPodeCancelarProposta()) { alert("Só o administrador pode cancelar uma proposta gravada."); return; }
+  const naJanela = !window.renegPodeCancelarProposta() && window.renegCancelaNaJanela(p);
+  if (!window.renegPodeCancelarProposta() && !naJanela) {
+    alert(String(p.createdByEmail || "").trim().toLowerCase() === String(((window.AppState && AppState.currentUser) || {}).email || "").trim().toLowerCase()
+      ? "Passou de 24 h desde a gravação: peça a baixa do acordo ao administrador."
+      : "Só quem gravou (em até 24 h) ou o administrador pode cancelar uma proposta gravada. Peça a baixa do acordo.");
+    try { renegMontarAvisoProposta(p); } catch (e) {}
+    return;
+  }
   const motivo = typeof window.renegPedirMotivoCancelamento === "function"
     ? await window.renegPedirMotivoCancelamento(p, { motivo: p.baixaPedida ? "Baixa pedida por " + (p.baixaPedida.por || "") + ": " + (p.baixaPedida.motivo || "") : "" })
     : String(prompt("Motivo do cancelamento da proposta gravada em " + renegIsoBr(p.dataBase) + ":") || "").trim();
   if (!motivo || motivo.length < 5) return;
+  // a janela pode ter fechado com o pop-up do motivo aberto
+  if (naJanela && !window.renegCancelaNaJanela(p)) { alert("Passou de 24 h desde a gravação: peça a baixa do acordo ao administrador."); try { renegMontarAvisoProposta(p); } catch (e) {} return; }
   const u = (window.AppState && AppState.currentUser) || {};
-  const campos = { status: "cancelada", canceladaEm: new Date().toISOString(), canceladaPor: u.name || u.nome || u.email || "", motivoCancelamento: motivo.slice(0, 300) };
+  const campos = { status: "cancelada", canceladaEm: new Date().toISOString(), canceladaPor: (u.name || u.nome || u.email || "") + (naJanela ? " (quem gravou, dentro de 24 h)" : ""), motivoCancelamento: motivo.slice(0, 300) };
+  if (naJanela) campos.canceladaNaJanela = true;
   const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
   try {
     if (!tabReneg) throw new Error("Supabase indisponível");
@@ -26876,6 +26909,7 @@ function renegMontarAvisoProposta(p, pago) {
   if (["aguardando_aceite", "ativa"].indexOf(p.status) >= 0 && !p.sinalPago) {
     const bp = p.baixaPedida;
     if (bp) box.innerHTML += '<div style="margin-top:6px;color:#9a3412;font-weight:600;">⏳ Baixa do acordo pedida por ' + escapeHtmlSafe(bp.por || bp.email || "—") + " em " + renegIsoBr(String(bp.em || "").slice(0, 10)) + ". Motivo: " + escapeHtmlSafe(bp.motivo || "—") + (window.renegPodeCancelarProposta() ? " Use Cancelar proposta para dar a baixa." : " Aguardando o administrador.") + "</div>";
+    else if (!window.renegPodeCancelarProposta() && window.renegCancelaNaJanela(p)) box.innerHTML += window.renegBotaoCancelarJanela(p);
     else if (!window.renegPodeCancelarProposta()) box.innerHTML += '<div style="margin-top:6px;"><span style="color:#64748b;font-size:0.85em;">A proposta gravada não pode ser alterada.</span> <button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegPedirBaixaAcordo()">Pedir baixa do acordo</button></div>';
   }
   if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O lançamento no Sienge pede uma confirmação extra.</div>';

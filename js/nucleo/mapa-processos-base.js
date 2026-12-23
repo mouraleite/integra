@@ -727,7 +727,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
-      "Baixa do acordo (22/12/2026): proposta gravada sem sinal pago não se apaga. O operador clica em Pedir baixa do acordo (motivo obrigatório, ocorrência registrada); o ADMINISTRADOR PRINCIPAL recebe o pop-up Pedidos de baixa do acordo e usa Cancelar proposta (motivo já preenchido, status cancelada) ou Recusar. Depois da baixa, o operador grava uma proposta nova.",
+      "Baixa do acordo (22/12/2026): proposta gravada sem sinal pago não se apaga. O operador clica em Pedir baixa do acordo (motivo obrigatório, ocorrência registrada); o ADMINISTRADOR PRINCIPAL recebe o pop-up Pedidos de baixa do acordo e usa Cancelar proposta (motivo já preenchido, status cancelada) ou Recusar. Depois da baixa, o operador grava uma proposta nova. Janela de 24 h (23/12/2026): em até 24 h da gravação, quem gravou cancela sozinho (motivo obrigatório, ocorrência registrada); depois disso, só pelo pedido ao ADMINISTRADOR PRINCIPAL.",
       "Título de teste (sinal simulado) exige confirmação extra e nada vai para o Sienge",
       "Correção até o dia do reparcelamento; o Sienge não aceita a mesma condição com valores diferentes"
      ],
