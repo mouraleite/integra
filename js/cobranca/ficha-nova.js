@@ -1,4 +1,5 @@
-/* 23/12/2026: Ficha do cliente — Modelo 43 ("Cartões com sombra · Gestão de contrato") em validação.
+/* 23/12/2026: Ficha do cliente — Modelo 45 ("Cards + relógio do contrato", 3 colunas: dados à esquerda, resumo e
+   extrato no centro, ocorrências à direita) em validação. Antes era o Modelo 43.
    Só o ADMINISTRADOR PRINCIPAL escolhe o modelo novo (no botão Detalhes ou na chave no topo da ficha; FichaModelo abaixo). A ficha atual continua igual para todos.
    Usa só o que a ficha já carregou (AppState e os campos da aba Contrato de Venda): nenhuma chamada nova ao
    Sienge ou ao CV e nenhuma gravação. Os botões da "Gestão de contrato" chamam as funções que já existem. */
@@ -106,6 +107,55 @@
   .fn-tog:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s;}
   .fn-tog.is-on{background:var(--fn-vc);}
   .fn-tog.is-on:after{left:16px;}
+  .fn-perfil{flex:0 1 260px;background:#ecfdf3;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);padding:10px 14px;}
+  .fn-perfil span{display:block;font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;}
+  .fn-perfil b{display:block;font-size:13px;color:var(--fn-ve);margin-top:2px;}
+  .fn-perfil small{color:var(--fn-tm);font-size:11px;}
+  .fn-faixas.is-5{grid-template-columns:3fr 1.5fr 2fr 1.5fr 2fr;}
+  .fn-grade3{display:grid;grid-template-columns:300px minmax(0,1fr) 300px;gap:12px;align-items:start;}
+  .fn-lado{display:flex;flex-direction:column;gap:12px;min-width:0;}
+  .fn-sec{border-top:1px solid #eef2ef;}
+  .fn-sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:8px 14px;font-size:11px;font-weight:800;color:var(--fn-ve);text-transform:uppercase;letter-spacing:.03em;background:#f6faf7;}
+  .fn-sec>summary::-webkit-details-marker{display:none;}
+  .fn-sec>summary:after{content:"▾";font-size:12px;color:var(--fn-tm);}
+  .fn-sec:not([open])>summary:after{content:"▸";}
+  .fn-sec .fn-campos{padding:8px 14px 10px;}
+  .fn-campo b.is-q{font-weight:600;font-size:12px;}
+  .fn-alerta{display:inline-flex;align-items:center;gap:4px;margin:6px 6px 0 0;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff1e7;color:#c2410c;border:1px solid #fdba74;}
+  .fn-mini{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff;color:var(--fn-ve);border:1px solid #b6c8bd;cursor:pointer;}
+  .fn-cards4{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .fn-c4{border:1px solid #e3ece6;border-radius:10px;padding:8px 12px;border-bottom:3px solid var(--fn-ve);}
+  .fn-c4 span{display:block;font-size:10px;font-weight:800;color:var(--fn-ve);letter-spacing:.04em;}
+  .fn-c4 strong{display:block;font-size:22px;line-height:1.15;color:var(--fn-ve);}
+  .fn-c4 small{display:block;font-size:11px;color:var(--fn-tm);}
+  .fn-c4.is-rd{border-bottom-color:var(--fn-rd);} .fn-c4.is-rd span,.fn-c4.is-rd strong{color:var(--fn-rd);}
+  .fn-c4.is-la{border-bottom-color:var(--fn-la);} .fn-c4.is-la span,.fn-c4.is-la strong{color:#c2410c;}
+  .fn-c4.is-cz{border-bottom-color:#334155;} .fn-c4.is-cz span,.fn-c4.is-cz strong{color:#334155;}
+  .fn-meio{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;padding:12px 14px;}
+  .fn-relogio{border:1px solid #e3ece6;border-radius:10px;padding:10px 12px;}
+  .fn-relogio>b{display:block;font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;margin-bottom:8px;}
+  .fn-relogio .fn-barra{margin-top:4px;}
+  .fn-caixas{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px;}
+  .fn-caixa{border:1px solid #cfe0d6;border-radius:8px;padding:5px 4px;text-align:center;background:#f6faf7;}
+  .fn-caixa span{display:block;font-size:9px;font-weight:800;color:var(--fn-tm);letter-spacing:.03em;}
+  .fn-caixa b{display:block;font-size:13px;color:var(--fn-ve);}
+  .fn-caixa.is-hj{background:#fff1e7;border-color:#fdba74;} .fn-caixa.is-hj b{color:#c2410c;}
+  .fn-relogio small{display:block;margin-top:6px;font-size:10px;color:var(--fn-tm);}
+  .fn-card-h.is-la{background:var(--fn-la);color:#fff;}
+  .fn-card-h .fn-add{background:#fff;color:#c2410c;border:0;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:800;cursor:pointer;text-transform:none;}
+  .fn-oc-b{padding:10px 12px;display:flex;flex-direction:column;gap:8px;}
+  .fn-oc-vazio{border:1px dashed #b6c8bd;border-radius:8px;padding:8px 10px;color:var(--fn-tm);font-size:12px;}
+  .fn-oc-t{font-size:10px;font-weight:800;color:var(--fn-la);letter-spacing:.05em;margin-top:4px;}
+  .fn-ev{border:1px solid #e3ece6;border-left:3px solid var(--fn-vc);border-radius:8px;padding:6px 10px;font-size:12px;}
+  .fn-ev.is-rd{border-left-color:var(--fn-rd);}
+  .fn-ev.is-oc{border-left-color:#2563eb;}
+  .fn-ev b{display:block;font-size:11px;color:var(--fn-vc);}
+  .fn-ev.is-rd b{color:var(--fn-rd);} .fn-ev.is-oc b{color:#2563eb;}
+  .fn-ev p{margin:2px 0 0;color:var(--fn-tx);overflow-wrap:anywhere;}
+  .fn-ver{border:1px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:8px;padding:6px;font-size:12px;font-weight:700;cursor:pointer;}
+  .fn-bar-sep.is-jd{color:var(--fn-rd);}
+  .fn-atalho.is-jd{border-color:#f5b5ad;background:#fff5f4;color:var(--fn-rd);}
+  @media (max-width:1100px){.fn-grade3{grid-template-columns:1fr;}.fn-meio{grid-template-columns:1fr;}}
   @media (max-width:900px){.fn-grade{grid-template-columns:1fr;}.fn-grupos{grid-template-columns:1fr;}.fn-top{grid-template-columns:1fr 1fr;}.fn-campos{grid-template-columns:1fr 1fr;}}
   @media (max-width:640px){.fn-score{flex-wrap:wrap;}.fn-faixa small{display:none;}.fn-menu{bottom:58px;}}
   `;
@@ -162,7 +212,43 @@
         insts, pagas, abertas, vencidas, status, quitado, distr, atrasoMax, pmp, ult, primeiro: recibos[0] || null,
         anoIni: venctos.length ? +venctos[0].slice(0, 4) : null, anoFim: venctos.length ? +venctos[venctos.length - 1].slice(0, 4) : null,
         valorPago: Number(K.kpiLiquido || K.kpiPago || 0), valorVencido: Number(K.kpiVencidas || 0),
-        whatsOn: /\bON\b/i.test(txt("text-whatsapp-alert"))
+        whatsOn: /\bON\b/i.test(txt("text-whatsapp-alert")),
+        aVencer: abertas.filter((i) => !vencidas.includes(i)),
+        valorTotal: insts.reduce((t, i) => t + (Number(i && i.value) || 0), 0),
+        ultimoPrevisto: venctos.length ? venctos[venctos.length - 1] : "",
+        cad: this.cadastro()
+      };
+    },
+
+    /** Dados do cadastro que a ficha atual já mostrou (aba Cadastro, Cônjuge, Representante e o perfil analítico). */
+    cadastro() {
+      // Lê o texto do campo sem botões e selos (Principal, Ver Residência, avisos de KMZ / mora no lote).
+      const linhas = (id) => {
+        const el = document.getElementById(id); if (!el) return [];
+        const c = el.cloneNode(true);
+        c.querySelectorAll("button,a.btn,svg,i").forEach((x) => x.remove());
+        c.querySelectorAll("span,small,div").forEach((x) => { if (!x.children.length && /^(⚠️?\s*)?(Principal|Necessário Upload do KMZ|Não mora no lote.*|Mora no lote.*|Ver Residência|Ver Comércio)$/i.test(String(x.textContent || "").trim())) x.remove(); });
+        const t = String(c.innerText || c.textContent || "");
+        return t.split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && x !== "Carregando...");
+      };
+      const cpf = txt("det-cpf").replace(/\s+/g, "");
+      const dig = cpf.replace(/\D/g, "");
+      const cpfMasc = !dig ? "" : dig.length > 11 ? "**.***.***/****-" + dig.slice(-2) : "***.***.***-" + dig.slice(-2);
+      const end = document.getElementById("det-addresses");
+      const endTxt = linhas("det-addresses");
+      const avisos = end ? Array.from(end.querySelectorAll("span,div,small")).map((e) => String(e.textContent || "").trim()).filter((t) => /Não mora no lote|Necessário Upload do KMZ/i.test(t) && t.length < 80) : [];
+      const banner = document.getElementById("chronic-debtor-analysis-banner");
+      const bt = banner ? String(banner.innerText || banner.textContent || "").replace(/\s+/g, " ").trim() : "";
+      const mPerfil = bt.match(/Perfil[^:]*:\s*(.+?)(?=Pagou|$)/i);
+      const mPagou = bt.match(/Pagou em dia[^·]*/i);
+      const semDado = (arr) => arr.filter((x) => !/^(Nenhum|Não há|Sem )/i.test(x) || arr.length === 1);
+      return {
+        telefones: linhas("det-phones"), email: txt("det-email"), cpf: cpfMasc, idade: txt("det-age"),
+        profissao: txt("det-profession"), civil: txt("det-civil-status"), endereco: endTxt.join(" · "),
+        avisosEnd: Array.from(new Set(avisos.map((a) => a.replace(/^⚠️?\s*/, "")))),
+        conjuge: semDado(linhas("det-conjuge-content")).slice(0, 3).join(" · "),
+        representante: semDado(linhas("det-representante-content")).slice(0, 3).join(" · "),
+        perfil: mPerfil ? mPerfil[1].replace(/[·\s]+$/, "").trim() : "", perfilSub: mPagou ? mPagou[0].trim() : ""
       };
     },
 
@@ -174,11 +260,12 @@
       const d = this.dados();
       this._d = d;
       pane.innerHTML = `<div class="fn-wrap">
-        <div class="fn-aviso">🧪 Piloto da ficha nova (Modelo 43), visível só para o administrador principal. Os dados são os desta ficha; os botões abrem as telas que já existem.</div>
+        <div class="fn-aviso">🧪 Piloto da ficha nova (Modelo 45), visível só para o administrador principal. Os dados são os desta ficha; os botões abrem as telas que já existem.</div>
         ${this.htmlTopo(d)}
-        <div class="fn-grade">
-          ${this.htmlDados(d)}
+        <div class="fn-grade3">
+          <div class="fn-lado">${this.htmlDados(d)}</div>
           <div class="fn-col">${this.htmlResumo(d)}${this.htmlExtrato(d)}</div>
+          <div class="fn-lado">${this.htmlOcorrencias(d)}</div>
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
         ${this.htmlBarra()}
@@ -193,60 +280,119 @@
       else selos.push(`<span class="fn-selo">${esc(d.status)}</span>`);
       if (d.empreendimento) selos.push(`<span class="fn-selo">📍 ${esc(d.empreendimento)}</span>`);
       const pts = Number.isFinite(d.score) ? d.score : null;
-      // Faixas como no SDR: Risco alto 0–299 · Atenção 300–449 · Regular 450–649 (régua até 649).
-      const pos = pts == null ? null : Math.max(0, Math.min(100, pts / 649 * 100));
+      // Faixas como no SDR: Risco alto 0–299 · Atenção 300–449 · Regular 450–649 · Bom 650–799 · Excelente 800+ (régua até 1000).
+      const pos = pts == null ? null : Math.max(0, Math.min(100, pts / 1000 * 100));
+      const c = d.cad || {};
       return `<div class="fn-topo">
         <div class="fn-cab"><h2>${esc(tit || "Ficha do cliente")}</h2><div class="fn-selos">${selos.join("")}</div></div>
         <div class="fn-score"><b>SCORE</b>
-          <div class="fn-faixas">
+          <div class="fn-faixas is-5">
             <div class="fn-faixa" style="background:#c0392b">Risco alto<small>0–299</small></div>
             <div class="fn-faixa" style="background:#e08e0b">Atenção<small>300–449</small></div>
             <div class="fn-faixa" style="background:#1d4ed8">Regular<small>450–649</small></div>
+            <div class="fn-faixa" style="background:#0f9488">Bom<small>650–799</small></div>
+            <div class="fn-faixa" style="background:#2f855a">Excelente<small>800+</small></div>
             ${pos == null ? "" : `<span class="fn-marca" style="left:${pos.toFixed(1)}%"></span>`}
           </div>
           <span class="fn-pts">${pts == null ? "sem score" : esc(pts + " pts")}</span>
         </div>
+        ${c.perfil ? `<div class="fn-perfil"><span>PERFIL</span><b>${esc(c.perfil)}</b>${c.perfilSub ? `<small>${esc(c.perfilSub)}</small>` : ""}</div>` : ""}
       </div>`;
     },
 
     htmlDados(d) {
       const c = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b>${val ? esc(val) : "<i>no Sienge</i>"}</b></div>`;
+      const q = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b class="is-q">${val ? esc(val) : "—"}</b></div>`;
       const ult = d.ult ? br(d.ult.data) + " (parc. " + d.ult.parc + ")" : "—";
+      const k = d.cad || {};
+      const sec = (icone, tit, corpo) => `<details class="fn-sec" open><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
       return `<div class="fn-card">
         <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente e da unidade</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
-        <div class="fn-card-b"><div class="fn-campos">
+        ${sec("building-2", "Unidade", `
           ${c("Empresa", d.empresa, true)}
           ${c("Empreendimento", [d.cc, d.empreendimento].filter(Boolean).join(" - "), true)}
           ${c("Unidade", d.unidade)}${c("Área", d.area)}
           ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
           ${c("Data da venda", d.venda)}${c("Data da quitação", d.quitado && d.ult ? br(d.ult.data) : "—")}
           ${c("Data do distrato", d.distr && d.ult ? br(d.ult.data) : "—")}${c("Último pagamento", ult)}
-          ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}
-        </div></div>
+          ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`)}
+        ${sec("phone", "Contato", `${q("Telefone", (k.telefones || []).slice(0, 2).join(" · "), true)}${q("E-mail", k.email, true)}`)}
+        ${sec("user", "Pessoal", `${q("CPF/CNPJ", k.cpf)}${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`)}
+        ${sec("home", "Endereço", `<div class="fn-campo is-larga"><span>Endereço completo</span><b class="is-q">${k.endereco ? esc(k.endereco) : "—"}</b>
+          <div>${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`)}
+        ${sec("users", "Cônjuge e representante legal", `${q("Cônjuge", k.conjuge, true)}${q("Representante legal", k.representante, true)}`)}
       </div>`;
     },
 
     htmlResumo(d) {
       const total = d.insts.length;
       const pct = total ? d.pagas.length / total * 100 : 0;
-      let anos = "";
-      if (d.anoIni && d.anoFim && d.anoFim > d.anoIni) {
-        const passo = d.anoFim - d.anoIni > 10 ? 2 : 1;
-        for (let a = d.anoIni; a <= d.anoFim; a += passo) anos += `<span style="left:${((a - d.anoIni) / (d.anoFim - d.anoIni) * 100).toFixed(1)}%">${a}</span>`;
-      }
       const parcVenc = d.vencidas.map((i) => i.installmentNumber).filter(Boolean).slice(0, 4).join(", ");
+      const valAV = d.aVencer.reduce((t, i) => t + (Number(i.currentBalance || i.value) || 0), 0);
+      const prox = d.aVencer.map((i) => i.installmentNumber).filter((n) => n != null && n !== "")[0];
+      const hoje = new Date().toISOString().slice(0, 10);
       return `<div class="fn-card">
-        <div class="fn-card-h is-cl"><span>${ic("gauge")} Resumo do título ${esc(d.saleId)}</span></div>
-        <div class="fn-card-b">
-          <div class="fn-kpis">
-            <div class="fn-kpi"><span>PAGAS</span><strong>${d.pagas.length}</strong><small>R$ ${esc(num(d.valorPago))}</small></div>
-            <div class="fn-kpi${d.vencidas.length ? " is-rd" : ""}"><span>VENCIDAS</span><strong>${d.vencidas.length}</strong><small>${d.vencidas.length ? "R$ " + esc(num(d.valorVencido)) + (parcVenc ? " · parcela " + esc(parcVenc) : "") + " · " + d.atrasoMax + " dias" : "em dia"}</small></div>
+        <div class="fn-meio">
+          <div class="fn-cards4">
+            <div class="fn-c4"><span>PAGAS</span><strong>${d.pagas.length}</strong><small>R$ ${esc(num(d.valorPago))}</small></div>
+            <div class="fn-c4${d.vencidas.length ? " is-rd" : ""}"><span>VENCIDAS</span><strong>${d.vencidas.length}</strong><small>${d.vencidas.length ? "R$ " + esc(num(d.valorVencido)) + (parcVenc ? " · parcela " + esc(parcVenc) : "") + " · " + d.atrasoMax + " dias" : "em dia"}</small></div>
+            <div class="fn-c4 is-la"><span>A VENCER</span><strong>${d.aVencer.length}</strong><small>R$ ${esc(num(valAV))}${prox != null ? " · a partir da parcela " + esc(prox) : ""}</small></div>
+            <div class="fn-c4 is-cz"><span>TOTAL</span><strong>${total}</strong><small>contrato R$ ${esc(num(d.valorTotal))}</small></div>
           </div>
-          <div class="fn-barra-t"><b>QUANTO O CLIENTE JÁ PAGOU</b><span>${d.pagas.length} de ${total} parcelas${d.primeiro ? " · 1º pagamento " + esc(br(d.primeiro.data)) : ""}</span></div>
-          <div class="fn-barra"><i style="width:${pct.toFixed(1)}%"></i><em style="left:${Math.max(4, Math.min(96, pct)).toFixed(1)}%">${Math.round(pct)}%</em></div>
-          <div class="fn-anos">${anos}</div>
+          <div class="fn-relogio"><b>RELÓGIO DO CONTRATO</b>
+            <div class="fn-barra"><i style="width:${pct.toFixed(1)}%"></i><em style="left:${Math.max(4, Math.min(96, pct)).toFixed(1)}%">${Math.round(pct)}%</em></div>
+            <div class="fn-caixas">
+              <div class="fn-caixa"><span>1º PAGAMENTO</span><b>${d.primeiro ? esc(br(d.primeiro.data)) : "—"}</b></div>
+              <div class="fn-caixa is-hj"><span>HOJE</span><b>${esc(br(hoje))}</b></div>
+              <div class="fn-caixa"><span>ÚLTIMO PREVISTO</span><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>
+            </div>
+            <small>${d.pagas.length} pagas de ${total} parcelas</small>
+          </div>
         </div>
       </div>`;
+    },
+
+    /** Coluna da direita: ocorrências do contrato e os últimos eventos das parcelas. */
+    htmlOcorrencias(d) {
+      const A = window.AppState || {};
+      const cid = A.selectedCustomerId;
+      const pega = (fonte) => !fonte ? [] : (typeof window.getCustomerNotesList === "function" ? window.getCustomerNotesList(fonte, cid) : (fonte[cid] || []));
+      let ocs = [].concat(pega(A.notes), pega(A.judNotes)).filter(Boolean);
+      ocs = ocs.filter((o) => typeof window.occurrenceMatchesCurrentContract === "function" ? window.occurrenceMatchesCurrentContract(o) : (!o.saleId || String(o.saleId) === String(A.selectedSaleId)));
+      ocs = ocs.filter((o) => o.status !== "Cancelada");
+      const quando = (o) => { const v = o.date || o.createdAt || o.timestamp || ""; const t = typeof v === "number" ? v : Date.parse(v); return Number.isFinite(t) ? t : 0; };
+      ocs.sort((a, b) => quando(b) - quando(a));
+      const dataOc = (o) => { const t = quando(o); return t ? new Date(t).toLocaleDateString("pt-BR") : String(o.date || ""); };
+      const evs = [];
+      const hoje = new Date().toISOString().slice(0, 10);
+      d.insts.forEach((i) => {
+        const venc = String(i.dueDate || "").slice(0, 10);
+        const pago = i.installmentSituation === 2 && i.receiptDate;
+        const rec = pago ? String(i.receiptDate).slice(0, 10) : "";
+        const atrasou = venc && ((pago && rec > venc) || (!pago && venc < hoje));
+        if (atrasou) { const dd = dia(venc); dd.setDate(dd.getDate() + 1); evs.push({ data: dd.toISOString().slice(0, 10), rd: true, t: "Atraso", txt: `Parcela ${i.installmentNumber} entrou na carteira vencida.` }); }
+        if (pago) evs.push({ data: rec, rd: false, t: "Pagamento", txt: rec > venc ? `Parcela ${i.installmentNumber} saiu da carteira vencida (paga).` : `Parcela ${i.installmentNumber} paga em dia.` });
+      });
+      evs.sort((a, b) => b.data.localeCompare(a.data));
+      const ultimos = evs.slice(0, 5);
+      const resto = Math.max(0, evs.length - 5) + Math.max(0, ocs.length - 3);
+      return `<div class="fn-card">
+        <div class="fn-card-h is-la"><span>${ic("message-square")} Ocorrências</span><button type="button" class="fn-add" onclick="FichaNova.ir('ocorrencias')">+ Ocorrência</button></div>
+        <div class="fn-oc-b">
+          ${ocs.length ? ocs.slice(0, 3).map((o) => `<div class="fn-ev is-oc"><b>${esc(dataOc(o))}${o.canal ? " · " + esc(o.canal) : ""}</b><p>${esc(String(o.text || "").slice(0, 180))}</p></div>`).join("")
+            : `<div class="fn-oc-vazio">Nenhuma ocorrência de operador, promessa ou NEX/CEC registrada para este contrato.</div>`}
+          <div class="fn-oc-t">ÚLTIMOS 5 EVENTOS</div>
+          ${ultimos.length ? ultimos.map((e) => `<div class="fn-ev${e.rd ? " is-rd" : ""}"><b>${esc(br(e.data))} · ${e.t}</b><p>${esc(e.txt)}</p></div>`).join("") : `<div class="fn-oc-vazio">Sem pagamentos ou atrasos neste título.</div>`}
+          ${resto ? `<button type="button" class="fn-ver" onclick="FichaNova.ir('ocorrencias')">Ver anteriores (${resto})</button>` : ""}
+        </div>
+      </div>`;
+    },
+
+    /** "Ver no mapa": usa o botão Ver Residência da aba Cadastro. */
+    verResidencia() {
+      const end = document.getElementById("det-addresses");
+      const b = end && Array.from(end.querySelectorAll("button,a")).find((x) => /Ver (Residência|Comércio)/i.test(x.textContent || ""));
+      if (b) b.click(); else this.ir("lote");
     },
 
     htmlExtrato(d) {
@@ -336,7 +482,9 @@
         <button type="button" class="fn-gestao" onclick="FichaNova.menu(!FichaNova.menuAberto)">${ic("briefcase")} Gestão de contrato ${this.menuAberto ? "▴" : "▾"}</button>
         <span class="fn-bar-sep">INFORMAÇÕES</span>
         ${a("cadastro", "user", "Cadastro")}${a("lote", "map-pin", "Localização do lote")}${a("repactuacoes", "repeat", "Repactuações")}
-        ${a("anexos", "folder-open", "Anexos")}${a("ocorrencias", "message-square", "Ocorrências")}${a("construcao", "hard-hat", "Construção")}
+        ${a("anexos", "folder-open", "Anexos")}${a("ocorrencias", "message-square", "Ocorrências")}${a("construcao", "hard-hat", "Construção")}${a("outros", "files", "Outros contratos")}
+        <span class="fn-bar-sep is-jd">JURÍDICO</span>
+        ${a("nexcec", "mail", "Notificações NEX/CEC").replace('class="fn-atalho"', 'class="fn-atalho is-jd"')}${a("judicial", "gavel", "Judicial").replace('class="fn-atalho"', 'class="fn-atalho is-jd"')}
       </div>`;
     },
 
@@ -347,8 +495,18 @@
     ir(onde) {
       const aba = (id, depois) => { if (typeof window.switchCustomerTab === "function") window.switchCustomerTab(id); if (typeof depois === "function") { try { depois(); } catch (e) {} } };
       const cad = (id) => { if (typeof window.switchFichaTab === "function") window.switchFichaTab(id); const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
-      if (onde === "cadastro") cad("ficha-cadastro");
-      else if (onde === "anexos") cad("ficha-anexos");
+      if (window.FichaModelo) window.FichaModelo._forcarAte = 0;
+      const view = document.getElementById("view-customer-details");
+      if (onde === "cadastro" || onde === "anexos") {
+        // Modelo novo: o bloco de cadastro antigo fica escondido; aqui ele aparece até "‹ Voltar à ficha nova".
+        if (view) view.classList.add("fn-ver-cadastro");
+        cad(onde === "anexos" ? "ficha-anexos" : "ficha-cadastro");
+        if (window.FichaModelo) window.FichaModelo.aplicar(false);
+        return;
+      }
+      if (onde === "outros") aba("tab-outros");
+      else if (onde === "nexcec") aba("tab-notificacoes");
+      else if (onde === "judicial") aba("tab-cobranca-judicial");
       else if (onde === "lote") aba("tab-mapa-emp", () => window.renderMapaEmpTab && window.renderMapaEmpTab());
       else if (onde === "repactuacoes") aba("tab-repactuacoes", () => window.loadRepactuacoes && window.loadRepactuacoes());
       else if (onde === "ocorrencias") aba("tab-ocorrencias");
@@ -414,7 +572,7 @@
         ov.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:12px;width:100%;max-width:460px;box-shadow:0 18px 40px rgba(0,0,0,.22);padding:20px;">
           <b style="font-size:15px;color:#1c2e24;">Abrir a ficha em qual modelo?</b>
           <p style="margin:6px 0 14px;font-size:12px;color:#6b8474;">Só o administrador principal vê esta escolha. Dentro da ficha, a chave no topo troca de modelo.</p>
-          <div style="display:flex;gap:10px;">${bt("antigo", "Modelo antigo", "Ficha atual, com as abas")}${bt("novo", "Modelo novo", "Modelo 43, em validação")}</div>
+          <div style="display:flex;gap:10px;">${bt("antigo", "Modelo antigo", "Ficha atual, com as abas")}${bt("novo", "Modelo novo", "Modelo 45, em validação")}</div>
           <div style="text-align:right;margin-top:14px;"><button type="button" data-fm="" style="background:#f37021;color:#fff;border:0;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer;">Fechar</button></div></div>`;
         const fim = (m) => { document.removeEventListener("keydown", tecla); ov.remove(); ok(m); };
         const tecla = (e) => { if (e.key === "Escape") fim(""); else if (e.key === "Enter") fim(atual); };
@@ -433,6 +591,9 @@
       if (!document.getElementById("fm-css")) {
         const st = document.createElement("style"); st.id = "fm-css";
         st.textContent = `#view-customer-details.fn-modo-novo .ficha-contrato-tabs{display:none!important;}
+          #view-customer-details.fn-modo-novo:not(.fn-ver-cadastro) .ficha-tabs,
+          #view-customer-details.fn-modo-novo:not(.fn-ver-cadastro) .ficha-tabs-content-container,
+          #view-customer-details.fn-modo-novo #chronic-debtor-analysis-banner{display:none!important;}
           .fm-chave{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px;font-size:12px;color:#6b8474;}
           .fm-chave .fm-seg{display:inline-flex;border:1px solid #105436;border-radius:999px;overflow:hidden;}
           .fm-chave .fm-seg button{border:0;background:#fff;color:#105436;padding:4px 14px;font-size:12px;font-weight:700;cursor:pointer;}
@@ -451,11 +612,12 @@
       if (!ch) { ch = document.createElement("div"); ch.id = "fm-chave"; ch.className = "fm-chave"; abas.parentNode.insertBefore(ch, abas); }
       const m = this.escolha();
       const pane = document.getElementById("tab-ficha-nova");
-      const foraDaNova = m === "novo" && pane && pane.style.display === "none" && !abrindo;
+      const foraDaNova = m === "novo" && !abrindo && ((pane && pane.style.display === "none") || view.classList.contains("fn-ver-cadastro"));
       ch.innerHTML = `<span>Modelo da ficha:</span><span class="fm-seg"><button type="button" data-fmc="antigo" class="${m === "antigo" ? "on" : ""}">Antigo</button><button type="button" data-fmc="novo" class="${m === "novo" ? "on" : ""}">Novo</button></span>
         ${foraDaNova ? `<button type="button" class="fm-volta" data-fmc="novo">‹ Voltar à ficha nova</button>` : ""}`;
       ch.querySelectorAll("[data-fmc]").forEach((b) => { b.onclick = () => { this._forcarAte = 0; this.gravar(b.getAttribute("data-fmc")); this.aplicar(true); this._forcarAte = 0; }; });
       if (!abrindo) return;
+      view.classList.remove("fn-ver-cadastro");
       if (m === "novo") {
         view.classList.add("fn-modo-novo");
         this._forcarAte = Date.now() + 20000;

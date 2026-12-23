@@ -425,7 +425,7 @@ window.MAPA_PROCESSOS_BASE = {
       "Sub judice não gera boleto",
       "Com 2ª via existente não gera outro",
       "Só com clique e confirmação do operador",
-      "Modelo novo da ficha: só ADMINISTRADOR PRINCIPAL, escolhido no botão Detalhes ou na chave no topo da ficha"
+      "Modelo novo da ficha: só ADMINISTRADOR PRINCIPAL, escolhido no botão Detalhes ou na chave no topo da ficha. Modelo novo = Modelo 45 em 3 colunas: dados do cliente à esquerda (sem a faixa de cadastro em cima), resumo/relógio do contrato e extrato no centro, ocorrências e últimos eventos à direita"
      ],
      "origem": [
       "js/cobranca/boleto-mes.js: BoletoMes.gerar",
