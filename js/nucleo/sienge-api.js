@@ -1408,9 +1408,10 @@ async function siengeFetchDireto(endpoint) {
     }
   }
   const url = `${baseUrl}${endpoint}`;
+  const skipCache = endpoint.includes("payment-information") || /^\/building-projects\/(?:\d+\/)?progress-logs(?:[/?]|$)/.test(endpoint);
   const response = await fetch(url, {
     method: "GET",
-    cache: String(endpoint).indexOf("payment-information") >= 0 ? "no-store" : "default",
+    cache: skipCache ? "no-store" : "default",
     headers: {
       "Authorization": getBasicAuthHeader(),
       "Accept": "application/json",
@@ -1764,7 +1765,97 @@ function normalizeSiengeCustomer(c) {
 // -----------------------------------------------
 // Interface de Acesso aos Serviços
 // -----------------------------------------------
+async function getBuildingProjectPages(path, firstPage) {
+  const limit = 200;
+  const separator = path.includes("?") ? "&" : "?";
+  const results = [];
+  let offset = 0;
+  while (true) {
+    const page = offset === 0 && firstPage ? firstPage : await siengeFetch(`${path}${separator}offset=${offset}&limit=${limit}`);
+    const count = page.resultSetMetadata?.count;
+    if (!Array.isArray(page.results) || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Resposta de obra inválida.");
+    }
+    if (page.resultSetMetadata.offset != null && Number(page.resultSetMetadata.offset) !== offset) {
+      throw new Error("O Sienge retornou um deslocamento diferente do solicitado.");
+    }
+    results.push(...page.results);
+    offset += page.results.length;
+    if (offset >= count) return results;
+    if (page.results.length === 0) throw new Error("O Sienge retornou uma página incompleta.");
+  }
+}
+
 const SiengeApiService = {
+  async getBuildingBudgetSheets(buildingId) {
+    if (!/^\d+$/.test(String(buildingId))) throw new Error("Informe o código da obra.");
+    return getBuildingProjectPages(`/building-cost-estimations/${buildingId}/sheets`);
+  },
+
+  async getBuildingBudgetItems(buildingId, buildingUnitId) {
+    if (!/^\d+$/.test(String(buildingId)) || !/^\d+$/.test(String(buildingUnitId))) {
+      throw new Error("Informe os códigos da obra e da unidade construtiva.");
+    }
+    return getBuildingProjectPages(`/building-cost-estimations/${buildingId}/sheets/${buildingUnitId}/items`);
+  },
+
+  async getBuildingPlanningTasks(buildingId, buildingUnitId) {
+    if (!/^\d+$/.test(String(buildingId)) || !/^\d+$/.test(String(buildingUnitId))) {
+      throw new Error("Informe os códigos da obra e da unidade construtiva.");
+    }
+    return getBuildingProjectPages(`/building-projects/${buildingId}/sheets/${buildingUnitId}/tasks`);
+  },
+
+  async getBuildingPlanningMeasurements(buildingId, buildingUnitId, taskIds) {
+    if (!/^\d+$/.test(String(buildingId)) || !/^\d+$/.test(String(buildingUnitId))) {
+      throw new Error("Informe os códigos da obra e da unidade construtiva.");
+    }
+    const pending = new Set(taskIds.map(String));
+    const measured = new Map();
+    const unitId = String(Number(buildingUnitId));
+    const filters = new URLSearchParams({
+      buildingId,
+      buildingUnitId: unitId,
+      measurementStartDate: "2000-01-01",
+      measurementEndDate: "2200-01-01"
+    });
+    let logs;
+    try {
+      logs = await getBuildingProjectPages(`/building-projects/progress-logs?${filters}`);
+    } catch (error) {
+      error.measurementStage = "lista";
+      throw error;
+    }
+    let itemError = null;
+    // Alguns registros não têm situação de aprovação. Excluir somente as medições reprovadas.
+    const usable = logs.filter(log => log.statusApproval !== "REPROVADA" &&
+      /^\d+$/.test(String(log.measurementNumber)));
+    usable.sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")) ||
+      Number(b.measurementNumber) - Number(a.measurementNumber));
+    for (const log of usable) {
+      if (!pending.size) break;
+      const path = `/building-projects/${buildingId}/progress-logs/${log.measurementNumber}/items/${unitId}`;
+      let items;
+      try {
+        // A consulta de itens aceita a rota sem parâmetros de paginação.
+        const page = await siengeFetch(path);
+        if (!Array.isArray(page.results)) throw new Error("Resposta de itens de medição inválida.");
+        items = page.resultSetMetadata?.count > page.results.length
+          ? await getBuildingProjectPages(path, page) : page.results;
+      } catch (error) {
+        error.measurementStage = "itens";
+        itemError = error;
+        break;
+      }
+      for (const item of items) {
+        const value = item.cumulativePercentage;
+        const percentage = value === null || value === undefined || value === "" ? NaN : Number(value);
+        const taskId = String(item.taskId);
+        if (Number.isFinite(percentage) && pending.delete(taskId)) measured.set(taskId, percentage);
+      }
+    }
+    return { measured, itemError };
+  },
 
   // 1. Empresas
   async getCompanies(forceRefresh = false) {

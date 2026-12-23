@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=f785c8c5d5">
+  <link rel="stylesheet" href="css/style.css?v=d97b5e0524">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1648,6 +1648,9 @@
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
           <ul class="nav-submenu" id="submenu-projetos" style="display: none;">
+            <li data-tab="projetos-aprovacao" data-module="mod_projetos">
+              <a onclick="switchTab('projetos-aprovacao', 'Aprovação')">Aprovação</a>
+            </li>
             <li data-tab="projetos-landbank" data-module="mod_projetos">
               <a onclick="switchTab('projetos-landbank', 'Landbank')">Landbank</a>
             </li>
@@ -1878,7 +1881,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.3035 &nbsp;&middot;&nbsp; 23/12/2026
+            v1.0.3036 &nbsp;&middot;&nbsp; 23/12/2026
           </span>
         </div>
       </div>
@@ -4686,6 +4689,141 @@ Promitente comprador(a)</textarea>
 
       </section>
 
+      <section id="tab-projetos-aprovacao" class="tab-pane" style="display: none;">
+        <div class="search-filter-panel">
+          <div class="form-group">
+            <label for="projetos-planejamento-obra">Obra</label>
+            <select id="projetos-planejamento-obra" form="projetos-planejamento-filtro" required disabled>
+              <option value="">Selecione a obra</option>
+            </select>
+          </div>
+        </div>
+        <div class="planejamento-filtros-tarefas" role="group" aria-label="Painéis de Aprovação">
+          <button id="projetos-aprovacao-abrir-planejamento" type="button" class="btn btn-primary btn-sm" aria-pressed="true" aria-controls="projetos-aprovacao-planejamento">Planejamento</button>
+          <button id="projetos-aprovacao-abrir-orcamento" type="button" class="btn btn-secondary btn-sm" aria-pressed="false" aria-controls="projetos-aprovacao-orcamento">Orçamento</button>
+        </div>
+        <div id="projetos-aprovacao-planejamento">
+          <h2>Planejamento</h2>
+          <form id="projetos-planejamento-filtro" class="search-filter-panel">
+            <button class="btn btn-primary" type="submit" disabled>Consultar planejamento</button>
+          </form>
+          <p id="projetos-planejamento-status" class="tvig-empty" role="status"></p>
+          <div id="projetos-planejamento-filtros-tarefas" class="planejamento-filtros-tarefas" hidden>
+            <label for="projetos-planejamento-filtro-grupo">Agrupamento
+              <select id="projetos-planejamento-filtro-grupo">
+                <option value="">Todos os grupos</option>
+              </select>
+            </label>
+            <label for="projetos-planejamento-filtro-marco">
+              <input id="projetos-planejamento-filtro-marco" type="checkbox"> Somente tarefas marco (*)
+            </label>
+            <p id="projetos-planejamento-filtro-status" role="status"></p>
+          </div>
+          <div id="projetos-planejamento-hierarquia" role="group" aria-label="Níveis do planejamento" hidden>
+            <button type="button" class="btn btn-secondary btn-sm" data-expand="true">Expandir tudo</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-expand="false">Recolher tudo</button>
+          </div>
+          <div id="projetos-planejamento-lista" class="table-container" hidden>
+            <h3 class="planejamento-tabela-titulo">Tarefas planejadas</h3>
+            <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Tarefas planejadas">
+              <table class="custom-table" aria-label="Cronograma de planejamento">
+                <thead>
+                  <tr>
+                    <th scope="col">Código</th>
+                    <th scope="col">Atividade</th>
+                    <th scope="col">Início</th>
+                    <th scope="col">Término</th>
+                    <th scope="col">Dias úteis</th>
+                    <th scope="col">Dias corridos</th>
+                    <th scope="col">Meses</th>
+                    <th scope="col" title="Dias corridos desde o início planejado, descontando a duração proporcional ao percentual medido.">Dias de atraso</th>
+                    <th scope="col">Percentual medido acumulado</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <section id="projetos-planejamento-gantt" class="planejamento-gantt" aria-labelledby="projetos-planejamento-gantt-titulo" hidden>
+            <div class="planejamento-gantt-cabecalho">
+              <h3 id="projetos-planejamento-gantt-titulo">Cronograma de atividades</h3>
+              <div class="planejamento-gantt-legenda">
+                <span>Período planejado</span>
+                <span>Avanço medido</span>
+              </div>
+            </div>
+            <div class="planejamento-gantt-scroll" tabindex="0" role="region" aria-label="Gráfico de Gantt">
+              <div class="planejamento-gantt-grade">
+                <div class="planejamento-gantt-linha planejamento-gantt-datas">
+                  <div class="planejamento-gantt-atividade">Atividade</div>
+                  <div class="planejamento-gantt-eixo"></div>
+                </div>
+                <div class="planejamento-gantt-linhas"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div id="projetos-aprovacao-orcamento" hidden>
+          <h2>Orçamento</h2>
+          <div class="planejamento-filtros-tarefas">
+            <button id="projetos-orcamento-consultar" class="btn btn-primary" type="button" disabled>Consultar orçamento</button>
+            <label for="projetos-orcamento-planilha">Planilha
+              <select id="projetos-orcamento-planilha" disabled>
+                <option value="">Selecione a planilha</option>
+              </select>
+            </label>
+          </div>
+          <p id="projetos-orcamento-status" class="tvig-empty" role="status"></p>
+          <section id="projetos-orcamento-resumo" hidden aria-label="Visão geral do orçamento">
+            <div class="orcamento-visao">
+              <div class="orcamento-kpis">
+                <div><span>Orçado</span><strong id="projetos-orcamento-total">—</strong></div>
+                <div><span>Tendência</span><strong>—</strong></div>
+                <div><span>IDT</span><strong>—</strong></div>
+                <div><span>Desvio tendência</span><strong>—</strong></div>
+              </div>
+              <section class="orcamento-por-etapa" aria-labelledby="projetos-orcamento-etapas-titulo">
+                <div class="orcamento-etapas-topo">
+                  <h3 id="projetos-orcamento-etapas-titulo">Orçado por etapa</h3>
+                  <button id="projetos-orcamento-limpar-etapa" class="btn btn-secondary btn-sm" type="button" hidden>Limpar etapa</button>
+                </div>
+                <div id="projetos-orcamento-grafico" class="orcamento-barras"></div>
+              </section>
+            </div>
+          </section>
+          <div id="projetos-orcamento-tabela" hidden>
+            <div class="table-container orcamento-matriz">
+              <h3 class="planejamento-tabela-titulo">Estrutura orçamentária</h3>
+              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Estrutura orçamentária">
+                <table class="custom-table" aria-label="Itens do orçamento">
+                  <thead><tr>
+                    <th scope="col">Estrutura orçamentária</th>
+                    <th scope="col">Avanço financeiro</th>
+                    <th scope="col">Orçado</th>
+                    <th scope="col">Tendência</th>
+                    <th scope="col">Comprometido</th>
+                    <th scope="col">Desvio tendência</th>
+                    <th scope="col">Desvio comprometido</th>
+                    <th scope="col">Realizado</th>
+                    <th scope="col">A realizar</th>
+                    <th scope="col">Previsão</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                  <tfoot><tr>
+                    <th scope="row">Total da planilha</th><td>—</td><td id="projetos-orcamento-total-tabela">—</td>
+                    <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+                  </tr></tfoot>
+                </table>
+              </div>
+            </div>
+            <section class="table-container orcamento-documentos">
+              <h3 class="planejamento-tabela-titulo">Documentos financeiros</h3>
+              <p>Os documentos e os indicadores financeiros dependem da integração com o relatório financeiro do Sienge.</p>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-orion-viabilidades" class="tab-pane" style="display: none;">
         <div id="orion-viabilidades-root" style="padding: 16px;"></div>
       </section>
@@ -4713,7 +4851,22 @@ Promitente comprador(a)</textarea>
       </section>
 
       <section id="tab-projetos-landbank" class="tab-pane" style="display: none;">
-        <div class="tvig-empty">Cadastro de terrenos em preparação.</div>
+        <p id="landbank-status" class="tvig-empty" role="status"></p>
+        <div id="landbank-lista" class="table-container" hidden>
+          <table class="custom-table" aria-label="Terrenos do Landbank">
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Nome Aprovação</th>
+                <th scope="col">Município</th>
+                <th scope="col">Fases</th>
+                <th scope="col">Tipologia</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody id="landbank-registros"></tbody>
+          </table>
+        </div>
       </section>
 
       <section id="tab-construcao-engenharia" class="tab-pane" style="display: none;"></section>
@@ -9882,8 +10035,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=3035"></script>
-  <script defer src="js/nucleo/sienge-api.js?v=5fd32a3fd2"></script>
+  <script defer src="js/nucleo/data.js?v=3036"></script>
+  <script defer src="js/nucleo/sienge-api.js?v=66febcba4c"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=333213ef60"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
@@ -9894,9 +10047,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos-base.js?v=8c267ea39d"></script>
   <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos.js?v=d41a6e5654"></script>
+  <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
+  <script defer src="js/projetos/planejamento.js?v=af654f8069"></script>
+  <script defer src="js/projetos/orcamento.js?v=24cfa2b0e8"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=2a4af3a2e2"></script>
+  <script defer src="js/nucleo/app.js?v=694e615cd8"></script>
   <script defer src="js/nucleo/menu-celular.js?v=0700b306cb"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=582ae1abf4"></script>
@@ -10124,7 +10280,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=d0716c6f9d"></script>
   <script defer src="js/orcamento/orion-obras.js?v=0c3e8db731"></script>
   <script defer src="js/orcamento/orion-obras-tela.js?v=8025e54bb8"></script>
-  <script defer src="js/orcamento/viabilidade-config.js?v=3035"></script>
+  <script defer src="js/orcamento/viabilidade-config.js?v=3036"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=1e40ae9f92"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=72ae258d49"></script>
   <script defer src="js/orcamento/orion-obras-dfc.js?v=8c1877decc"></script>
