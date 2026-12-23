@@ -14936,7 +14936,9 @@ tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
 .pc-nota-barra small { color: #64748b; font-size: .72rem; flex: 1; }
 .pc-nota-anexar { display: inline-flex; align-items: center; gap: 6px; border: 1px dashed #105436; border-radius: 8px; padding: 7px 12px; font-size: .8rem; font-weight: 600; color: #105436; cursor: pointer; background: #fff; }
 .pc-nota-anexar svg { width: 14px; height: 14px; }
-.pc-nota-add { height: 34px; }
+.pc-nota-add { height: 34px; display: inline-flex; align-items: center; gap: 6px; }
+.pc-nota-add svg { width: 15px; height: 15px; }
+.pc-nota-ok { color: #15803d; font-weight: 700; margin-left: 8px; }
 .pc-arqs { display: flex; flex-wrap: wrap; gap: 6px; }
 .pc-arq { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #d5e5dc; background: #f6fbf8; border-radius: 8px; padding: 4px 9px; font-size: .76rem; color: #1c2e24; text-decoration: none; max-width: 100%; }
 a.pc-arq:hover { border-color: #105436; }

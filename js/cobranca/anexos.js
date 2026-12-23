@@ -547,6 +547,32 @@ async function anexosMensagemErroHttp(res) {
   return msg ? ("HTTP " + status + " - " + msg) : ("HTTP " + status);
 }
 
+/** 403 em texto puro ("Forbidden" + código gru1::…) vem da borda da Vercel, não do Sienge nem do proxy (que respondem JSON). */
+function anexosBarradoNaVercel(texto) {
+  const t = String(texto || "").trim();
+  if (!t || t.charAt(0) === "{") return false;
+  return /forbidden/i.test(t) || /[a-z]{3}\d::/i.test(t);
+}
+
+function anexosCodigoVercel(texto) {
+  const m = String(texto || "").match(/[a-z]{3}\d::[a-z0-9-]+/i);
+  return m ? "código " + m[0] : "sem código";
+}
+
+/** Envio direto ao proxy; se a Vercel barrar (403 em texto puro), reenvia pelo armazenamento temporário. */
+async function anexosPostarDireto(apiUrl, file, multipart, auth) {
+  const res = await fetch(apiUrl, {
+    method: "POST",
+    headers: { Authorization: auth, Accept: "application/json", "Content-Type": multipart.contentType },
+    body: multipart.body
+  });
+  if (res.status !== 403) return res;
+  const texto = await res.clone().text().catch(() => "");
+  if (!anexosBarradoNaVercel(texto)) return res;
+  console.warn("[anexos] Vercel barrou o envio direto (" + anexosCodigoVercel(texto) + "); reenviando pelo armazenamento.");
+  return anexosEnviarPeloStorage(apiUrl, file, multipart.fileName);
+}
+
 function anexosMensagemErroXhr(xhr) {
   const status = xhr && xhr.status != null ? xhr.status : "?";
   const msg = anexosExtrairMensagemErroCorpo(xhr && xhr.responseText);
@@ -5594,8 +5620,8 @@ const AnexosApp = {
             }
           };
 
-          xhr.onload = () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
+          const tratarResposta = (alvo) => {
+            if (alvo.status >= 200 && alvo.status < 300) {
               sentFiles++;
               const summaryEl = document.getElementById('upload-summary');
               let custName = '';
@@ -5636,14 +5662,33 @@ const AnexosApp = {
                     costCenterId: cc,
                     contractId: AnexosState.activeContract && AnexosState.activeContract.id,
                     contractNumber: AnexosState.activeContract && AnexosState.activeContract.contractNumber,
-                    httpStatus: xhr.status
+                    httpStatus: alvo.status
                   }
                 });
               }
               resolve();
             } else {
-              reject(new Error(anexosMensagemErroXhr(xhr)));
+              reject(new Error(anexosMensagemErroXhr(alvo)));
             }
+          };
+          // 23/12/2026: 403 em texto puro com código gru1::… é a Vercel barrando o envio antes do Integra
+          // (o arquivo no corpo da requisição foi tomado como suspeito). Reenvia pelo armazenamento temporário,
+          // que manda só o link do arquivo; o /api/sienge-upload leva ao Sienge.
+          xhr.onload = () => {
+            if (!grande && xhr.status === 403 && anexosBarradoNaVercel(xhr.responseText)) {
+              const st = document.getElementById('upload-status-text');
+              if (st) st.innerText = 'A Vercel barrou o envio direto. Reenviando por outro caminho...';
+              anexosEnviarPeloStorage(apiUrl, fileBlob, multipart.fileName, (t) => { if (st) st.innerText = t; })
+                .then(async (res) => {
+                  if (res.ok) { tratarResposta({ status: res.status }); return; }
+                  let msg = '';
+                  try { const j = await res.json(); msg = j.error || j.clientMessage || j.developerMessage || ''; } catch (e) {}
+                  reject(new Error(`A Vercel barrou o envio (${anexosCodigoVercel(xhr.responseText)}) e o reenvio pelo armazenamento falhou: HTTP ${res.status}${msg ? ' - ' + msg : ''}`));
+                })
+                .catch((e) => reject(new Error(`A Vercel barrou o envio (${anexosCodigoVercel(xhr.responseText)}) e o reenvio pelo armazenamento falhou: ${(e && e.message) || e}`)));
+              return;
+            }
+            tratarResposta(xhr);
           };
 
           xhr.onerror = () => reject(new Error("Erro de Rede"));
@@ -5899,15 +5944,7 @@ window.anexosUploadCustomerAttachment = async function(customerId, file, tagLabe
   const auth = (typeof getBasicAuthHeader === "function") ? getBasicAuthHeader() : "";
   const res = multipart.body.length > ANEXOS_LIMITE_PROXY
     ? await anexosEnviarPeloStorage(apiUrl, file, multipart.fileName)
-    : await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        Authorization: auth,
-        Accept: "application/json",
-        "Content-Type": multipart.contentType
-      },
-      body: multipart.body
-    });
+    : await anexosPostarDireto(apiUrl, file, multipart, auth);
   if (!res.ok) {
     const erroHttp = await anexosMensagemErroHttp(res);
     if (typeof window.logCrmAudit === "function") {
@@ -6326,15 +6363,7 @@ window.anexosUploadUnitAttachment = async function(opts) {
     const multipart = await anexosMultipartBody(file, nomeFinalArquivo);
     res = multipart.body.length > ANEXOS_LIMITE_PROXY
       ? await anexosEnviarPeloStorage(apiUrl, file, multipart.fileName)
-      : await fetch(apiUrl, {
-        method: "POST",
-        headers: {
-          Authorization: auth,
-          Accept: "application/json",
-          "Content-Type": multipart.contentType
-        },
-        body: multipart.body
-      });
+      : await anexosPostarDireto(apiUrl, file, multipart, auth);
   } catch (eRede) {
     anexosSoltarEnvioUnidade(siengeUnitId, nomeFinalArquivo);
     throw eRede;

@@ -1717,9 +1717,9 @@ const ProcessoContraApp = {
       ${editavel ? `<textarea class="form-control pc-nota-txt" rows="3" data-pc-nota-txt="${k}" placeholder="Escreva uma nota interna sobre esta etapa (ex.: protocolo, contato com o cartório, observações do advogado)...">${this.esc(this.notaTxt[etapaId] || "")}</textarea>
         ${pend.length ? `<div class="pc-arqs">${pend.map((f, i) => this.htmlArquivo({ name: f.name, size: f.size }, etapaId + "|" + i)).join("")}</div>` : ""}
         <div class="pc-nota-barra">
+          <small>PDF, imagens, DOC e XLS · até 20 MB${this.notaSalvaEm === etapaId ? ` <span class="pc-nota-ok">✓ Nota salva</span>` : ""}</small>
           <label class="pc-nota-anexar"><i data-lucide="paperclip"></i> Anexar arquivo<input type="file" multiple hidden data-pc-nota-arq="${k}" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"></label>
-          <small>PDF, imagens, DOC e XLS · até 20 MB</small>
-          <button type="button" class="btn btn-outline pc-nota-add" data-pc-nota-add="${k}"${this.salvandoNota ? " disabled" : ""}>${this.salvandoNota === etapaId ? "Salvando…" : "+ Adicionar nota"}</button>
+          <button type="button" class="btn btn-primary pc-nota-add" data-pc-nota-add="${k}"${this.salvandoNota ? " disabled" : ""}><i data-lucide="save"></i> ${this.salvandoNota === etapaId ? "Salvando…" : "Salvar nota"}</button>
         </div>` : ""}
       ${lista || (editavel ? "" : `<p class="pc-notas-vazio">Sem notas.</p>`)}
     </div>`;
@@ -1954,12 +1954,14 @@ const ProcessoContraApp = {
     return out;
   },
 
-  async adicionarNota(etapaId) {
+  /** 23/12/2026: "Salvar nota" grava a nota sem concluir a etapa; Concluir/Voltar etapa grava antes o que estiver escrito. */
+  async adicionarNota(etapaId, opts) {
     const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
-    if (!item || !this.podeEditar() || this.salvandoNota) return;
+    if (!item || !this.podeEditar() || this.salvandoNota) return false;
     const texto = String((this.notaTxt && this.notaTxt[etapaId]) || "").trim();
     const arqs = (this.notaArqs && this.notaArqs[etapaId]) || [];
-    if (!texto && !arqs.length) { alert("Escreva a nota ou anexe um arquivo."); return; }
+    if (!texto && !arqs.length) { if (!(opts && opts.silencioso)) alert("Escreva a nota ou anexe um arquivo."); return true; }
+    let ok = false;
     this.salvandoNota = etapaId;
     this.render();
     try {
@@ -1969,12 +1971,17 @@ const ProcessoContraApp = {
       await this.gravarItem(item, { notas });
       this.notaTxt[etapaId] = "";
       this.notaArqs[etapaId] = [];
+      ok = true;
+      this.notaSalvaEm = etapaId;
+      clearTimeout(this._notaSalvaT);
+      this._notaSalvaT = setTimeout(() => { this.notaSalvaEm = ""; this.render(); }, 4000);
     } catch (e) {
       alert("Não consegui salvar a nota: " + ((e && e.message) || e));
     } finally {
       this.salvandoNota = "";
     }
     this.render();
+    return ok;
   },
 
   async marcarSub(subId) {
@@ -2017,6 +2024,8 @@ const ProcessoContraApp = {
     if (!item || !this.podeEditar() || this._movendo) return;
     const info = this.etapaInfo(item);
     if (!info.etapa) return;
+    // Nota escrita e não salva vai junto da etapa atual antes de mudar de etapa.
+    if (!(await this.adicionarNota(String(info.etapa.id), { silencioso: true }))) return;
     const u = (window.AppState && AppState.currentUser) || {};
     const por = u.name || u.nome || u.email || "";
     const agora = new Date().toISOString();

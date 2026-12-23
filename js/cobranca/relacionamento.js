@@ -1894,7 +1894,8 @@ const RelacionamentoApp = {
     linhas.forEach((ln, i) => {
       const prox = linhas[i + 1];
       const mesmoPai = prox && ln.itens[0].parentElement === prox.itens[0].parentElement;
-      const fim = !prox || !mesmoPai || (prox.topo - ln.topo) > altura * 1.75;
+      const continua = !prox && !!corpo.querySelector("[data-doc-continua]");
+      const fim = !continua && (!prox || !mesmoPai || (prox.topo - ln.topo) > altura * 1.75);
       if (fim || ln.itens.length < 2) return;
       const borda = ln.itens[ln.itens.length - 1].getBoundingClientRect().right;
       const sobra = direita - borda;
@@ -1924,33 +1925,143 @@ const RelacionamentoApp = {
       .forEach((el) => this._justificarBloco(el));
   },
 
+  /* 23/12/2026: paginação dos documentos (cessão, termos do Relacionamento, aditamento, permuta, financiamento).
+     - O texto quebra entre páginas como num editor: o parágrafo que não cabe é dividido entre palavras
+       (no mínimo 10 palavras de cada lado), para a página não terminar com um buraco em branco.
+     - Bloco de assinaturas (tabela, linha "_____" ou marcado com <!--ass-->/<!--ass1-->) não quebra por dentro.
+       O 1º bloco de assinaturas (<!--ass1--> ou detectado) nunca começa página sozinho: leva junto o fim da
+       cláusula anterior. A última página nunca fica só com assinaturas.
+     - Se ainda sobrar página quase vazia, tenta versões mais compactas (entrelinha até 1,3; espaços das
+       assinaturas a 70%, mínimo 10px; fonte 10,5pt) e fica com a que usa menos páginas ou tira o buraco. */
   _paginarDoc(topo, blocos, corpoCss, opts) {
     const montar = (primeira, itens) => `${primeira ? topo : ""}<div class="qui-corpo" style="${corpoCss}">${itens.join("\n\n")}</div>`;
     if (opts && opts.umaPagina) return [montar(true, blocos)];
-    const W = 794, H = 1123, PAD_X = 57, PAD_TOP = 38, PAD_BOTTOM = 64, LOGO = 68;
+    const base = this._paginarFluxo(topo, blocos, corpoCss);
+    const ruim = (r) => r.buraco || r.soAssinatura;
+    if (!ruim(base)) return base.paginas;
+    const lh = parseFloat((String(corpoCss).match(/line-height:\s*([\d.]+)/) || [])[1]) || 1.45;
+    const comLh = (css, v) => /line-height:/.test(css) ? css.replace(/line-height:\s*[\d.]+/, "line-height:" + v) : css + "line-height:" + v + ";";
+    const encolherAss = (b) => this._ehAssinatura(b)
+      ? String(b).replace(/((?:padding|margin)(?:-top|-bottom)?:\s*)(\d+)px(\s+\d+px)?/g, (m, pre, a, resto) => pre + (Number(a) >= 12 ? Math.max(10, Math.round(Number(a) * 0.7)) : a) + "px" + (resto || ""))
+        .replace(/height:(\d+)px/g, (m, a) => "height:" + (Number(a) >= 14 ? Math.max(10, Math.round(Number(a) * 0.7)) : a) + "px")
+      : b;
+    const niveis = [
+      { css: comLh(corpoCss, Math.max(1.3, Math.min(lh, lh - 0.08))), ass: false },
+      { css: comLh(corpoCss, Math.max(1.3, Math.min(lh, lh - 0.15))), ass: true },
+      { css: comLh(corpoCss, 1.3).replace(/font-size:\s*11pt/, "font-size:10.5pt"), ass: true }
+    ];
+    let melhor = base;
+    for (const n of niveis) {
+      const r = this._paginarFluxo(topo, n.ass ? blocos.map(encolherAss) : blocos, n.css);
+      if (r.paginas.length < base.paginas.length || (!ruim(r) && r.paginas.length <= base.paginas.length)) return r.paginas;
+      if (!r.soAssinatura && melhor.soAssinatura) melhor = r;
+    }
+    return melhor.paginas;
+  },
+
+  _ehAssinatura(b) {
+    return /<!--ass|<table|_{5,}/i.test(String(b || ""));
+  },
+
+  /** Divide um bloco entre palavras: blocos do htmlTexto (um <span> por palavra) ou texto simples. Senão, null. */
+  _pedacosBloco(b) {
+    const s = String(b || "");
+    if (this._ehAssinatura(s)) return null;
+    const spans = s.match(/<span data-doc-palavra[^>]*>[\s\S]*?<\/span>/g);
+    if (spans && spans.join("") === s.replace(/<span data-doc-continua><\/span>/g, "")) return { itens: spans, juntar: (a) => a.join("") };
+    if (/[<>]/.test(s)) return null;
+    const tokens = s.split(/(\s+)/);
+    const palavras = [];
+    for (let i = 0; i < tokens.length; i += 2) palavras.push(tokens[i] + (tokens[i + 1] || ""));
+    return palavras.filter((w) => w.trim()).length >= 2 ? { itens: palavras, juntar: (a) => a.join("") } : null;
+  },
+
+  _paginarFluxo(topo, blocos, corpoCss) {
+    // Faixas de assinatura encadeadas (<!--ass-->) entram coladas na anterior, sem a linha em branco entre blocos.
+    const juntar = (itens) => itens.reduce((acc, b, i) => acc + (i && !/^<div[^>]*><!--ass-->/.test(String(b)) ? "\n\n" : "") + b, "");
+    const montar = (primeira, itens) => `${primeira ? topo : ""}<div class="qui-corpo" style="${corpoCss}">${juntar(itens)}</div>`;
+    const W = 794, H = 1123, PAD_X = 57, PAD_TOP = 38, PAD_BOTTOM = 64, LOGO = 68, MIN = 10;
+    const CONT = "<span data-doc-continua></span>";
     const box = document.createElement("div");
     box.style.cssText = `position:fixed;left:-13000px;top:0;width:${W - PAD_X * 2}px;display:flow-root;color:#111;`;
     document.body.appendChild(box);
-    const paginas = [];
-    try {
+    const altura = (primeira, itens) => { box.innerHTML = montar(primeira, itens); return box.getBoundingClientRect().height; };
+    const limiteDe = (primeira) => H - PAD_TOP - PAD_BOTTOM - (primeira ? LOGO : 0);
+    const ehAss1 = (b) => /<!--ass1-->/.test(String(b)) || (this._ehAssinatura(b) && !/<!--ass-->/.test(String(b)));
+    // Divide b para caber em "atual"; devolve [cabeça, resto] ou null.
+    const dividir = (primeira, atual, b, limite) => {
+      const p = this._pedacosBloco(b);
+      if (!p || p.itens.length < MIN * 2) return null;
+      let lo = MIN, hi = p.itens.length - MIN, ok = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (altura(primeira, atual.concat(p.juntar(p.itens.slice(0, mid)) + CONT)) <= limite) { ok = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      return ok ? [p.juntar(p.itens.slice(0, ok)) + CONT, p.juntar(p.itens.slice(ok))] : null;
+    };
+    const rodar = (forcar) => {
+      const paginas = [];
       let atual = [];
-      blocos.forEach((b) => {
+      const fila = blocos.slice();
+      let assinou = false;
+      while (fila.length) {
+        const b = fila.shift();
         const primeira = paginas.length === 0;
-        const limite = H - PAD_TOP - PAD_BOTTOM - (primeira ? LOGO : 0);
-        box.innerHTML = montar(primeira, atual.concat(b));
-        if (atual.length && box.getBoundingClientRect().height > limite) {
-          paginas.push(montar(primeira, atual));
-          atual = [b];
-        } else {
-          atual.push(b);
+        const limite = limiteDe(primeira);
+        const ass1 = !assinou && ehAss1(b);
+        if (ass1) assinou = true;
+        const cabe = altura(primeira, atual.concat(b)) <= limite;
+        if (cabe && !(ass1 && forcar)) { atual.push(b); continue; }
+        if (!atual.length) { atual.push(b); continue; }
+        if (!this._ehAssinatura(b)) {
+          const d = dividir(primeira, atual, b, limite);
+          if (d) { atual.push(d[0]); paginas.push(atual); atual = []; fila.unshift(d[1]); continue; }
+          paginas.push(atual); atual = []; fila.unshift(b); continue;
         }
+        // Assinatura que vai para a página seguinte: o 1º bloco leva junto o fim da cláusula anterior.
+        let leva = [];
+        if (ass1) {
+          let k = atual.length - 1;
+          while (k >= 0 && this._ehAssinatura(atual[k])) k--;
+          if (k >= 0) {
+            const ult = String(atual[k]).replace(CONT, "");
+            const p = this._pedacosBloco(ult);
+            if (p && p.itens.length >= MIN * 2) {
+              const corte = Math.max(MIN, p.itens.length - MIN * 2); // ~2 linhas descem com as assinaturas
+              atual[k] = p.juntar(p.itens.slice(0, corte)) + CONT;
+              leva = [p.juntar(p.itens.slice(corte))];
+            } else if (k > 0) {
+              leva = atual.splice(k, 1).map((x) => String(x).replace(CONT, ""));
+            }
+            leva = leva.concat(atual.splice(k + 1));
+          }
+        }
+        if (atual.length) paginas.push(atual);
+        atual = leva.concat(b);
+      }
+      if (atual.length || !paginas.length) paginas.push(atual);
+      // Mede: buraco = página (fora a última) com mais de 25% livre; soAssinatura = última página sem texto.
+      let buraco = false;
+      paginas.forEach((pg, i) => {
+        if (i === paginas.length - 1) return;
+        if (altura(i === 0, pg) < limiteDe(i === 0) * 0.75) buraco = true;
       });
-      if (atual.length || !paginas.length) paginas.push(montar(paginas.length === 0, atual));
+      const ultima = paginas[paginas.length - 1] || [];
+      const soAssinatura = ultima.length > 0 && ultima.every((b) => this._ehAssinatura(b));
+      return { paginas: paginas.map((pg, i) => montar(i === 0, pg)), buraco, soAssinatura };
+    };
+    try {
+      let r = rodar(false);
+      if (r.soAssinatura && blocos.some(ehAss1)) {
+        const r2 = rodar(true);
+        if (!r2.soAssinatura) r = r2;
+      }
+      return r;
     } finally {
       box.remove();
     }
-    return paginas;
   },
+
 
   limparEscritura() {
     RelacionamentoState.escrituraSeq = (RelacionamentoState.escrituraSeq || 0) + 1;

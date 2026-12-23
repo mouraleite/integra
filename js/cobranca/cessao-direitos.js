@@ -2943,14 +2943,18 @@ const CessaoPopup = {
       return `<td style="width:50%;padding:18px 16px 0;text-align:center;white-space:normal;">${this.esc(nome)}<br>RG: ${this.esc(rg)}</td>`;
     };
     const data = this.dataHoje();
-    return `<div style="font-family:'Times New Roman',serif;white-space:normal;line-height:1.35;">` +
+    // 23/12/2026: as assinaturas viram blocos encadeados. O 1º ("E assim…", data e 1ª faixa) leva junto o fim da
+    // última cláusula se pular de página; as faixas seguintes continuam na página seguinte sem deixar buraco.
+    const caixa = (marca, html) => `<div style="font-family:'Times New Roman',serif;white-space:normal;line-height:1.35;">${marca}${html}</div>`;
+    const tabela = (linhas) => `<table style="width:100%;border-collapse:collapse;">${linhas}</table>`;
+    const faixas = linhasCed.map(faixa).concat(linhasCes.map(faixa)).concat([faixa([{ nome: st.empresaNome || "ANUENTE", papel: "Anuente" }])]).filter(Boolean);
+    const blocos = [caixa("<!--ass1-->",
       `<p style="text-align:justify;margin:0 0 8px;">${this.htmlTexto("E assim, por estarem justas e contratadas, assinam o presente em 03 (três) vias de igual teor, na presença das testemunhas abaixo.")}</p>` +
-      `<p style="text-align:center;margin:28px 0 8px;">Botucatu, ${this.esc(data)}</p>` +
-      `<table style="width:100%;border-collapse:collapse;margin-top:8px;">${linhasCed.map(faixa).join("")}${linhasCes.map(faixa).join("")}` +
-      faixa([{ nome: st.empresaNome || "ANUENTE", papel: "Anuente" }]) +
-      `<tr><td colspan="2" style="padding-top:24px;text-align:center;font-weight:bold;">Testemunhas</td></tr>` +
-      `<tr>${testemunha(w(st.testemunha1))}${testemunha(w(st.testemunha2))}</tr>` +
-      `</table></div>`;
+      `<p style="text-align:center;margin:24px 0 8px;">Botucatu, ${this.esc(data)}</p>` + tabela(faixas[0] || ""))];
+    faixas.slice(1).forEach((f) => blocos.push(caixa("<!--ass-->", tabela(f))));
+    blocos.push(caixa("<!--ass-->", tabela(`<tr><td colspan="2" style="padding-top:20px;text-align:center;font-weight:bold;">Testemunhas</td></tr>` +
+      `<tr>${testemunha(w(st.testemunha1))}${testemunha(w(st.testemunha2))}</tr>`)));
+    return blocos;
   },
 
   /** Cada palavra vira um bloco: o gerador de PDF apagava o espaço no texto justificado. */
@@ -3205,7 +3209,7 @@ const CessaoPopup = {
       ? trocar(modelo.corpo).replace(/\r/g, "").split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean)
       : paragrafos;
     const blocos = textos.map((p) => this.htmlTexto(p));
-    blocos.push(this.assinaturaHtml());
+    blocos.push(...this.assinaturaHtml());
     const cod = st.unit.costCenterId || st.contract.enterpriseId || "";
     const unidade = [cod, st.quadraLote].filter((x) => x && x !== "—").join(" - ");
     const titulo = st.titulo || "____";
