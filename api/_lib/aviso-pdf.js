@@ -296,6 +296,8 @@ module.exports = async function handler(req, res) {
       try { out.risco = await prepararRisco(); } catch (e) { out.riscoErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] risco: " + out.riscoErro); }
       try { out.prv = await prepararPrv(); } catch (e) { out.prvErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv: " + out.prvErro); }
       try { out.prvEmail = await prepararPrvEmail(); } catch (e) { out.prvEmailErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv e-mail: " + out.prvEmailErro); }
+      // 23/12/2026: push "Nova missão" da gamificação para quem tem os avisos do app ligados.
+      try { out.gamificacao = await require("./gamificacao")._t.avisarMissoesNovas(); } catch (e) { out.gamificacaoErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] gamificacao: " + out.gamificacaoErro); }
       out.push = await enviarPendentes();
       // 16/12/2026: Saúde das rotinas: push ao ADMINISTRADOR PRINCIPAL quando alguma rotina estoura, dá erro ou não roda.
       try { const a = await require("../../lib/rotinas-saude").alertar(); if (a.novos) out.rotinas = a; } catch (e) { console.error("[aviso-pdf] rotinas: " + e.message); }

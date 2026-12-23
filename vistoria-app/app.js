@@ -66,6 +66,9 @@
     // 10/12/2026: sub judice por fase, prazos vencidos, processos contra e custas judiciais.
     { id: "juridico", nome: "Jurídico", icone: "⚖️", texto: "Cobrança judicial por fase, prazos vencidos, processos e custas",
       pode: (u, perms) => perms.mod_juridico === true || ["sub_fin_cr_sub_judice", "sub_jur_geral_processo_contra", "sub_jur_geral_mapa_juridico", "sub_fin_cr_pagar_reembolso", "sub_jur_geral_reintegracao_posse"].some((b) => temAcao(perms, b)) },
+    // 23/12/2026: gamificação (ML Coins, missões, loja, ranking e mural) para todo colaborador, pelo banco do portal.
+    { id: "gamificacao", nome: "Gamificação", icone: "🏆", texto: "ML Coins, missões, loja de prêmios, ranking e mural",
+      pode: () => true },
     // 10/12/2026: resumo da parceria (vendas, distratos, estoque, recebíveis, inadimplência). Interno: menu Parceiros.
     // O próprio parceiro (e-mail de fora) entra só aqui, pelo /api/parceiro (modo parceiro, abaixo).
     { id: "parceiros", nome: "Parceiros", icone: "🤝", texto: "Vendas, estoque, recebíveis e inadimplência de cada parceria",
@@ -997,7 +1000,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", sdr: "SDR · consultar cliente", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", caixa: "Saldo caixa", cobranca: "Cobrança", juridico: "Jurídico" };
+  const TITULOS = { gamificacao: "Gamificação", inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", sdr: "SDR · consultar cliente", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", caixa: "Saldo caixa", cobranca: "Cobrança", juridico: "Jurídico" };
 
   /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
      Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
@@ -1192,6 +1195,7 @@
     else if (estado.tela === "caixa") conteudo = `<div id="cx2-root"></div>`;
     else if (estado.tela === "cobranca") conteudo = `<div id="cb-root"></div>`;
     else if (estado.tela === "juridico") conteudo = `<div id="jr-root"></div>`;
+    else if (estado.tela === "gamificacao") conteudo = `<div id="gm-root"></div>`;
     else conteudo = htmlInicio();
     raiz.innerHTML = `<header>
         <button type="button" class="menu-btn" id="menu-abrir" aria-label="Abrir menu">☰</button>
@@ -1289,6 +1293,9 @@
     }
     if (estado.tela === "parceiros" && window.IntegraCelularParceiros) {
       window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: false, admin: estado.admin });
+    }
+    if (estado.tela === "gamificacao" && window.IntegraCelularGamificacao) {
+      window.IntegraCelularGamificacao.abrir(document.getElementById("gm-root"));
     }
   }
 

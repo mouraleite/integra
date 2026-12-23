@@ -16412,6 +16412,62 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Só o ADMINISTRADOR PRINCIPAL recebe os pop-ups de alerta do administrador."
       }
      ]
+    },
+    {
+     "id": "configuracoes-gerais.gamificacao-app",
+     "nome": "Gamificação no app (Sou colaborador)",
+     "objetivo": "Colaborador ver ML Coins, nível e ranking, concluir missões, resgatar prêmios e acompanhar o mural pelo app, com o mesmo login.",
+     "gatilho": "manual",
+     "onde": "Integra no celular > Gamificação",
+     "quem": "Todo colaborador com conta Microsoft @mouraleite",
+     "etapas": [
+      {
+       "tipo": "operador",
+       "texto": "Abre Gamificação no app (primeiro acesso: completa departamento e diretoria)"
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Servidor confere o login Microsoft e acessa o banco da gamificação como a própria pessoa"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Conclui uma missão: botão, foto pela câmera, link ou elogio a um colega"
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Missão já feita no período, prazo encerrado ou foto repetida?",
+       "sim": "Mostra a mensagem do banco e não pontua",
+       "nao": "Credita os ML Coins"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Resgata prêmio ou ativa o boost 2× (com confirmação)"
+      },
+      {
+       "tipo": "fim",
+       "texto": "Saldo, extrato e ranking atualizados, iguais aos do portal"
+      }
+     ],
+     "automacoes": [
+      "A cada 10 min, missão nova ou surpresa vira push para quem tem os avisos do app ligados"
+     ],
+     "documentos": [],
+     "integracoes": [
+      "Supabase da gamificação",
+      "Microsoft Entra ID"
+     ],
+     "travas": [
+      "Só @mouraleite com login confirmado no servidor",
+      "Regras de pontos, cooldown, estoque e nível ficam no banco da gamificação",
+      "Chaves só na Vercel",
+      "Administração de missões e prêmios continua no portal"
+     ],
+     "origem": [
+      "vistoria-app/gamificacao.js",
+      "api/_lib/gamificacao.js",
+      "lib/gamificacao-core.js"
+     ],
+     "ligacoes": []
     }
    ]
   }

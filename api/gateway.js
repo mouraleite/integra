@@ -143,7 +143,9 @@ const rotas = {
   // 23/12/2026: rotas de lucro entre empresas do grupo (Contábil › Operações intercompany), só administrador.
   "intercompany-rotas": require("./_lib/intercompany-rotas"),
   // 23/12/2026: sugestão do de-para do parceiro pelos lançamentos contábeis do Sienge (só leitura lá).
-  "depara-sugestao": require("./_lib/depara-sugestao")
+  "depara-sugestao": require("./_lib/depara-sugestao"),
+  // 23/12/2026: menu Gamificação do app (Sou colaborador): banco do portal de gamificação, mesmo login do app.
+  "gamificacao": require("./_lib/gamificacao")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
