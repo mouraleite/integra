@@ -441,6 +441,7 @@
                 ${this.htmlNegociacao(d, ro)}
                 ${obra}</div></div></div>
           <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+            ${window.ViabIntegra ? ViabIntegra.botao("viab") : ""}
             ${ro ? "" : `<button type="button" class="ovt-btn outv" onclick="OrionViabilidadesApp.gerarNovoCenario()">⧉ Gerar Novo Cenário</button>${d.versao_de ? `<button type="button" class="ovt-btn red" onclick="OrionViabilidadesApp.excluirCenario()">🗑 Excluir Cenário</button>` : ""}`}
             ${fluxo}
             <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;cursor:pointer"><input type="checkbox" style="width:16px;height:16px;accent-color:#105436" ${d.tem_multiplas_fases ? "checked" : ""} ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.alternarMultiplasFases()"><span style="font-weight:500;color:#1c2e24">Tem Múltiplas Fases?</span></label>
@@ -473,6 +474,7 @@
             <option value="">Todos os status</option>${Array.from(new Set(vivos.map((x) => x.status).filter(Boolean))).sort().map((s) => `<option value="${e(s)}"${s === this.statusListaOrion ? " selected" : ""}>${e(s)}</option>`).join("")}
           </select></div>
           <div style="margin-left:auto;display:flex;gap:8px">
+            ${window.ViabIntegra ? ViabIntegra.botao("viab") : ""}
             <button type="button" class="btn btn-outline" style="height:40px" title="Recarrega os projetos, cenários e taxas gravados no banco" ${this.carregando ? "disabled" : ""} onclick="OrionViabilidadesApp.carregar()">${this.carregando ? "Atualizando…" : "↻ Atualizar"}</button>
             ${ro ? "" : `<button type="button" class="btn btn-primary" style="height:40px" onclick="OrionViabilidadesApp.novaViabilidadeOrion()">＋ Nova viabilidade</button>`}
           </div>

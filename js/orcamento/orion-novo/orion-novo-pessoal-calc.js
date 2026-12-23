@@ -18,6 +18,8 @@
  *  - 13º proporcional: avos = meses de casa no ano (mês de entrada inteiro); adiantamento no mês da premissa = metade do
  *    proporcional até ali; 2ª parcela = 13º − adiantamento − INSS − IR. Saída no ano: 13º proporcional no mês da saída.
  *  - Centro reembolsável (centro da MLDU de obra de SPE): tudo da pessoa vai para o plano de Despesas Reembolsáveis.
+ *  - Devolução da SPE (22/12/2026, a mesma regra do acerto do Mútuo): no mesmo mês e valor, despesa no centro da obra na
+ *    SPE (conta da SPE, padrão 2.03.01.03) e entrada no centro da MLDU (1.04.01.06). Sai em mapas à parte de `linhas`.
  */
 (function (raiz) {
   'use strict';
@@ -262,15 +264,23 @@
       .concat((P.eventos || []).map((e) => ({ id: 'e_' + e.id, nome: e.nome, grupo: 'eventos' })));
   }
 
-  function ehReembolsavel(cc, P) { return ((P.reembolso || {}).centros || []).some((x) => String(x.cc) === String(cc)); }
+  /** Contas da devolução da SPE: despesa na SPE (a do título do Mútuo) e entrada na MLDU (Reembolso de Despesas Gerais). */
+  const PLANO_SPE = '2030103', PLANO_ENTRADA = '1040106';
+
+  function centroReembolso(cc, P) { return ((P.reembolso || {}).centros || []).find((x) => String(x.cc) === String(cc)) || null; }
+  function ehReembolsavel(cc, P) { return !!centroReembolso(cc, P); }
 
   /**
-   * Soma as pessoas por centro × plano. opcoes: { incluirEstudo, travados: Set(meses 1..12) }.
-   * Devolve { linhas: Map("cc|plano" → m[12]), semPlano: [{componente, total}], porPessoa: Map(id → calc) }.
+   * Soma as pessoas por centro × plano. opcoes: { incluirEstudo, travados: Set(meses 1..12), semDevolucao: Set(cc) }.
+   * Devolve { linhas: Map("cc|plano" → m[12]), semPlano: [{componente, total}], porPessoa: Map(id → calc),
+   *   devolucao: [{ cc, ccObra, planoSpe, m[12] }] (um por centro reembolsável com custo e obra definida),
+   *   spe: Map("ccObra|planoSpe" → m[12]) (despesa na SPE), entradas: Map("cc|1040106" → m[12]) (entrada na MLDU),
+   *   semObra: [{ cc, total }] (centro sem obra escolhida: só a despesa da MLDU é lançada) }.
+   * `linhas` é só a folha: a devolução nunca é somada nela. semDevolucao: centros que ficam sem as duas linhas da devolução.
    */
   function agregar(pessoas, P, ano, opcoes) {
     const o = opcoes || {}, trav = o.travados || new Set();
-    const linhas = new Map(), semPlano = new Map(), porPessoa = new Map();
+    const linhas = new Map(), semPlano = new Map(), porPessoa = new Map(), porCc = new Map();
     const plRe = (P.reembolso || {}).plano;
     (pessoas || []).forEach((p) => {
       if (p.excluido) return;
@@ -288,10 +298,25 @@
           const ch = x.cc + '|' + plano;
           if (!linhas.has(ch)) linhas.set(ch, new Array(12).fill(0));
           linhas.get(ch)[i] += v;
+          if (re) {
+            const c = String(x.cc);
+            if (!porCc.has(c)) porCc.set(c, new Array(12).fill(0));
+            porCc.get(c)[i] += v;
+          }
         });
       });
     });
-    return { linhas, semPlano: [...semPlano.entries()].map(([componente, total]) => ({ componente, total })), porPessoa };
+    const devolucao = [], spe = new Map(), entradas = new Map(), semObra = [];
+    const poe = (mapa, ch, m) => { const a = mapa.get(ch) || new Array(12).fill(0); mapa.set(ch, a.map((v, i) => v + m[i])); };
+    porCc.forEach((m, cc) => {
+      const x = centroReembolso(cc, P), ccObra = String((x && x.ccObra) || '');
+      if (!ccObra || ccObra === cc) { semObra.push({ cc, total: m.reduce((a, b) => a + b, 0) }); return; }
+      if (o.semDevolucao && o.semDevolucao.has(cc)) return;
+      const planoSpe = String(x.planoSpe || PLANO_SPE);
+      devolucao.push({ cc, ccObra, planoSpe, m });
+      poe(spe, ccObra + '|' + planoSpe, m); poe(entradas, cc + '|' + PLANO_ENTRADA, m);
+    });
+    return { linhas, semPlano: [...semPlano.entries()].map(([componente, total]) => ({ componente, total })), porPessoa, devolucao, spe, entradas, semObra };
   }
 
   // ---------------- importação da planilha original de Pessoas (aba "Base de dados") ----------------
@@ -444,7 +469,7 @@
     return out;
   }
 
-  const API = { REGIMES, COMPONENTES, BENEF_PADRAO, EVENT_PADRAO, premissaVazia, faltas, inssProgressivo, irrf, anosDeCasa, situacaoMes, calcularPessoa, componentes, ehReembolsavel, agregar, importarBase, conferirImportacao, mapaColunas, semAc };
+  const API = { REGIMES, COMPONENTES, BENEF_PADRAO, EVENT_PADRAO, premissaVazia, faltas, inssProgressivo, irrf, anosDeCasa, situacaoMes, calcularPessoa, componentes, PLANO_SPE, PLANO_ENTRADA, centroReembolso, ehReembolsavel, agregar, importarBase, conferirImportacao, mapaColunas, semAc };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   if (raiz) raiz.OrionNovoPessoalCalc = API;
 })(typeof window !== 'undefined' ? window : null);

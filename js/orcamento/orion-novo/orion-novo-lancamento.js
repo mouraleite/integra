@@ -11,6 +11,8 @@
  * Versões (18/12/2026, decisão do Marcelo): o mesmo ciclo × departamento × tipo pode ter versões para simular
  * ("Produto X em julho"); id "<cicloId>_<depId>_<tipo>__v<N>", campos versao_n, versao_nome, versao_de. Só uma vale:
  * a marcada valendo:true (a de valendo_em mais recente, se houver duas); sem marca, a principal (id sem "__v").
+ * Receitas de Pessoas com par_despesas:true (devolução da folha reembolsável, 22/12/2026) andam com as despesas da mesma
+ * versão: nunca são definidas como vigentes sozinhas; trocar as despesas troca as duas (parDe, motivoSemValendo, marcarValendo).
  * Só a VALENDO entra nas leituras do orçamento (OrionNovoLancamento.valendo). Marcar = Controladoria
  * (sub_orion_novo_central_acessar) ou administrador, só versão Aprovada, com motivo.
  * Grava: só o documento do lançamento (confere a rev lida; se outra pessoa gravou antes, avisa e não grava).
@@ -50,6 +52,8 @@
   const chave = (x) => `${x.cicloId}|${x.departamento ? x.departamento.id : ''}|${x.tipo}`;
   const ehPrincipal = (x) => String(x._id || '').indexOf('__v') < 0;
   const nomeVersao = (x) => (x && x.versao_nome) || 'Principal';
+  /** Nome da ação no histórico. Na tela o nome é "vigente" (22/12/2026); no banco continuam os campos e ações "valendo". */
+  const nomeAcao = (a) => ({ valendo: 'definida como vigente', deixou_de_valer: 'deixou de ser vigente' }[a] || a);
   /** Map chave → documento que vale. */
   function mapaValendo(docs) {
     const g = new Map();
@@ -57,7 +61,9 @@
     const out = new Map();
     g.forEach((l, k) => {
       const marc = l.filter((x) => x.valendo === true).sort((a, b) => String(b.valendo_em || '').localeCompare(String(a.valendo_em || '')));
-      out.set(k, marc[0] || l.find(ehPrincipal) || l.slice().sort((a, b) => (Number(a.versao_n) || 1) - (Number(b.versao_n) || 1))[0]);
+      // receita que anda com as despesas não vira vigente só por ser a única do ciclo: espera a versão das despesas
+      const v = marc[0] || l.find(ehPrincipal) || l.filter((x) => !x.par_despesas).sort((a, b) => (Number(a.versao_n) || 1) - (Number(b.versao_n) || 1))[0];
+      if (v) out.set(k, v);
     });
     return out;
   }
@@ -66,7 +72,7 @@
   const versoes = (docs, k) => (docs || []).filter((x) => chave(x) === k).sort((a, b) => (Number(a.versao_n) || 1) - (Number(b.versao_n) || 1));
   // linhas lançadas por outra tela, que a área não edita: folha (Quadro de pessoal) e Receitas e resultado (18/12/2026)
   const TRAVA_ORIGEM = { pessoas: 1, resultado: 1 };
-  const SELO_VAL = '<span title="Esta é a versão que entra nas leituras do orçamento" style="display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VALENDO</span>';
+  const SELO_VAL = '<span title="Esta é a versão que entra nas leituras do orçamento" style="display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VIGENTE</span>';
 
   /** Meses do forecast que já são realizado: o N de "N+M". */
   function mesesRealizado(ciclo) {
@@ -277,7 +283,7 @@
       const x = this.D.docs.find((d) => d._id === id);
       if (!x || !window.MlJanela) return;
       const html = `<div class="cc-scroll" style="max-height:60vh"><table class="cc-table is-confortavel"><colgroup><col style="width:130px"><col style="width:190px"><col style="width:120px"><col style="width:200px"><col></colgroup><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Situação</th><th>Motivo / total</th></tr></thead><tbody>
-        ${(x.historico || []).slice().reverse().map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${esc(h.acao)}</td><td>${esc(h.de || '–')} → ${esc(h.para || '–')}</td><td style="white-space:normal">${esc(h.motivo || '')}${h.total != null ? ` <span class="onc-mini">${C().fmtReais(h.total, true)}</span>` : ''}${h.alteradas ? ` <span class="onc-mini">· ${h.alteradas} célula(s) alterada(s)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+        ${(x.historico || []).slice().reverse().map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${esc(nomeAcao(h.acao))}</td><td>${esc(h.de || '–')} → ${esc(h.para || '–')}</td><td style="white-space:normal">${esc(h.motivo || '')}${h.total != null ? ` <span class="onc-mini">${C().fmtReais(h.total, true)}</span>` : ''}${h.alteradas ? ` <span class="onc-mini">· ${h.alteradas} célula(s) alterada(s)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
       window.MlJanela.confirmar({ titulo: `Histórico · ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]}`, html, botao: 'Ok', largura: 860 });
     },
     /** Novo lançamento copiando este (mesmo departamento e tipo, no ciclo aberto). */
@@ -294,17 +300,29 @@
 
     // ---------------- versões e VALENDO (18/12/2026) ----------------
     podeMarcarValendo() { return ehAdmin() || temPerm('sub_orion_novo_central_acessar'); },
+    /** Despesas de Pessoas: { par: receitas da mesma versão (devolução da SPE), atual: receitas vigentes que andam com as despesas }. */
+    parDe(x) {
+      if (!x || x.tipo !== 'DESPESAS') return { par: null, atual: null };
+      const rec = this.D.docs.filter((d) => chave(d) === chave(Object.assign({}, x, { tipo: 'RECEITAS' })));
+      const id = String(x._id).replace('_DESPESAS', '_RECEITAS'), v = mapaValendo(rec).get(chave(Object.assign({}, x, { tipo: 'RECEITAS' })));
+      return { par: rec.find((d) => d._id === id && d.par_despesas) || null, atual: v && v.par_despesas ? v : null };
+    },
     /** "" quando a versão pode virar VALENDO; senão o motivo. */
     motivoSemValendo(x) {
       if (!x) return 'Versão não encontrada.';
-      if (x.status !== 'Aprovado') return 'Só versão Aprovada pode valer: envie para aprovação primeiro.';
+      if (x.par_despesas) return 'Estas receitas (devolução da SPE) acompanham as despesas de Pessoas: defina a versão das despesas como vigente e as duas trocam juntas.';
+      if (x.status !== 'Aprovado') return 'Só versão Aprovada pode ser a vigente: envie para aprovação primeiro.';
       const c = this.ciclo(x.cicloId);
       if (!c) return 'O ciclo desta versão não existe mais.';
       if (window.OrionNovoCiclos.somenteLeitura(c)) return 'O ciclo está fechado.';
+      const { par, atual } = this.parDe(x);
+      if (par && par.status !== 'Aprovado') return `As receitas desta versão (devolução da SPE) estão "${par.status}": as duas precisam estar Aprovadas para trocar juntas.`;
+      if (!par && atual) return 'Esta versão não tem as receitas da devolução da SPE. Lance de novo por esta versão do Quadro de pessoas e aprove as duas.';
       return '';
     },
     podeNovaVersao(x) {
       const c = x && this.ciclo(x.cicloId);
+      if (x && x.par_despesas) return false; // nasce junto com a nova versão das despesas
       return !!c && c.situacao === 'aberto' && this.podeVer() && this.souDoDep(x.departamento && x.departamento.id);
     },
     docSujo() {
@@ -319,24 +337,28 @@
       if (!x) return;
       if (!this.podeNovaVersao(x)) return toast('Nova versão: só com o ciclo Aberto e para quem está no departamento.', 'error');
       if (this.aberto && this.aberto._id === id && this.docSujo()) return toast('Salve as alterações antes de criar uma nova versão.', 'error');
-      const txt = `Copia a versão "${nomeVersao(x)}" de ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]} (como está gravada). A nova versão nasce em Rascunho e não entra nas leituras do orçamento até a Controladoria marcar como valendo.`;
+      const txt = `Copia a versão "${nomeVersao(x)}" de ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]} (como está gravada). A nova versão nasce em Rascunho e não entra nas leituras do orçamento até a Controladoria definir como vigente.`;
       const nome = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Nova versão deste ciclo', texto: txt, rotulo: 'Nome da versão (ex.: Produto X em julho)', botao: 'Criar versão' }) : window.prompt('Nome da versão');
       if (!nome || !String(nome).trim()) return;
       const nm = String(nome).trim().slice(0, 80);
       const vs = versoes(this.D.docs, chave(x));
       if (vs.some((v) => nomeVersao(v).toLowerCase() === nm.toLowerCase())) return toast('Já existe uma versão com esse nome.', 'error');
       const n = Math.max(1, ...vs.map((v) => Number(v.versao_n) || 1)) + 1;
-      const nid = `${String(x._id).split('__v')[0]}__v${n}`;
+      const nid = `${String(x._id).split('__v')[0]}__v${n}`, par = this.parDe(x).par, nidPar = par ? nid.replace('_DESPESAS', '_RECEITAS') : '';
       try {
-        if (await this.lerDoc(nid)) throw new Error('Outra pessoa acabou de criar uma versão. Clique em Atualizar.');
-        const src = (await this.lerDoc(id)) || x, agora = agoraIso(), quem = email();
-        const doc = clone(src);
-        delete doc._id;
-        ['valendo', 'valendo_em', 'valendo_por', 'valendo_motivo', 'aprovado_em', 'aprovado_por', 'historico_celulas'].forEach((k) => delete doc[k]);
-        Object.assign(doc, { status: 'Rascunho', versao_n: n, versao_nome: nm, versao_de: id, rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem,
-          historico: [{ em: agora, por: quem, acao: 'criar_versao', de: '', para: 'Rascunho', motivo: `Nova versão "${nm}" a partir de "${nomeVersao(src)}"`, total: this.totalDoc(src) }] });
-        await B().setDoc(B().doc(B().db, COL, nid), doc);
-        this.D.docs.push(Object.assign({ _id: nid }, doc));
+        if (await this.lerDoc(nid) || (par && await this.lerDoc(nidPar))) throw new Error('Outra pessoa acabou de criar uma versão. Clique em Atualizar.');
+        const agora = agoraIso(), quem = email();
+        const copiar = async (orig, idNovo) => {
+          const src = (await this.lerDoc(orig._id)) || orig, doc = clone(src);
+          delete doc._id;
+          ['valendo', 'valendo_em', 'valendo_por', 'valendo_motivo', 'aprovado_em', 'aprovado_por', 'historico_celulas'].forEach((k) => delete doc[k]);
+          Object.assign(doc, { status: 'Rascunho', versao_n: n, versao_nome: nm, versao_de: orig._id, rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem,
+            historico: [{ em: agora, por: quem, acao: 'criar_versao', de: '', para: 'Rascunho', motivo: `Nova versão "${nm}" a partir de "${nomeVersao(src)}"`, total: this.totalDoc(src) }] });
+          await B().setDoc(B().doc(B().db, COL, idNovo), doc);
+          this.D.docs.push(Object.assign({ _id: idNovo }, doc));
+        };
+        if (par) await copiar(par, nidPar); // as receitas da devolução da SPE nascem junto
+        await copiar(x, nid);
         toast(`Versão "${nm}" criada em Rascunho.`);
         this.aberto = null; this.ed = null;
         this.abrirDoc(nid);
@@ -346,46 +368,57 @@
     async marcarValendo(id) {
       const x = this.D.docs.find((d) => d._id === id);
       if (!x) return;
-      if (!this.podeMarcarValendo()) return toast('Só a Controladoria ou um administrador marca a versão que vale.', 'error');
+      if (!this.podeMarcarValendo()) return toast('Só a Controladoria ou um administrador define a versão vigente.', 'error');
       const mot = this.motivoSemValendo(x);
       if (mot) return toast(mot, 'error');
       const atual = mapaValendo(this.D.docs).get(chave(x));
-      if (atual && atual._id === x._id) return toast('Esta versão já é a que vale.');
+      if (atual && atual._id === x._id) return toast('Esta versão já é a vigente.');
       const tA = atual ? this.totalDoc(atual) : 0, tX = this.totalDoc(x);
+      const { par, atual: parAtual } = this.parDe(x);
       const sinal = x.tipo === 'DESPESAS' ? 1 : -1; // despesa maior = vermelho; receita/VGV maior = verde
       const un = (d) => (d.vendas || []).reduce((s, v) => s + (Number(v.vendas) || 0), 0);
       const lin = (rot, a, b, f) => `<tr><td>${rot}</td><td class="is-right">${f(a)}</td><td class="is-right">${f(b)}</td><td class="is-right" style="color:${(b - a) * sinal > 0 ? '#b91c1c' : (b - a) * sinal < 0 ? '#15803d' : 'inherit'}">${b - a ? (b - a > 0 ? '+' : '−') + f(Math.abs(b - a)) : '–'}</td></tr>`;
-      const html = `<p style="margin:0 0 8px">A versão <b>${esc(nomeVersao(x))}</b> passa a ser a que entra nas leituras do orçamento (Painel da área, Painel da Controladoria, justificativas e, depois da validação, as telas oficiais). ${atual ? `A versão "${esc(nomeVersao(atual))}" continua guardada e pode voltar a valer.` : ''}</p>
+      const html = `<p style="margin:0 0 8px">A versão <b>${esc(nomeVersao(x))}</b> passa a ser a que entra nas leituras do orçamento (Painel da área, Painel da Controladoria, justificativas e, depois da validação, as telas oficiais). ${atual ? `A versão "${esc(nomeVersao(atual))}" continua guardada e pode voltar a ser a vigente.` : ''}</p>
         <div class="cc-scroll" style="max-height:none;margin-bottom:10px"><table class="cc-table"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:130px"></colgroup>
-        <thead><tr><th>${esc(x.departamento.nome)} · ${esc(TIPOS_DOC[x.tipo])} · ${esc(x.ciclo || '')}</th><th class="is-right">Vale hoje<br>${esc(atual ? nomeVersao(atual) : '–')}</th><th class="is-right">Passa a valer<br>${esc(nomeVersao(x))}</th><th class="is-right">Diferença</th></tr></thead>
-        <tbody>${lin(x.tipo === 'VENDAS' ? 'VGV líquido do ano' : 'Total do ano', tA, tX, (v) => C().fmtReais(v))}${x.tipo === 'VENDAS' ? lin('Unidades líquidas', atual ? un(atual) : 0, un(x), (v) => String(v)) : ''}</tbody></table></div>`;
+        <thead><tr><th>${esc(x.departamento.nome)} · ${esc(TIPOS_DOC[x.tipo])} · ${esc(x.ciclo || '')}</th><th class="is-right">Vigente hoje<br>${esc(atual ? nomeVersao(atual) : '–')}</th><th class="is-right">Passa a ser a vigente<br>${esc(nomeVersao(x))}</th><th class="is-right">Diferença</th></tr></thead>
+        <tbody>${lin(x.tipo === 'VENDAS' ? 'VGV líquido do ano' : 'Total do ano', tA, tX, (v) => C().fmtReais(v))}${x.tipo === 'VENDAS' ? lin('Unidades líquidas', atual ? un(atual) : 0, un(x), (v) => String(v)) : ''}${par || parAtual ? lin('Receitas · devolução da SPE (troca junto)', parAtual ? this.totalDoc(parAtual) : 0, par ? this.totalDoc(par) : 0, (v) => C().fmtReais(v)) : ''}</tbody></table></div>`;
       // resultado já lançado neste ciclo (Receitas e resultado): avisa que repasse, distribuição e caixa precisam ser relançados
       let html2 = html;
       try {
         const RA = window.OrionNovoResultadoApp, it = RA && RA.premDo ? await RA.premDo(x.cicloId) : null;
         if (it && (it.lancamentos || []).some((l) => (l.docs || []).some((d) => d.ok))) html2 += '<div class="onc-aviso" style="background:#fef9c3;border:1px solid #fde047;color:#713f12;margin-top:8px;white-space:normal">Este ciclo tem o resultado lançado pela Controladoria (Receitas e resultado). Depois da troca, repasse, distribuição e caixa ficam com a versão de antes até a Controladoria calcular e lançar de novo: o aviso aparece no Receitas e resultado e nas Conferências do Painel da Controladoria.</div>';
       } catch (e) { /* sem o aviso */ }
-      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Marcar como valendo', html: html2, rotulo: 'Motivo (obrigatório)', botao: '★ Marcar como valendo', largura: 760 }) : window.prompt('Motivo');
+      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Definir como vigente', html: html2, rotulo: 'Motivo (obrigatório)', botao: '★ Definir como vigente', largura: 760 }) : window.prompt('Motivo');
       if (!motivo || !String(motivo).trim()) return;
       const agora = agoraIso(), quem = email(), m = String(motivo).trim();
       try {
-        const novo = await this.lerDoc(id);
-        if (!novo || Number(novo.rev) !== Number(x.rev)) throw new Error('A versão mudou depois que a tela leu. Clique em Atualizar e tente de novo.');
-        if (novo.status !== 'Aprovado') throw new Error('Só versão Aprovada pode valer.');
-        const n2 = Object.assign({}, novo); delete n2._id;
-        Object.assign(n2, { valendo: true, valendo_em: agora, valendo_por: quem, valendo_motivo: m, rev: Number(novo.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
-          historico: (novo.historico || []).concat([{ em: agora, por: quem, acao: 'valendo', de: novo.status, para: novo.status, motivo: `Passou a valer${atual ? ` no lugar de "${nomeVersao(atual)}"` : ''}: ${m}`, total: tX }]) });
-        await B().setDoc(B().doc(B().db, COL, id), n2);
-        if (atual) {
-          const ant = await this.lerDoc(atual._id);
-          if (ant) {
-            const a2 = Object.assign({}, ant); delete a2._id;
-            Object.assign(a2, { valendo: false, valendo_ate: agora, rev: Number(ant.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
-              historico: (ant.historico || []).concat([{ em: agora, por: quem, acao: 'deixou_de_valer', de: ant.status, para: ant.status, motivo: `Passou a valer "${nomeVersao(x)}": ${m}`, total: tA }]) });
-            await B().setDoc(B().doc(B().db, COL, atual._id), a2);
-          }
-        }
-        toast(`"${nomeVersao(x)}" passou a valer.`);
+        const ler = async (d) => {
+          const n = await this.lerDoc(d._id);
+          if (!n || Number(n.rev) !== Number(d.rev)) throw new Error('A versão mudou depois que a tela leu. Clique em Atualizar e tente de novo.');
+          if (n.status !== 'Aprovado') throw new Error('Só versão Aprovada pode ser a vigente.');
+          return n;
+        };
+        const marca = async (n, ant) => {
+          const n2 = Object.assign({}, n); delete n2._id;
+          Object.assign(n2, { valendo: true, valendo_em: agora, valendo_por: quem, valendo_motivo: m, rev: Number(n.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
+            historico: (n.historico || []).concat([{ em: agora, por: quem, acao: 'valendo', de: n.status, para: n.status, motivo: `Passou a ser a vigente${ant ? ` no lugar de "${nomeVersao(ant)}"` : ''}: ${m}`, total: this.totalDoc(n) }]) });
+          await B().setDoc(B().doc(B().db, COL, n._id), n2);
+        };
+        const desmarca = async (d) => {
+          const ant = await this.lerDoc(d._id);
+          if (!ant) return;
+          const a2 = Object.assign({}, ant); delete a2._id;
+          Object.assign(a2, { valendo: false, valendo_ate: agora, rev: Number(ant.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
+            historico: (ant.historico || []).concat([{ em: agora, por: quem, acao: 'deixou_de_valer', de: ant.status, para: ant.status, motivo: `A vigente passou a ser "${nomeVersao(x)}": ${m}`, total: this.totalDoc(ant) }]) });
+          await B().setDoc(B().doc(B().db, COL, d._id), a2);
+        };
+        // lê as duas antes de gravar qualquer uma; grava as novas e só depois tira a marca das antigas
+        const novo = await ler(x), novoPar = par && !(parAtual && parAtual._id === par._id) ? await ler(par) : null;
+        await marca(novo, atual);
+        if (novoPar) await marca(novoPar, parAtual);
+        if (atual) await desmarca(atual);
+        if (parAtual && novoPar) await desmarca(parAtual);
+        toast(`"${nomeVersao(x)}" passou a ser a versão vigente.`);
         await this.carregar();
         if (window.OrionNovoResultadoApp && window.OrionNovoResultadoApp.aposTrocaValendo) window.OrionNovoResultadoApp.aposTrocaValendo(x);
       } catch (e) { this.erro = e.message || String(e); this.render(); }
@@ -394,13 +427,13 @@
       const vs = versoes(this.D.docs, chave(a));
       if (vs.length < 2 && ehPrincipal(a)) return '';
       const v = mapaValendo(this.D.docs).get(chave(a));
-      return `<span style="font-weight:700;color:#105436">Versão: ${esc(nomeVersao(a))}</span>${v && v._id === a._id ? SELO_VAL : `<span class="nlc-naovale" title="Esta versão não entra nas leituras do orçamento">NÃO ESTÁ VALENDO · vale "${esc(nomeVersao(v))}"</span>`}`;
+      return `<span style="font-weight:700;color:#105436">Versão: ${esc(nomeVersao(a))}</span>${v && v._id === a._id ? SELO_VAL : `<span class="nlc-naovale" title="Esta versão não entra nas leituras do orçamento">NÃO VIGENTE${v ? ` · vigente: "${esc(nomeVersao(v))}"` : a.par_despesas ? ' · acompanha as despesas' : ''}</span>`}`;
     },
     htmlBotoesVersao(a) {
       const v = mapaValendo(this.D.docs).get(chave(a)), val = v && v._id === a._id;
-      return `${!val ? `<button type="button" class="btn btn-outline" style="border-color:#1b8253;color:#105436;font-weight:700" onclick="OrionNovoLancamentoApp.compararValendo('${esc(a._id)}')" title="Esta versão × a que vale, e o efeito no total da empresa">⇄ Comparar com a VALENDO</button>` : ''}
-        ${!val && this.podeMarcarValendo() && !this.motivoSemValendo(a) ? `<button type="button" class="btn" style="background:#f97316;border-color:#f97316;color:#fff;font-weight:800" onclick="OrionNovoLancamentoApp.marcarValendo('${esc(a._id)}')">★ Marcar como valendo</button>` : ''}
-        ${this.podeNovaVersao(a) ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.novaVersao('${esc(a._id)}')" title="Copia esta versão para simular outra alternativa, sem mexer na que vale">+ Nova versão</button>` : ''}`;
+      return `${!val ? `<button type="button" class="btn btn-outline" style="border-color:#1b8253;color:#105436;font-weight:700" onclick="OrionNovoLancamentoApp.compararValendo('${esc(a._id)}')" title="Esta versão × a vigente, e o efeito no total da empresa">⇄ Comparar com a vigente</button>` : ''}
+        ${!val && this.podeMarcarValendo() && !this.motivoSemValendo(a) ? `<button type="button" class="btn" style="background:#f97316;border-color:#f97316;color:#fff;font-weight:800" onclick="OrionNovoLancamentoApp.marcarValendo('${esc(a._id)}')">★ Definir como vigente</button>` : ''}
+        ${this.podeNovaVersao(a) ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.novaVersao('${esc(a._id)}')" title="Copia esta versão para simular outra alternativa, sem mexer na vigente">+ Nova versão</button>` : ''}`;
     },
     /** Valores por mês do documento (centavos nas despesas/receitas; VGV nas vendas). */
     mesesDoc(d) {
@@ -425,7 +458,8 @@
       if (!x || !window.MlJanela) return;
       const docs = this.D.docs.filter((d) => d.cicloId === x.cicloId && d.tipo === x.tipo);
       const mp = mapaValendo(docs), v = mp.get(chave(x));
-      if (!v || v._id === x._id) return toast('Esta versão já é a que vale.');
+      if (!v) return toast('Este documento ainda não tem uma versão vigente para comparar.');
+      if (v._id === x._id) return toast('Esta versão já é a vigente.');
       const f = (c) => C().fmtReais(c), sm = (a) => a.reduce((s, y) => s + y, 0);
       const sinal = x.tipo === 'DESPESAS' ? 1 : -1;
       const dif = (c) => (c ? `<span style="color:${c * sinal > 0 ? '#b91c1c' : '#15803d'}">${c > 0 ? '+' : '−'}${f(Math.abs(c))}</span>` : '–');
@@ -441,16 +475,16 @@
       const gV = this.porGrupoDoc(v), gX = this.porGrupoDoc(x), ks = [...new Set([...gV.keys(), ...gX.keys()])];
       const grupos = ks.map((k) => { const a = gV.get(k), b = gX.get(k), ta = a ? sm(a.m) : 0, tb = b ? sm(b.m) : 0; return { nome: (a || b).nome, ta, tb, d: tb - ta }; })
         .filter((y) => y.d).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
-      const html = `<p style="margin:0 0 8px">Versão <b>${esc(nomeVersao(x))}</b> (${esc(x.status)}) × <b>${esc(nomeVersao(v))}</b>, que vale hoje. Ano inteiro; meses em cinza são travados (iguais nas duas quando vieram da mesma cópia). Nada é gravado.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">${card(`${esc(x.departamento.nome)} · vale hoje`, f(tV), `${rot} do ano · ${esc(nomeVersao(v))}`)}${card(`${esc(x.departamento.nome)} · esta versão`, f(tX), `${dif(tX - tV)} × a que vale`)}${card('Empresa · versões que valem', f(tE), `${rot} do ciclo, ${mp.size} departamento(s)`)}${card('Empresa · com esta versão', f(tEx), `${dif(tEx - tE)}${tE ? ` (${((tEx / tE - 1) * 100).toFixed(1).replace('.', ',')}%)` : ''}`)}</div>
+      const html = `<p style="margin:0 0 8px">Versão <b>${esc(nomeVersao(x))}</b> (${esc(x.status)}) × <b>${esc(nomeVersao(v))}</b>, a vigente hoje. Ano inteiro; meses em cinza são travados (iguais nas duas quando vieram da mesma cópia). Nada é gravado.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">${card(`${esc(x.departamento.nome)} · vigente hoje`, f(tV), `${rot} do ano · ${esc(nomeVersao(v))}`)}${card(`${esc(x.departamento.nome)} · esta versão`, f(tX), `${dif(tX - tV)} × a vigente`)}${card('Empresa · versões vigentes', f(tE), `${rot} do ciclo, ${mp.size} departamento(s)`)}${card('Empresa · com esta versão', f(tEx), `${dif(tEx - tE)}${tE ? ` (${((tEx / tE - 1) * 100).toFixed(1).replace('.', ',')}%)` : ''}`)}</div>
         <div class="cc-scroll" style="max-height:none;margin-bottom:10px"><table class="cc-table"><colgroup><col style="width:190px">${MESES.map(() => '<col>').join('')}<col style="width:110px"></colgroup>
           <thead><tr><th>${esc(rot)} por mês</th>${thM}<th class="is-right">Ano</th></tr></thead>
-          <tbody>${linM(`${esc(x.departamento.nome)} · vale hoje`, mV)}${linM(`${esc(x.departamento.nome)} · esta versão`, mX)}${linM('Diferença', mX.map((y, i) => y - mV[i]), true)}${linM('Empresa · que valem', mE)}${linM('Empresa · com esta versão', mEx)}</tbody></table></div>
+          <tbody>${linM(`${esc(x.departamento.nome)} · vigente hoje`, mV)}${linM(`${esc(x.departamento.nome)} · esta versão`, mX)}${linM('Diferença', mX.map((y, i) => y - mV[i]), true)}${linM('Empresa · vigentes', mE)}${linM('Empresa · com esta versão', mEx)}</tbody></table></div>
         <div class="cc-scroll" style="max-height:34vh"><table class="cc-table"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:140px"></colgroup>
-          <thead><tr><th>${ven ? 'Empreendimento' : 'Plano financeiro'} (o que muda)</th><th class="is-right">Vale hoje</th><th class="is-right">Esta versão</th><th class="is-right">Diferença</th></tr></thead>
+          <thead><tr><th>${ven ? 'Empreendimento' : 'Plano financeiro'} (o que muda)</th><th class="is-right">Vigente hoje</th><th class="is-right">Esta versão</th><th class="is-right">Diferença</th></tr></thead>
           <tbody>${grupos.map((y) => `<tr><td title="${esc(y.nome)}">${esc(y.nome)}</td><td class="is-right">${f(y.ta)}</td><td class="is-right">${f(y.tb)}</td><td class="is-right">${dif(y.d)}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;padding:14px">As duas versões têm os mesmos valores.</td></tr>'}</tbody></table></div>
         ${this.aberto && this.aberto._id === id && this.docSujo() ? '<div class="onc-aviso is-info" style="margin-top:8px">Compara o que está gravado: há alterações na tela ainda não salvas.</div>' : ''}`;
-      window.MlJanela.confirmar({ titulo: `Comparar com a VALENDO · ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]} · ${x.ciclo || ''}`, html, botao: 'Ok', largura: 1180 });
+      window.MlJanela.confirmar({ titulo: `Comparar com a vigente · ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]} · ${x.ciclo || ''}`, html, botao: 'Ok', largura: 1180 });
     },
 
     htmlLista() {
@@ -481,13 +515,13 @@
         const val = valeMesmo && D.docs.filter((y) => chave(y) === chave(x)).length > 1; // selo só quando o ciclo tem mais de uma versão do mesmo departamento e tipo (18/12/2026, o Marcelo achou que versões de ciclos diferentes estavam as duas valendo)
         const podeVal = !valeMesmo && this.podeMarcarValendo(x) && !this.motivoSemValendo(x);
         const multi = D.docs.filter((y) => chave(y) === chave(x)).length > 1, vNome = multi ? nomeVersao(mapaValendo(D.docs.filter((y) => chave(y) === chave(x))).get(chave(x)) || {}) : '';
-        const sub = multi && !valeMesmo, nAprov = multi ? D.docs.filter((y) => chave(y) === chave(x) && y.status === 'Aprovado').length : 0; // outra versão do mesmo ciclo: recuada, logo abaixo da que vale
+        const sub = (multi || x.par_despesas) && !valeMesmo, nAprov = multi ? D.docs.filter((y) => chave(y) === chave(x) && y.status === 'Aprovado').length : 0; // outra versão do mesmo ciclo: recuada, logo abaixo da que vale
         return `<tr class="is-clicavel${sub ? ' nlc-sub' : multi ? ' nlc-grp' : ''}" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
           <td title="${esc(x.ciclo)}">${esc(rot)}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
-          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}${sub ? ` · não vale: vale "${esc(vNome)}"` : ''}">${sub ? '<span style="color:#94a3b8">↳ </span>' : ''}${esc(nomeVersao(x))}${val ? SELO_VAL : ''}${val && nAprov > 1 ? `<span class="onc-mini" title="Versões aprovadas deste ciclo: dá para alternar entre elas com ★ Marcar como valendo" style="margin-left:6px">aprovadas: ${nAprov}</span>` : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
+          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}${sub ? ` · não vigente${x.par_despesas ? '; acompanha a versão das despesas de Pessoas' : `; a vigente é "${esc(vNome)}"`}` : ''}">${sub ? '<span style="color:#94a3b8">↳ </span>' : ''}${esc(nomeVersao(x))}${val ? SELO_VAL : ''}${val && nAprov > 1 ? `<span class="onc-mini" title="Versões aprovadas deste ciclo: dá para alternar entre elas com ★ Definir como vigente" style="margin-left:6px">aprovadas: ${nAprov}</span>` : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
           <td class="is-right">${x.tipo === 'VENDAS' ? (x.vendas || []).length : (x.linhas || []).length}</td><td class="is-right">${C().fmtReais(this.totalDoc(x))}</td>
           <td>${esc(dataHoraBr(x.alterado_em))} <span class="onc-mini">${esc(x.alterado_por || '')}</span></td>
-          <td class="nlc-acoes">${podeVal ? `<button type="button" class="nlc-val" title="Passa a valer no lugar de &quot;${esc(vNome)}&quot;, que deixa de valer sozinha e continua aprovada: pode voltar a qualquer hora (não precisa desmarcar)" onclick="event.stopPropagation();OrionNovoLancamentoApp.marcarValendo('${esc(x._id)}')">★ Marcar como valendo</button>` : ''}${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${this.podeNovaVersao(x) ? ic('git-branch', 'Nova versão deste ciclo (para simular, sem mexer na que vale)', `OrionNovoLancamentoApp.novaVersao('${esc(x._id)}')`) : ''}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
+          <td class="nlc-acoes">${podeVal ? `<button type="button" class="nlc-val" title="Passa a ser a vigente no lugar de &quot;${esc(vNome)}&quot;, que deixa de ser a vigente sozinha e continua aprovada: pode voltar a qualquer hora (não precisa desmarcar)" onclick="event.stopPropagation();OrionNovoLancamentoApp.marcarValendo('${esc(x._id)}')">★ Definir como vigente</button>` : ''}${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${this.podeNovaVersao(x) ? ic('git-branch', 'Nova versão deste ciclo (para simular, sem mexer na vigente)', `OrionNovoLancamentoApp.novaVersao('${esc(x._id)}')`) : ''}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
       }).join('');
       const vazio = aba === 'aprovar' ? 'Nada esperando a sua aprovação.' : aba === 'devolvidos' ? 'Nenhum lançamento devolvido para ajuste.' : !D.meus.length ? 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos.' : 'Nenhum lançamento ainda.' + (podeNovo ? ' Clique em "Novo lançamento".' : ' Não há ciclo Aberto com o seu departamento em Ciclos.');
       const abaBt = (k, nome) => `<button type="button" class="nlc-aba${aba === k ? ' is-on' : ''}" onclick="OrionNovoLancamentoApp.setAbaLista('${k}')">${nome} <span>${abas[k].length}</span></button>`;
@@ -567,7 +601,7 @@
           });
         }
         this.D.docs.filter((x) => String(x.departamento.id) === n.depId && x.tipo === n.tipo && x._id !== this.idNovo())
-          .forEach((x) => fontes.push({ id: 'novo|' + x._id, grupo: 'Lançamentos novos', rotulo: `${x.ciclo} · ${nomeVersao(x)}${ehValendo(x, this.D.docs) ? ' (valendo)' : ''} · ${x.status}`, ano: Number(x.ano) || 0, docId: x._id, valendo: ehValendo(x, this.D.docs) }));
+          .forEach((x) => fontes.push({ id: 'novo|' + x._id, grupo: 'Lançamentos novos', rotulo: `${x.ciclo} · ${nomeVersao(x)}${ehValendo(x, this.D.docs) ? ' (vigente)' : ''} · ${x.status}`, ano: Number(x.ano) || 0, docId: x._id, valendo: ehValendo(x, this.D.docs) }));
         fontes.sort((a, b) => b.ano - a.ano || a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
         n.fontes = fontes;
       } catch (e) { this.erro = 'Não deu para ler os documentos de partida: ' + (e.message || e); n.fontes = []; }
@@ -615,8 +649,8 @@
         const existe = this.D.docs.find((x) => x._id === this.idNovo());
         if (existe) {
           const val = mapaValendo(this.D.docs).get(chave(existe)) || existe;
-          if (await confirmar({ titulo: 'Já existe', texto: `Já há um lançamento de ${TIPOS_DOC[n.tipo].toLowerCase()} de ${existe.departamento.nome} neste ciclo (versão que vale: ${nomeVersao(val)}, ${val.status}). Abrir esse?`, botao: 'Abrir' })) { this.novo = null; return this.abrirDoc(val._id); }
-          if (this.podeNovaVersao(val) && await confirmar({ titulo: 'Criar uma nova versão?', texto: `Para simular outra alternativa sem mexer na que vale, crie uma nova versão de ${TIPOS_DOC[n.tipo].toLowerCase()} de ${existe.departamento.nome} a partir de "${nomeVersao(val)}".`, botao: 'Criar nova versão' })) { this.novo = null; return this.novaVersao(val._id); }
+          if (await confirmar({ titulo: 'Já existe', texto: `Já há um lançamento de ${TIPOS_DOC[n.tipo].toLowerCase()} de ${existe.departamento.nome} neste ciclo (versão vigente: ${nomeVersao(val)}, ${val.status}). Abrir esse?`, botao: 'Abrir' })) { this.novo = null; return this.abrirDoc(val._id); }
+          if (this.podeNovaVersao(val) && await confirmar({ titulo: 'Criar uma nova versão?', texto: `Para simular outra alternativa sem mexer na vigente, crie uma nova versão de ${TIPOS_DOC[n.tipo].toLowerCase()} de ${existe.departamento.nome} a partir de "${nomeVersao(val)}".`, botao: 'Criar nova versão' })) { this.novo = null; return this.novaVersao(val._id); }
           return;
         }
       }
@@ -1274,13 +1308,13 @@
     async salvar() { if (await this.gravar(null)) { toast('Lançamento salvo.'); this.render(); } },
     async enviar() {
       const a = this.aberto;
-      if (!this.ed.linhas.length) return toast('O lançamento não tem linhas.', 'error');
+      if (!this.ed.linhas.length && !a.par_despesas) return toast('O lançamento não tem linhas.', 'error'); // as receitas que andam com as despesas de Pessoas podem ficar vazias numa versão
       if (!(await confirmar({ titulo: 'Enviar para aprovação', texto: `Enviar ${TIPOS_DOC[a.tipo].toLowerCase()} de ${a.departamento.nome} (${C().fmtReais(this.total(this.ed.linhas))} no ano) para o diretor ou gerente aprovar? Depois de enviado, só volta a editar se for devolvido.`, botao: 'Enviar' }))) return;
       if (await this.gravar({ acao: 'enviar', para: 'Em aprovação' })) { toast('Enviado para aprovação.'); this.render(); }
     }
   };
 
   window.OrionNovoLancamentoApp = App;
-  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, chave, nomeVersao, ehPrincipal, valendo, ehValendo, versoes, mapaValendo, listar: () => App.listar(), listarValendo: async () => valendo(await App.listar()), total: (l) => App.total(l), totalDoc: (x) => App.totalDoc(x), realizadoDept: (...x) => App.realizadoDept(...x), criarMontadoAuto: (...x) => App.criarMontadoAuto(...x), mapaDepartamento: (cad) => App.mapaDepartamento(cad) };
+  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, nomeAcao, mesesRealizado, chave, nomeVersao, ehPrincipal, valendo, ehValendo, versoes, mapaValendo, listar: () => App.listar(), listarValendo: async () => valendo(await App.listar()), total: (l) => App.total(l), totalDoc: (x) => App.totalDoc(x), realizadoDept: (...x) => App.realizadoDept(...x), criarMontadoAuto: (...x) => App.criarMontadoAuto(...x), mapaDepartamento: (cad) => App.mapaDepartamento(cad) };
   document.addEventListener('tabChanged', (e) => { if (e.detail === TAB) App.abrir(); });
 })();

@@ -104,4 +104,97 @@ async function parecer(acesso, corpo, api) {
   return { texto, custo_usd: Math.round(usd * 1e5) / 1e5, _usos: uso, _interno: { degrau: nivel.nivel, modelos, subiu, segundos: Math.round((Date.now() - t0) / 100) / 10 } };
 }
 
-module.exports = { parecer, sistema, sistemaComparativo, BASE_PERM };
+/* ---------------- IntegrA nas telas da Viabilidade (21/12/2026, pedido do Marcelo) ----------------
+ * Mesmo painel do Acompanhamento por área: a pessoa pergunta e o assistente responde só com o que está na tela
+ * (Acompanhamento de empreendimentos, DFC de empreendimentos, Viabilidades e Configurações da viabilidade).
+ * O contexto vem pronto da tela (js/orcamento/viab-integra.js); nada é lido de novo aqui. Não grava nada. */
+const TELAS_IA = {
+  obras: { nome: "Viabilidade › Acompanhamento de empreendimentos", base: "sub_orion_geral_acompanhamento" },
+  dfc: { nome: "Viabilidade › DFC de empreendimentos", base: "sub_orion_geral_acompanhamento" },
+  viab: { nome: "Viabilidade › Viabilidades", base: "sub_orion_geral_viabilidades" },
+  config: { nome: "Viabilidade › Configurações (premissas)", base: "sub_viab_geral_config" }
+};
+const MAX_CONTEXTO = 90000;
+
+function sistemaTela(nomeBot, tela, pessoa) {
+  return `Você é ${nomeBot ? `${nomeBot}, ` : ""}o assistente do Integra na tela ${tela.nome} da Moura Leite Loteamentos (loteamentos urbanos). Age como um analista financeiro sênior de incorporação explicando para a diretoria e para gestores que não são de finanças. Hoje é ${hojeSP()}.${pessoa ? ` Quem pergunta: ${pessoa}.` : ""}
+
+Você recebe o CONTEXTO DA TELA (JSON) com exatamente o que a pessoa está vendo, já calculado pelo Integra (filtros, visão de parceria, indicadores, tabelas). O campo "como_ler" do contexto explica as unidades e as regras daquela tela: siga-o.
+
+Regras do Integra:
+- Só use números que estão no contexto. Nunca invente nem estime; se uma soma ou diferença ajudar, faça com os números do contexto e diga que é a soma. Se o contexto não traz o que perguntaram, diga em 1 frase o que falta e qual filtro, aba ou empreendimento da tela mostraria.
+- Visão de parceria: Empreendedor = lado empreendedor do projeto; Parceiro = parte do sócio; MLDU = parte da Moura Leite dentro do empreendedor. O VGV bruto é sempre 100% do empreendimento. Os repasses ao parceiro dono do terreno (REPASSES TERRENISTAS) não são custo de terreno nessas visões: a parte dele já sai pelo % da parceria.
+- Obras do Acompanhamento: números do Sienge (realizado + projeção) ou, quando a obra tem viabilidade ligada, os da viabilidade (campo fonte). Obra sem terreno no caixa (área própria ou permuta) tem payback curto e TIR alta: avise quando isso explicar o indicador.
+- Payback, exposição, TIR, MTIR e VPL seguem a regra da viabilidade do Integra. Payback "—" = o caixa acumulado não volta a ficar positivo no período.
+- Português do Brasil, texto simples, listas com "- ". Valores como R$ 1.234 mil ou R$ 1,2 mi, percentuais com vírgula, prazos em meses.
+- resposta: até 12 linhas. nao_sei: true só se o contexto não tiver nada que responda. ensinados_usados: []. receita: vazio.
+- relatorio: gerar=true quando pedirem relatório, PDF, "resumo para a diretoria" ou quando a análise tiver tabelas que valem exportar. Com gerar=true, a resposta é curta (2 a 4 frases) e termina com "Os detalhes estão no relatório em PDF logo abaixo."; com gerar=false: titulo "", kpis [], secoes [].
+- O relatório (1 a 2 páginas A4): kpis 4 a 6 com valor formatado (tom "bom", "ruim", "destaque" ou "neutro"); seções com texto curto, gráfico quando ajudar ("barras" com rótulos e séries, "linha", ou "barras_horizontais"; valores numéricos puros) e tabelas de até 15 linhas e 6 colunas com os valores no formato da tela; termine com "Leitura e pontos de atenção" (até 3 frases e 3 a 5 pontos).`;
+}
+
+/** corpo: { tela: "obras"|"dfc"|"viab"|"config", pergunta, contexto, historico, nivel? }. h = { SAIDA, limparSaida }. */
+async function analisar(acesso, corpo, api, h) {
+  const tela = TELAS_IA[corpo.tela];
+  if (!tela) throw Object.assign(new Error("Tela desconhecida."), { http: 400 });
+  if (!acesso.admin && !acesso.temBase(tela.base)) throw Object.assign(new Error("Você não tem acesso a esta tela."), { http: 403 });
+  const texto = String(corpo.pergunta || "").trim().slice(0, 2000);
+  if (!texto) throw Object.assign(new Error("Escreva a sua pergunta."), { http: 400 });
+  const ctx = corpo.contexto && typeof corpo.contexto === "object" ? corpo.contexto : null;
+  if (!ctx) throw Object.assign(new Error("A tela ainda não terminou de calcular. Espere os números aparecerem e pergunte de novo."), { http: 400 });
+  let ctxTxt = "";
+  try { ctxTxt = JSON.stringify(ctx); } catch (e) { ctxTxt = ""; }
+  if (ctxTxt.length > MAX_CONTEXTO) ctxTxt = ctxTxt.slice(0, MAX_CONTEXTO) + "…(cortado)";
+  const hist = (() => {
+    const L = (Array.isArray(corpo.historico) ? corpo.historico : []).slice(-6)
+      .map((m) => ({ role: m && m.papel === "assistant" ? "assistant" : "user", content: String((m && m.texto) || "").slice(0, 2000).trim() })).filter((m) => m.content);
+    const out = [];
+    L.forEach((m) => { if (out.length && out[out.length - 1].role === m.role) out[out.length - 1].content += "\n" + m.content; else out.push(m); });
+    while (out.length && out[0].role !== "user") out.shift();
+    while (out.length && out[out.length - 1].role === "user") out.pop();
+    return out;
+  })();
+  const t0 = Date.now(), uso = [], modelos = [];
+  let ultimo = null;
+  const cfgM = await Modelos.ler(corpo._modelos ? { config: corpo._modelos } : null);
+  const fixo = acesso.admin && Modelos.MODELOS[corpo.nivel] ? corpo.nivel : null;
+  const pediuPdf = Modelos.pedeRelatorio(texto) || /diretoria|conselho|apresenta/i.test(texto);
+  const nome = String((acesso.nome || "").split(/\s+/)[0] || "");
+  const pessoa = nome ? nome.charAt(0).toUpperCase() + nome.slice(1).toLowerCase() : "";
+  async function rodada(nivelP) {
+    const topo = !Modelos.proximo(nivelP.nivel) || !!fixo;
+    const messages = [{ role: "user", content: [{ type: "text", text: "CONTEXTO DA TELA (JSON):\n" + ctxTxt, cache_control: { type: "ephemeral" } }] }, { role: "assistant", content: "Recebi o contexto da tela. Qual é a pergunta?" }]
+      .concat(hist).concat({ role: "user", content: texto });
+    const r = await api.beta.messages.create(Object.assign({}, nivelP.p, {
+      max_tokens: 7000,
+      output_config: { effort: "low", format: { type: "json_schema", schema: h.SAIDA } },
+      system: [{ type: "text", text: sistemaTela(corpo._nomeBot, tela, pessoa), cache_control: { type: "ephemeral" } }].concat(topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_JSON }]),
+      messages
+    }));
+    const m = r.model || nivelP.p.model;
+    uso.push({ u: r.usage, m });
+    if (modelos.indexOf(m) < 0) modelos.push(m);
+    if (r.stop_reason === "refusal") return { final: null, recusou: true };
+    const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    ultimo = { stop: r.stop_reason, modelo: m, inicio: txt.slice(0, 400) };
+    let final;
+    try { final = JSON.parse(txt); } catch (e) { final = r.stop_reason === "max_tokens" ? null : { resposta: txt, relatorio: { gerar: false } }; }
+    return { final, recusou: false };
+  }
+  const fraca = (f, rec) => rec || !f || f.nao_sei === true || !String(f.resposta || "").trim() || Modelos.NAO_SEI.test(String(f.resposta || ""))
+    || (pediuPdf && !(f.relatorio && f.relatorio.gerar && (f.relatorio.secoes || []).length));
+  let nivel = Modelos.params("analise_viabilidade", cfgM, fixo || undefined);
+  let { final, recusou } = await rodada(nivel);
+  let subiu = 0;
+  while (!fixo && fraca(final, recusou) && Modelos.proximo(nivel.nivel) && Date.now() - t0 < 25000) {
+    nivel = Modelos.params("analise_viabilidade", cfgM, Modelos.proximo(nivel.nivel)); subiu++;
+    ({ final, recusou } = await rodada(nivel));
+  }
+  if (!recusou && (!final || !String(final.resposta || "").trim()) && Date.now() - t0 < 35000) ({ final, recusou } = await rodada(nivel));
+  const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);
+  const saida = recusou || !final ? { resposta: "Não consegui analisar essa pergunta. Tente escrever de outro jeito.", relatorio: null } : h.limparSaida(final);
+  if (!saida.resposta) saida.resposta = "Não encontrei isso nos números da tela.";
+  return { resposta: saida.resposta, relatorio: saida.relatorio, custo_usd: Math.round(usd * 1e5) / 1e5, _usos: uso,
+    _interno: { tela: corpo.tela, degrau: nivel.nivel, modelos, subiu, segundos: Math.round((Date.now() - t0) / 100) / 10, diag: ultimo } };
+}
+
+module.exports = { parecer, analisar, sistema, sistemaComparativo, sistemaTela, BASE_PERM, TELAS_IA };

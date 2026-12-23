@@ -45,6 +45,7 @@ const OrionObrasDfcApp = {
     if (!cache) return { g, semDados: true };
     // o mesmo cálculo do Acompanhamento (aba Empreendimentos), na visão de parceria escolhida
     const visao = g.tipo === "obra" || g.membros ? this.visao : "consolidado";
+    if (visao === "mldu" && O.semMldu(g)) return { g, semDados: true, motivo: O.textoMldu(g) };
     const acts = O.actsDe(g, visao, false);
     const lista = O.actsDe(g, visao, true);
     const tma = O.tmaDe(g.membros.map((m) => m.cc));
@@ -75,6 +76,7 @@ const OrionObrasDfcApp = {
     if (!doc) return { g, semDados: true, viab: true, motivo: "A viabilidade deste produto não foi encontrada." };
     if (!O.vvTaxas || typeof O.vvFluxos !== "function") return { g, semDados: true, viab: true, motivo: "Lendo as taxas do funding…" };
     const visao = this.visao;
+    if (visao === "mldu" && O.semMldu(g)) return { g, semDados: true, viab: true, motivo: O.textoMldu(g) };
     const rs = O.vvFluxos(doc, visao) || [];
     const prev = O.vvPrevisto(doc, visao) || {};
     const ini = O.vvInicio(doc);
@@ -110,7 +112,7 @@ const OrionObrasDfcApp = {
     const d = this.montar();
     if (!d || d.semDados || typeof XLSX === "undefined") return;
     const cols = this.colunas(d);
-    const lin = [["Código", "Descrição"].concat(cols.map((c) => c.rot)).concat(["Total"])];
+    const lin = [[`${d.g.nome} · visão ${this.O().nomeVisao(d.visao).titulo}`], ["Código", "Descrição"].concat(cols.map((c) => c.rot)).concat(["Total"])];
     d.linhas.forEach((l) => {
       lin.push([l.codigo, l.descricao].concat(cols.map((c) => Math.round((c.ano ? l.valores[c.ano] : l.valores_mes[c.mes]) || 0))).concat([Math.round(this.totalVis(l, cols))]));
       l.planos.forEach((p) => lin.push(["", "   " + p.descricao].concat(cols.map((c) => Math.round((c.ano ? p.valores[c.ano] : p.valores_mes[c.mes]) || 0))).concat([Math.round(this.totalVis(p, cols))])));
@@ -147,7 +149,7 @@ const OrionObrasDfcApp = {
     const d = this.montar();
     let corpo = "";
     if (!d) corpo = `<div style="padding:20px;color:#64748b">${lista.length ? "Escolha o empreendimento." : todos.length ? "Nenhum empreendimento nesta categoria." : "Nenhuma obra acompanhada. Faça a carga do Órion (parte 5)."}</div>`;
-    else if (d.semDados) corpo = `<div style="padding:20px;text-align:center;color:#64748b">${d.viab ? this.esc(d.motivo || "") : "Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b>."}</div>`;
+    else if (d.semDados) corpo = `<div style="padding:20px;text-align:center;color:#64748b">${d.viab || d.motivo ? this.esc(d.motivo || "") : "Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b>."}</div>`;
     else {
       const cols = this.colunas(d);
       const cf = d.conferencia;
@@ -160,14 +162,14 @@ const OrionObrasDfcApp = {
           ${card("Fluxo da viabilidade", "R$ " + this.R$(d.fluxoViab), "variação de caixa da DFC: R$ " + this.R$(d.varCaixa))}
           <div style="border:1px solid ${okV ? "#bbf7d0" : "#fde68a"};background:${okV ? "#f0fdf4" : "#fffbeb"};border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;color:${okV ? "#105436" : "#92400e"}">${okV ? "Confere" : "Diverge"}<span style="font-size:0.66rem;font-weight:600;color:#64748b">${okV ? "mesmo fluxo da viabilidade" : "avise o time: os dois deveriam bater"}</span></div></div>
         <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:10px">
-          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês")}
+          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback (desde o 1º gasto)", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês", dt.sem_exposicao ? "" : "mês do fluxo · após o lançamento: ver Acompanhamento")}
           ${card("Exposição máxima", "R$ " + this.R$(dt.exposicao_maxima))}${card("VGV", "R$ " + this.R$(dt.vgv_total), "da viabilidade")}${card("Vida", (dt.vida || 0) + " meses")}</div>` : `<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px">
           ${card("Lucro do Acompanhamento", "R$ " + this.R$(cf.lucro_acomp), "lucro líq. operacional · aba Empreendimentos")}
           ${card("Lucro DFC", "R$ " + this.R$(cf.lucro_dfc), "soma da DFC sem cancelamentos de vendas")}
           ${card("Diferença", "R$ " + this.R$(cf.desvio), cf.projecao ? `sem a projeção do estoque: DFC R$ ${this.R$(cf.lucro_dfc_sem_proj)} · Visão Geral R$ ${this.R$(cf.lucro_lista)}` : "Visão Geral: R$ " + this.R$(cf.lucro_lista))}
           <div style="border:1px solid ${cf.ok ? "#bbf7d0" : "#fde68a"};background:${cf.ok ? "#f0fdf4" : "#fffbeb"};border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;color:${cf.ok ? "#105436" : "#92400e"}">${cf.ok ? "Confere" : "Diverge"}<span style="font-size:0.66rem;font-weight:600;color:#64748b">${cf.ok ? "mesmo cálculo do Acompanhamento" : "avise o time: os dois deveriam bater"}</span></div></div>
         <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:10px">
-          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês")}
+          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback (desde o 1º gasto)", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês", dt.sem_exposicao ? "" : "mês do fluxo · após o lançamento: ver Acompanhamento")}
           ${card("Exposição máxima", "R$ " + this.R$(dt.exposicao_maxima))}${card("VGV em estoque", "R$ " + this.R$(dt.vgv_estoque), (dt.estoque_unidades || 0) + " un. · entra como projeção")}${card("Vida", (dt.vida || 0) + " meses")}</div>`;
       let rows = "";
       d.linhas.forEach((l) => {
@@ -181,10 +183,10 @@ const OrionObrasDfcApp = {
         if (ab) l.planos.forEach((p) => { rows += `<tr><td style="padding-left:${28 + l.nivel * 16}px;color:#475569">${this.esc(p.descricao)}</td>${cols.map((c) => { const v = (c.ano ? p.valores[c.ano] : p.valores_mes[c.mes]) || 0; return `<td class="is-right" style="${v < -0.5 ? "color:#b91c1c" : ""}">${this.R$(v)}</td>`; }).join("")}<td class="is-right">${this.R$(this.totalVis(p, cols))}</td></tr>`; });
       });
       const M = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-      const visTxt = { consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[d.visao] || d.visao;
+      const visTxt = O.nomeVisao(d.visao).de + (d.visao === "mldu" ? " (" + O.textoMldu(d.g).replace(/\.$/, "") + ")" : "");
       const rodape = d.viab ? `${this.esc(d.g.nome)} · ${this.esc(d.g.cidade)} · ${this.esc(d.g.categoria)} · fluxo da viabilidade aprovada "${this.esc(d.doc.project_name || "")}" · mês 1 = ${M[Number(d.ini.slice(5, 7)) - 1]}/${d.ini.slice(0, 4)} · visão ${this.esc(visTxt)} · visão DFC do Integra · entradas +, saídas − (valores em R$). Os planos "Viabilidade: …" são as linhas do fluxo da viabilidade (as receitas já sem a comissão). Clique no grupo para ver os planos.` : "";
       corpo = d.viab ? `${conf}<div style="font-size:0.7rem;color:#64748b;margin-bottom:6px">${rodape}</div>
-        <div class="cc-scroll" style="max-height:70vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:320px">Categoria / plano</th>${cols.map((c) => `<th class="is-right">${c.rot}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${rows}</tbody></table></div>` : `${conf}<div style="font-size:0.7rem;color:#64748b;margin-bottom:6px">${this.esc(d.g.nome)} · ${this.esc(d.g.cidade)} · centros ${d.g.membros.map((m) => this.esc(m.cc)).join(", ")} · lido do Sienge em ${new Date(d.cache.em).toLocaleString("pt-BR")} · visão ${this.esc({ consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[d.visao] || d.visao)} · visão DFC do Integra · entradas +, saídas − (valores em R$). A projeção do estoque aparece nos planos "Projeção: …". Clique no grupo para ver os planos.${d.sem_mes && d.sem_mes.n ? ` ${d.sem_mes.n} lançamento(s) sem mês (R$ ${this.R$(d.sem_mes.valor)}) entram no lucro mas não aparecem em nenhuma coluna.` : ""}</div>
+        <div class="cc-scroll" style="max-height:70vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:320px">Categoria / plano</th>${cols.map((c) => `<th class="is-right">${c.rot}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${rows}</tbody></table></div>` : `${conf}${O.avisoOrcadoMkt && O.avisoOrcadoMkt(d.g) ? `<div style="font-size:0.72rem;margin-bottom:4px">${O.avisoOrcadoMkt(d.g)}</div>` : ""}<div style="font-size:0.7rem;color:#64748b;margin-bottom:6px">${this.esc(d.g.nome)} · ${this.esc(d.g.cidade)} · centros ${d.g.membros.map((m) => this.esc(m.cc)).join(", ")} · lido do Sienge em ${new Date(d.cache.em).toLocaleString("pt-BR")} · visão ${this.esc(visTxt)} · visão DFC do Integra · entradas +, saídas − (valores em R$). A projeção do estoque aparece nos planos "Projeção: …". Clique no grupo para ver os planos.${d.sem_mes && d.sem_mes.n ? ` ${d.sem_mes.n} lançamento(s) sem mês (R$ ${this.R$(d.sem_mes.valor)}) entram no lucro mas não aparecem em nenhuma coluna.` : ""}</div>
         <div class="cc-scroll" style="max-height:70vh"><table class="cc-table or-larga"><thead><tr><th style="min-width:320px">Categoria / plano</th>${cols.map((c) => `<th class="is-right">${c.rot}</th>`).join("")}<th class="is-right">Total</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
     const anosDisp = d && !d.semDados ? d.anos : [];
@@ -196,12 +198,13 @@ const OrionObrasDfcApp = {
           ? `<div class="ofg-f ofg-span3">${MlSelectUnico.html({ id: "odfc-emp", label: "Empreendimento", items: lista.map((g) => ({ id: g.id, label: `${g.cidade} - ${g.nome}` })), selectedId: this.id || "", semId: true, semSeta: true, placeholder: "Digite o nome ou escolha na lista..." })}</div>`
           : window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span3"),
         window.OrionFiltros.campo("Categoria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('cat', this.value)"><option value="">Todas categorias</option>${[...new Set(todos.map((g) => g.categoria).filter(Boolean))].sort().map((c) => `<option ${c === this.cat ? "selected" : ""}>${this.esc(c)}</option>`).join("")}</select>`),
-        window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`),
+        window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${O.opcoesVisao(this.visao)}</select>`),
         window.OrionFiltros.campo("Período", window.OrionFiltros.seg([["ano", "Ano", "OrionObrasDfcApp.set('periodo', 'ano')"], ["mes", "Mês", "OrionObrasDfcApp.set('periodo', 'mes')"]], this.periodo)),
         this.periodo === "mes" && anosDisp.length ? window.OrionFiltros.campo("Anos", `<div class="ofg-chips" style="min-height:40px">${anosDisp.map((a) => `<button type="button" class="btn ${this.anos.indexOf(a) >= 0 ? "btn-primary" : "btn-secondary"}" onclick="OrionObrasDfcApp.alternarAno('${a}')">${a}</button>`).join("")}</div>`, "ofg-span3") : ""] }],
         // 16/12/2026 (pedido do Marcelo): barra alinhada: filtros numa linha (empreendimento mais largo), botões na linha de baixo à direita,
         // no padrão do Acompanhamento (contorno verde; Exportar Excel em verde cheio)
         `<button type="button" class="odfc-como" onclick="OrionObrasDfcApp.comoLemos=true;OrionObrasDfcApp.render()">ⓘ Como lemos estes números</button>
+        ${window.ViabIntegra ? ViabIntegra.botao("dfc") : ""}
         <button type="button" class="btn btn-outline" ${O.carregando || (d && d.viab) ? "disabled" : ""} ${d && d.viab ? `title="Produto do Land Bank: o fluxo vem da viabilidade aprovada, não do Sienge."` : ""} onclick="OrionObrasDfcApp.atualizar()">Atualizar com o Sienge</button>
         <button type="button" class="btn btn-primary" onclick="OrionObrasDfcApp.exportar()">⬇ Exportar Excel</button>`, { acaoCls: (this.periodo === "mes" && anosDisp.length ? "ofg-acao3" : "ofg-acao-linha") + " odfc-acoes", cls: "odfc-barra" })}
       <style>.odfc-barra .odfc-acoes{border-top:1px solid #eef2f7;padding-top:12px}.odfc-barra .odfc-acoes.ofg-acao3{border-top:0;padding-top:0}

@@ -11345,7 +11345,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Filtra por empreendimento, categoria e status e escolhe a visão (consolidado, empreendedor, parceiro)."
+       "texto": "Filtra por empreendimento, categoria e status e escolhe a visão de parceria (empreendedor, parceiro ou MLDU)."
       },
       {
        "tipo": "decisao",
@@ -11356,6 +11356,10 @@ window.MAPA_PROCESSOS_BASE = {
       {
        "tipo": "integracao",
        "texto": "Lê no Sienge vendas e distratos, caixa realizado e contas a receber e a pagar em aberto do centro."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Aplica a visão: parte do parceiro pela Parametrização ou pela viabilidade; MLDU = empreendedor × % da Moura Leite. O VGV bruto fica em 100%."
       },
       {
        "tipo": "sistema",
@@ -11379,13 +11383,24 @@ window.MAPA_PROCESSOS_BASE = {
       "Supabase"
      ],
      "travas": [
-      "Visão parceiro sem rateio configurado fica sem números"
+      "Visão parceiro sem rateio configurado fica sem números",
+      "Visão MLDU sem % da Moura Leite cadastrado mostra traço e o motivo"
      ],
      "origem": [
       "js/orcamento/orion-obras.js: carregarBase, incluirLoteamentosNovos, atualizar, lerCentro",
       "js/orcamento/orion-obras-tela.js"
      ],
      "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "A visão MLDU usa o % da Moura Leite do cadastro de Empresas (obras e produtos em SPE)."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-indices-premissas",
+       "tipo": "depende",
+       "texto": "A visão MLDU do Land Bank usa a Moura Leite em Percentuais dos empreendimentos."
+      },
       {
        "para": "viabilidade.configurar-premissas-e-obras",
        "tipo": "depende",
@@ -11413,7 +11428,7 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "Escolhe o empreendimento."
+       "texto": "Escolhe o empreendimento e a visão de parceria (empreendedor, parceiro ou MLDU)."
       },
       {
        "tipo": "decisao",
@@ -11451,6 +11466,11 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "ligacoes": [
       {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "A visão MLDU usa o % da Moura Leite do cadastro de Empresas (obras e produtos em SPE)."
+      },
+      {
        "para": "viabilidade.aprovar-viabilidade",
        "tipo": "depende",
        "texto": "Só compara com viabilidade aprovada."
@@ -11476,7 +11496,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Escolhe o empreendimento, a visão e o período (ano ou mês)."
+       "texto": "Escolhe o empreendimento, a visão de parceria (empreendedor, parceiro ou MLDU) e o período (ano ou mês)."
       },
       {
        "tipo": "sistema",
@@ -11509,6 +11529,11 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-obras-dfc.js: init, montar, atualizar, exportar"
      ],
      "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "A visão MLDU usa o % da Moura Leite do cadastro de Empresas (obras e produtos em SPE)."
+      },
       {
        "para": "viabilidade.acompanhar-empreendimentos",
        "tipo": "depende",
@@ -14709,12 +14734,8 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "No DFC e DFC gerencial, monta entradas, saídas, líquido e geração de caixa (realizado até o mês fechado + orçado), cheio e MLDU."
       },
       {
-       "tipo": "operador",
-       "texto": "Na Modelagem, o administrador escolhe a pasta da modelagem no computador."
-      },
-      {
        "tipo": "sistema",
-       "texto": "Lê os arquivos de cada empresa e grava uma versão nova (as anteriores ficam guardadas)."
+       "texto": "Na Modelagem, calcula caixa, DFC, DRE e Balanço de cada empresa com o Sienge, o DFC gerencial, a carteira e as viabilidades."
       },
       {
        "tipo": "sistema",
@@ -14726,13 +14747,12 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "fim",
-       "texto": "Consulta feita; só a carga da modelagem grava."
+       "texto": "Consulta feita."
       }
      ],
      "automacoes": [],
      "documentos": [
-      "Excel do Orçado × Realizado, comparativo de versões e DFC gerencial",
-      "Arquivos da modelagem (lidos)"
+      "Excel do Orçado × Realizado, comparativo de versões e DFC gerencial"
      ],
      "integracoes": [
       "Sienge",
@@ -14740,7 +14760,7 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "travas": [
       "Edição dos orçamentos continua no Órion até a parte 2.",
-      "Modelagem não recalcula: mostra os números dos arquivos."
+      "Modelagem: DFC, DRE, Balanço e caixa são calculados pelo Integra na hora, sem gravar; os números dos arquivos ficam no botão da foto."
      ],
      "origem": [
       "js/orcamento/orion-orcamentos.js",
@@ -14751,6 +14771,7 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-dfc-visao.js",
       "js/orcamento/orion-dfc.js",
       "js/orcamento/orion-modelagem.js",
+      "js/orcamento/orion-modelagem-contabil.js",
       "js/orcamento/orion-bp.js"
      ],
      "ligacoes": [
@@ -14773,6 +14794,107 @@ window.MAPA_PROCESSOS_BASE = {
        "para": "contabil.dre-balanco",
        "tipo": "compartilha",
        "texto": "O balanço gerencial complementa o balanço contábil das empresas."
+      }
+     ]
+    },
+    {
+     "id": "orcamento-e-orion.fechar-balanco-patrimonial",
+     "nome": "Fechar o mês do Balanço Patrimonial",
+     "objetivo": "Calcular, conferir com os relatórios do Sienge e fechar o balanço gerencial do mês, na mesma ordem em que os relatórios são tirados.",
+     "gatilho": "manual",
+     "onde": "Órion (transição) > Balanço Patrimonial > Fechamentos e carga",
+     "quem": "Administrador; os demais só consultam",
+     "etapas": [
+      {
+       "tipo": "operador",
+       "texto": "Escolhe o mês e tira no Sienge o relatório do passo (13 passos: carteira, atrasados, distratos, obras, áreas, obras a realizar, disponibilidade, participações, distribuições, estoque, repasse, áreas para lotear e benfeitorias)."
+      },
+      {
+       "tipo": "integracao",
+       "texto": "Calcular lê o Sienge (contratos, títulos, saldos, vendas e unidades) e o Integra (estoque comercial e saldo das obras) e monta a prévia do passo."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "O passo tem valor que não está no Sienge?",
+       "sim": "Digita os valores",
+       "nao": "Segue para a conferência",
+       "simPara": "e4",
+       "naoPara": "e5"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Digita os valores que vêm de fora (empresas da Ellenco, áreas, benfeitorias e obras sem orçamento)."
+      },
+      {
+       "tipo": "operador",
+       "texto": "Conferir: escolhe o Excel do Sienge do passo; o arquivo é lido no navegador e não é enviado."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Recusa arquivo de outro relatório ou de outro mês e mostra Integra, arquivo e diferença por centro, conta ou obra."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Bate com o arquivo?",
+       "sim": "Fecha o passo",
+       "nao": "Recalcula ou fecha com observação",
+       "simPara": "e8",
+       "naoPara": "e8"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Fecha o passo (com observação, se houver diferença); reabrir guarda a foto anterior."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Guarda a foto do passo e os totais da conferência, sem nomes de clientes ou credores."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Com os 13 passos fechados, o mês entra em todas as abas do Balanço Patrimonial."
+      },
+      {
+       "tipo": "fim",
+       "texto": "Mês fechado."
+      }
+     ],
+     "automacoes": [],
+     "documentos": [],
+     "integracoes": [
+      "Sienge",
+      "Supabase"
+     ],
+     "travas": [
+      "Só administrador calcula, fecha e reabre.",
+      "Mês em andamento e mês da carga do Power BI: calcula e confere, não fecha.",
+      "O passo não fecha com valor digitado faltando.",
+      "O mês só aparece nas abas com todos os passos fechados."
+     ],
+     "origem": [
+      "js/orcamento/orion-bp-calc.js",
+      "js/orcamento/orion-bp-conferir.js",
+      "js/orcamento/orion-bp-carga.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.consultar-telas-gerenciais",
+       "tipo": "dispara",
+       "texto": "O mês fechado aparece nas abas do Balanço Patrimonial."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "compartilha",
+       "texto": "O estoque do balanço usa os lotes e as áreas do estoque comercial."
+      },
+      {
+       "para": "caixa-e-banco.estimar-repasse-parceiros",
+       "tipo": "compartilha",
+       "texto": "Os títulos de repasse do mês seguinte entram em Contas a pagar."
+      },
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "compartilha",
+       "texto": "Obras a realizar usa o saldo do orçamento das obras acompanhadas."
       }
      ]
     },
@@ -14907,7 +15029,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Marca a versão VALENDO de um lançamento aprovado, com motivo."
+       "texto": "Define como vigente a versão de um lançamento aprovado, com motivo."
       },
       {
        "tipo": "operador",
@@ -14957,7 +15079,7 @@ window.MAPA_PROCESSOS_BASE = {
       {
        "para": "orcamento-e-orion.receitas-resultado",
        "tipo": "dispara",
-       "texto": "A versão VALENDO marcada aqui é a que entra no cálculo de receitas e resultado."
+       "texto": "A versão vigente definida aqui é a que entra no cálculo de receitas e resultado."
       }
      ]
     },
@@ -15055,7 +15177,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "sistema",
-       "texto": "Soma as vendas novas da versão VALENDO de cada documento de vendas do ciclo."
+       "texto": "Soma as vendas novas da versão vigente de cada documento de vendas do ciclo."
       },
       {
        "tipo": "sistema",
@@ -15094,7 +15216,7 @@ window.MAPA_PROCESSOS_BASE = {
       {
        "para": "orcamento-e-orion.ciclos-e-controladoria",
        "tipo": "depende",
-       "texto": "Soma as vendas novas da versão VALENDO de cada documento do ciclo."
+       "texto": "Soma as vendas novas da versão vigente de cada documento do ciclo."
       },
       {
        "para": "fiscal.configurar-bases-e-aliquotas",
