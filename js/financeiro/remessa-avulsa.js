@@ -547,13 +547,8 @@ const RemessaAvulsaApp = {
       box.innerHTML = "";
       return;
     }
-    const rows = this.visiveis();
-    const titulos = new Set(rows.map((r) => r.titulo));
-    const clientes = new Set(rows.map((r) => r.clienteId || r.cliente));
-    const card = (rotulo, valor, ico) => `
-      <div class="remav-kpi"><span class="remav-kpi-ico"><i data-lucide="${ico}"></i></span><div><label>${rotulo}</label><strong>${Number(valor || 0).toLocaleString("pt-BR")}</strong></div></div>`;
-    box.innerHTML = card("Parcelas", rows.length, "list") + card("Títulos", titulos.size, "file-text") + card("Clientes", clientes.size, "users");
-    if (window.lucide) window.lucide.createIcons();
+    // 23/12/2026: cartões Parcelas/Títulos/Clientes retirados a pedido do Israel (a tabela já mostra a contagem).
+    box.innerHTML = "";
   },
 
   pintarStatus() {

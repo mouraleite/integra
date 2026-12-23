@@ -1576,7 +1576,7 @@ const ProcessoContraApp = {
       <div class="pc-esteira-head"><h3>Processos em andamento</h3><span>${nAnd} em andamento${nVenc ? ` · <b style="color:#b91c1c;">${nVenc} vencido(s)</b>` : ""}</span></div>
       <div style="border:0;border-radius:0;"><table class="cc-table pc-est">
       <colgroup><col style="width:19%"><col style="width:14%"><col style="width:64px"><col style="width:84px"><col style="width:12%"><col style="width:13%"><col><col style="width:88px"><col style="width:100px">${edita ? `<col style="width:44px">` : `<col style="width:0">`}</colgroup>
-      <thead><tr><th>Autor</th><th>Réu</th><th>Título</th><th>Unidade</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th class="is-center">${edita ? "" : ""}</th></tr></thead>
+      <thead><tr><th>Autor</th><th>Réu</th><th>Título</th><th>Unidade</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right" title="Valor da causa">Valor</th><th class="is-center">${edita ? "" : ""}</th></tr></thead>
       <tbody>${linhas}</tbody>
     </table></div></div>`;
     box.querySelectorAll("[data-pc-del]").forEach((btn) => {

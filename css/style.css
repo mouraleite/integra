@@ -17066,3 +17066,20 @@ button.rel-travado::after { content: " 🔒"; }
 
 /* 23/12/2026: boleto avulso pago (conferido no Sienge). */
 .remav-ger-pago { margin-top: 3px; font-size: .68rem; font-weight: 700; color: #15803d; white-space: nowrap; }
+
+/* 23/12/2026 (Israel): Processos em andamento no padrão da tela Centros de custo (audit-table):
+   cabeçalho verde-escuro em caixa alta, linhas zebradas, vencido só no selo (sem pintar a linha inteira), lixeira discreta. */
+.cc-table.pc-est { border-collapse: separate; border-spacing: 0; font-size: 0.82rem; }
+.cc-table.pc-est thead th { background: #105436; color: #fff; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; padding: 10px 12px; white-space: nowrap; border: none; }
+.cc-table.pc-est tbody td { padding: 9px 12px; border-bottom: 1px solid #e7eee9; color: #1c2e24; background: #fff; }
+.cc-table.pc-est tbody tr:nth-child(even) td { background: #f6faf7; }
+.cc-table.pc-est tbody tr:hover td { background: #eef6f1; }
+.cc-table.pc-est tbody tr.pc-linha.is-venc td { background: #fff; }
+.cc-table.pc-est tbody tr.pc-linha.is-venc:nth-child(even) td { background: #f6faf7; }
+.cc-table.pc-est tbody tr.pc-linha.is-venc:hover td { background: #eef6f1; }
+.cc-table.pc-est tr.pc-linha.is-venc td:first-child { box-shadow: none; }
+.cc-table.pc-est .pc-1lf strong.pc-1l { font-weight: 700; color: #105436; }
+.cc-table.pc-est .pc-chip { font-size: 0.58rem; padding: 0 6px; font-weight: 700; }
+.cc-table.pc-est .pc-chip.is-imp { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+.cc-table.pc-est .tvig-ico.is-danger { opacity: 0.4; }
+.cc-table.pc-est tr:hover .tvig-ico.is-danger { opacity: 1; }
