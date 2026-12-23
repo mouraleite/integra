@@ -155,6 +155,22 @@
   .fn-ver{border:1px solid #fdba74;background:#fff7ed;color:#c2410c;border-radius:8px;padding:6px;font-size:12px;font-weight:700;cursor:pointer;}
   .fn-bar-sep.is-jd{color:var(--fn-rd);}
   .fn-atalho.is-jd{border-color:#f5b5ad;background:#fff5f4;color:var(--fn-rd);}
+  .fn-topo.is-45{display:grid;grid-template-columns:minmax(0,1fr) 380px 250px;gap:0;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(16,84,54,.10);overflow:hidden;}
+  .fn-topo.is-45>div{box-shadow:none;border-radius:0;flex:none;min-width:0;}
+  .fn-topo.is-45>div+div{border-left:1px solid #eef2ef;}
+  .fn-topo.is-45 .fn-cab h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;}
+  .fn-topo.is-45 .fn-score{display:block;padding:8px 14px;}
+  .fn-score-t{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;}
+  .fn-score-t b{font-size:13px;color:var(--fn-tx);letter-spacing:0;}
+  .fn-topo.is-45 .fn-faixas{padding:7px 0 6px;gap:2px;}
+  .fn-topo.is-45 .fn-faixa{font-size:9.5px;padding:4px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .fn-topo.is-45 .fn-faixa small{display:none;}
+  .fn-topo.is-45 .fn-perfil{background:#ecfdf3;padding:8px 14px;}
+  .fn-topo.is-45 .fn-perfil b{font-size:12.5px;line-height:1.25;}
+  .fn-relogio .fn-barra{margin-top:24px;}
+  .fn-card-h>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .fm-piloto{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:11px;font-weight:700;cursor:help;}
+  @media (max-width:1280px){.fn-topo.is-45{grid-template-columns:1fr 1fr;}.fn-topo.is-45 .fn-cab{grid-column:1/-1;}.fn-topo.is-45>div+div{border-left:0;border-top:1px solid #eef2ef;}}
   @media (max-width:1100px){.fn-grade3{grid-template-columns:1fr;}.fn-meio{grid-template-columns:1fr;}}
   @media (max-width:900px){.fn-grade{grid-template-columns:1fr;}.fn-grupos{grid-template-columns:1fr;}.fn-top{grid-template-columns:1fr 1fr;}.fn-campos{grid-template-columns:1fr 1fr;}}
   @media (max-width:640px){.fn-score{flex-wrap:wrap;}.fn-faixa small{display:none;}.fn-menu{bottom:58px;}}
@@ -206,7 +222,7 @@
         customerId: String(A.selectedCustomerId || ""), saleId: String(A.selectedSaleId || A.selectedTitulo || ""),
         contractId: String(A.selectedContractId || A.currentSalesContractId || ""), contractNumber: String(A.currentContractNumber || txt("det-contract-num") || ""),
         nome: txt("det-name"), cc: String(A.currentCostCenterId || ""), empresa: String(A.currentCompanyId || ""),
-        empreendimento: txt("det-project-name"), unidade: txt("det-block-lot"), area: txt("det-area"), matricula: txt("det-matricula"),
+        empreendimento: txt("det-project-name"), unidade: txt("det-block-lot").replace(/\s*Ver mapas?\s*/gi, " ").replace(/\s+/g, " ").trim(), area: txt("det-area"), matricula: txt("det-matricula"),
         registro: txt("det-municipal-reg"), venda: txt("det-sale-date"),
         score: parseInt(txt("score-points"), 10), scoreRot: txt("score-label"),
         insts, pagas, abertas, vencidas, status, quitado, distr, atrasoMax, pmp, ult, primeiro: recibos[0] || null,
@@ -248,7 +264,7 @@
         avisosEnd: Array.from(new Set(avisos.map((a) => a.replace(/^⚠️?\s*/, "")))),
         conjuge: semDado(linhas("det-conjuge-content")).slice(0, 3).join(" · "),
         representante: semDado(linhas("det-representante-content")).slice(0, 3).join(" · "),
-        perfil: mPerfil ? mPerfil[1].replace(/[·\s]+$/, "").trim() : "", perfilSub: mPagou ? mPagou[0].trim() : ""
+        perfil: mPerfil ? mPerfil[1].replace(/\s*\(score[^)]*\)/i, "").replace(/[·\s]+$/, "").replace(/\s+·\s+/g, " · ").trim() : "", perfilSub: mPagou ? mPagou[0].trim() : ""
       };
     },
 
@@ -260,7 +276,6 @@
       const d = this.dados();
       this._d = d;
       pane.innerHTML = `<div class="fn-wrap">
-        <div class="fn-aviso">🧪 Piloto da ficha nova (Modelo 45), visível só para o administrador principal. Os dados são os desta ficha; os botões abrem as telas que já existem.</div>
         ${this.htmlTopo(d)}
         <div class="fn-grade3">
           <div class="fn-lado">${this.htmlDados(d)}</div>
@@ -274,7 +289,8 @@
     },
 
     htmlTopo(d) {
-      const tit = [d.customerId, d.nome, d.saleId ? "Título " + d.saleId : "", d.cc && d.unidade ? d.cc + " - " + d.unidade : d.unidade].filter(Boolean).join(" - ");
+      const uni = d.cc && d.unidade && d.unidade.indexOf(d.cc) !== 0 ? d.cc + " - " + d.unidade : d.unidade;
+      const tit = [d.customerId, d.nome, d.saleId ? "Título " + d.saleId : "", uni].filter(Boolean).join(" - ");
       const selos = [];
       if (d.vencidas.length) selos.push(`<span class="fn-selo is-rd">⚠ ${d.vencidas.length} vencida${d.vencidas.length > 1 ? "s" : ""} · ${d.atrasoMax} dia${d.atrasoMax === 1 ? "" : "s"}</span>`);
       else selos.push(`<span class="fn-selo">${esc(d.status)}</span>`);
@@ -283,18 +299,17 @@
       // Faixas como no SDR: Risco alto 0–299 · Atenção 300–449 · Regular 450–649 · Bom 650–799 · Excelente 800+ (régua até 1000).
       const pos = pts == null ? null : Math.max(0, Math.min(100, pts / 1000 * 100));
       const c = d.cad || {};
-      return `<div class="fn-topo">
-        <div class="fn-cab"><h2>${esc(tit || "Ficha do cliente")}</h2><div class="fn-selos">${selos.join("")}</div></div>
-        <div class="fn-score"><b>SCORE</b>
+      return `<div class="fn-topo is-45">
+        <div class="fn-cab"><h2 title="${esc(tit)}">${esc(tit || "Ficha do cliente")}</h2><div class="fn-selos">${selos.join("")}</div></div>
+        <div class="fn-score"><div class="fn-score-t"><span>SCORE</span><b>${pts == null ? "sem score" : esc(pts + " pts")}</b></div>
           <div class="fn-faixas is-5">
-            <div class="fn-faixa" style="background:#c0392b">Risco alto<small>0–299</small></div>
-            <div class="fn-faixa" style="background:#e08e0b">Atenção<small>300–449</small></div>
-            <div class="fn-faixa" style="background:#1d4ed8">Regular<small>450–649</small></div>
-            <div class="fn-faixa" style="background:#0f9488">Bom<small>650–799</small></div>
-            <div class="fn-faixa" style="background:#2f855a">Excelente<small>800+</small></div>
+            <div class="fn-faixa" style="background:#c0392b" title="Risco alto: 0–299 pontos">Risco alto<small>0–299</small></div>
+            <div class="fn-faixa" style="background:#e08e0b" title="Atenção: 300–449 pontos">Atenção<small>300–449</small></div>
+            <div class="fn-faixa" style="background:#1d4ed8" title="Regular: 450–649 pontos">Regular<small>450–649</small></div>
+            <div class="fn-faixa" style="background:#0f9488" title="Bom: 650–799 pontos">Bom<small>650–799</small></div>
+            <div class="fn-faixa" style="background:#2f855a" title="Excelente: 800+ pontos">Excelente<small>800+</small></div>
             ${pos == null ? "" : `<span class="fn-marca" style="left:${pos.toFixed(1)}%"></span>`}
           </div>
-          <span class="fn-pts">${pts == null ? "sem score" : esc(pts + " pts")}</span>
         </div>
         ${c.perfil ? `<div class="fn-perfil"><span>PERFIL</span><b>${esc(c.perfil)}</b>${c.perfilSub ? `<small>${esc(c.perfilSub)}</small>` : ""}</div>` : ""}
       </div>`;
@@ -307,7 +322,7 @@
       const k = d.cad || {};
       const sec = (icone, tit, corpo) => `<details class="fn-sec" open><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
       return `<div class="fn-card">
-        <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente e da unidade</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
+        <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
         ${sec("building-2", "Unidade", `
           ${c("Empresa", d.empresa, true)}
           ${c("Empreendimento", [d.cc, d.empreendimento].filter(Boolean).join(" - "), true)}
@@ -598,6 +613,7 @@
           .fm-chave .fm-seg{display:inline-flex;border:1px solid #105436;border-radius:999px;overflow:hidden;}
           .fm-chave .fm-seg button{border:0;background:#fff;color:#105436;padding:4px 14px;font-size:12px;font-weight:700;cursor:pointer;}
           .fm-chave .fm-seg button.on{background:#105436;color:#fff;}
+          .fm-chave.is-topo{margin:0;}
           .fm-chave .fm-volta{border:0;background:none;color:#c2410c;font-weight:700;cursor:pointer;font-size:12px;}`;
         document.head.appendChild(st);
       }
@@ -609,11 +625,16 @@
         if (pane && pane.style.display !== "none" && typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-contrato");
         return;
       }
-      if (!ch) { ch = document.createElement("div"); ch.id = "fm-chave"; ch.className = "fm-chave"; abas.parentNode.insertBefore(ch, abas); }
+      if (!ch) { ch = document.createElement("div"); ch.id = "fm-chave"; ch.className = "fm-chave"; }
       const m = this.escolha();
+      // Modo Novo: a chave fica na linha do "Voltar para lista" (topo em uma faixa só); Antigo: acima das abas, como antes.
+      const voltar = document.getElementById("btn-back-to-list");
+      if (m === "novo" && voltar && voltar.parentNode) { if (ch.parentNode !== voltar.parentNode) voltar.parentNode.appendChild(ch); ch.classList.add("is-topo"); }
+      else { if (ch.nextSibling !== abas) abas.parentNode.insertBefore(ch, abas); ch.classList.remove("is-topo"); }
       const pane = document.getElementById("tab-ficha-nova");
       const foraDaNova = m === "novo" && !abrindo && ((pane && pane.style.display === "none") || view.classList.contains("fn-ver-cadastro"));
       ch.innerHTML = `<span>Modelo da ficha:</span><span class="fm-seg"><button type="button" data-fmc="antigo" class="${m === "antigo" ? "on" : ""}">Antigo</button><button type="button" data-fmc="novo" class="${m === "novo" ? "on" : ""}">Novo</button></span>
+        ${m === "novo" ? `<span class="fm-piloto" title="Piloto da ficha nova (Modelo 45), visível só para o administrador principal. Os dados são os desta ficha; os botões abrem as telas que já existem.">🧪 Piloto · Modelo 45</span>` : ""}
         ${foraDaNova ? `<button type="button" class="fm-volta" data-fmc="novo">‹ Voltar à ficha nova</button>` : ""}`;
       ch.querySelectorAll("[data-fmc]").forEach((b) => { b.onclick = () => { this._forcarAte = 0; this.gravar(b.getAttribute("data-fmc")); this.aplicar(true); this._forcarAte = 0; }; });
       if (!abrindo) return;
