@@ -1866,6 +1866,7 @@ const FluxoCaixaDiarioApp = {
     const ymMenos = (iso, n) => { const d = new Date(iso.slice(0, 7) + "-15T12:00:00"); d.setMonth(d.getMonth() - n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
     const inicio = hoje > b.start ? hoje : b.start;
     const lista = [];
+    const entradas = [];
     try {
       for (const ym of [ymMenos(b.start, 2), ymMenos(b.start, 1)]) {
         let v = await DN.lerConfiguracao("repasse_estimativa/" + ym);
@@ -1896,12 +1897,38 @@ const FluxoCaixaDiarioApp = {
             est: e
           });
         });
+        // 23/12/2026: cadeia de lucros entre empresas (Contábil › Operações intercompany): a fatia da empresa
+        // sócia entra no mesmo dia da saída da investida, como "Lucros Recebidos" estimado.
+        ((v && v.entradas) || []).forEach((en) => {
+          if (!en) return;
+          const valor = Math.round((Number(en.valor) || 0) * 100) / 100;
+          const data = String(en.data || "").slice(0, 10);
+          if (!(valor > 0.009) || !data || data < inicio || data > b.end) return;
+          if (en.companyId && !this.companyWanted(en.companyId)) return;
+          entradas.push({
+            outra: true,
+            estimativaEntrada: true,
+            key: String(en.key || ("ent|" + en.deEmpresa + "|" + en.companyId + "|" + ym)),
+            date: data,
+            valor,
+            cliente: "Estimativa de lucro recebido · " + String(en.deNome || ("Empresa " + en.deEmpresa)),
+            credor: "Estimativa de lucro recebido · " + String(en.deNome || ("Empresa " + en.deEmpresa)),
+            companyId: String(en.companyId || ""),
+            empresa: String(en.companyName || ""),
+            conta: String(en.conta || ""),
+            docId: "EST",
+            documento: "Competência " + String(en.ymOrigem || ym).slice(5, 7) + "/" + String(en.ymOrigem || ym).slice(0, 4) + " · " + String(en.pct || "").replace(".", ",") + "%",
+            titulo: "",
+            ent: en
+          });
+        });
       }
     } catch (err) {
       console.warn("[Caixa diário] estimativa de repasse", err);
     }
     if (this._gen !== gen) return;
     this.estimativas = lista;
+    this.estEntradas = entradas;
     this.rebuild();
     this.render();
   },
@@ -2050,6 +2077,17 @@ const FluxoCaixaDiarioApp = {
       if (!day || day.real) return;
       day.entrar += it.valor;
       lanca(day, it.valor, false, false);
+      day.itens.push(it);
+    });
+    (this.estEntradas || []).forEach((it) => {
+      const day = byDay[it.date];
+      if (!day || day.real) return;
+      if (it.conta && !this.movContaEntra(it)) return;
+      const lado = this.ladoConta(it.companyId, it.conta);
+      if (lado === "mutuo") return;
+      const inv = lado === "investimento";
+      day.entrar += it.valor;
+      lanca(day, it.valor, inv, false);
       day.itens.push(it);
     });
     this.movs.forEach((m) => {
@@ -3041,6 +3079,14 @@ const FluxoCaixaDiarioApp = {
           <thead><tr><th>Quem recebe</th><th>Tipo</th><th class="cxd-num">%</th><th class="cxd-num">Valor</th></tr></thead>
           <tbody>${socios || `<tr><td colspan="4">Sem sócios cadastrados na parceria.</td></tr>`}</tbody>
         </table>
+        ${(e.cadeia || []).length || (e.entradasCadeia || []).length ? `<h4 style="margin:16px 0 6px;">Entre empresas do grupo</h4>
+        <table class="cc-table">
+          <thead><tr><th>Movimento</th><th class="cxd-num">Valor</th><th>Data</th></tr></thead>
+          <tbody>
+            ${(e.entradasCadeia || []).map((x) => `<tr><td>Recebeu da ${caixaEsc(x.deNome || ("empresa " + x.de))} (lucro estimado, já somado acima)</td><td class="cxd-num">${caixaMoney(x.valor)}</td><td>${caixaFmtDate(x.data)}</td></tr>`).join("")}
+            ${(e.cadeia || []).map((x) => `<tr><td>Vai para a ${caixaEsc(x.paraNome || ("empresa " + x.para))} (${String(x.pct).replace(".", ",")}%) · entra como Lucros Recebidos</td><td class="cxd-num">${caixaMoney(x.valor)}</td><td>${caixaFmtDate(x.data)}</td></tr>`).join("")}
+          </tbody>
+        </table>` : ""}
         ${(e.avisos || []).length ? `<p style="margin:10px 0 0;color:#92400e;font-size:0.8rem;">${(e.avisos || []).map(caixaEsc).join(" ")}</p>` : ""}
       </div>
     </div>`;
@@ -3722,7 +3768,7 @@ const FluxoCaixaDiarioApp = {
     const app = Object.create(FluxoCaixaDiarioApp);
     Object.assign(app, {
       companyIds: [id],
-      days: [], accounts: [], recItems: [], outras: [], movs: [], payItems: [], estimativas: [],
+      days: [], accounts: [], recItems: [], outras: [], movs: [], payItems: [], estimativas: [], estEntradas: [],
       totals: { saldo: 0, entrar: 0, pagar: 0 },
       openingDate: "", progress: "", error: "", loading: false,
       detOpen: {}, flags: {}, tipos: {}, ccExcl: {},

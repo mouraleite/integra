@@ -121,6 +121,38 @@ function contaSaida(part, cus) {
   return String(part.contaDistribuicao || part.contaTerrenista || "");
 }
 
+/**
+ * Pago por plano no mês (saídas de distribuição 207xx e repasse 2020401), para a cadeia não estimar de novo
+ * uma remessa que a empresa já fez. { "AAAA-MM": { plano: valor } }
+ */
+function pagosPorPlano(movs) {
+  const out = {};
+  (movs || []).forEach((m) => {
+    if (String((m && m.bankMovementOperationType) || "").toUpperCase() === "E") return;
+    const amount = Math.abs(Number(m.bankMovementAmount) || 0);
+    const ym = String(m.bankMovementDate || "").slice(0, 7);
+    if (!amount || !ym) return;
+    const cats = (Array.isArray(m.financialCategories) ? m.financialCategories : []).filter(Boolean);
+    const rates = cats.map((c) => Number(c.financialCategoryRate) || 0);
+    const soma = rates.reduce((a, b) => a + b, 0);
+    cats.forEach((c, i) => {
+      const plano = String(c.financialCategoryId || "").trim();
+      if (!/^207/.test(plano) && plano !== "2020401") return;
+      const share = soma > 0 ? rates[i] / soma : 1 / cats.length;
+      const mes = (out[ym] = out[ym] || {});
+      mes[plano] = Math.round(((mes[plano] || 0) + amount * share) * 100) / 100;
+    });
+  });
+  return out;
+}
+
+/** Rotas aprovadas em Contábil › Operações intercompany (intercompany_rotas); sem aprovação, nenhuma. */
+async function rotasAprovadas(D) {
+  const v = await ler(D, "intercompany_rotas").catch(() => null);
+  if (!v || v.aprovado !== true) return [];
+  return (v.rotas || []).filter((r) => r && r.ativa !== false);
+}
+
 /** Lê o Sienge de uma empresa e estima cada parceria dela. */
 async function estimarEmpresa(companyId, parts, ctx, o) {
   const hoje = ctx.hoje;
@@ -156,6 +188,7 @@ async function estimarEmpresa(companyId, parts, ctx, o) {
       itens.push(est);
     }
   }
+  if (o && o.comPagos) return { itens, pagos: pagosPorPlano(movs) };
   return itens;
 }
 
@@ -183,8 +216,8 @@ async function rodar(o) {
       while (est.fase === "ler" && est.i < est.empresas.length && Date.now() - inicio < ORCAMENTO_MS) {
         const cid = est.empresas[est.i];
         try {
-          const itens = await estimarEmpresa(cid, parts.filter((p) => String(p.companyId) === cid), ctx, o);
-          await gravar(D, { [PREF + "_novo/" + cid]: { companyId: cid, itens, em: new Date().toISOString() } });
+          const r = await estimarEmpresa(cid, parts.filter((p) => String(p.companyId) === cid), ctx, Object.assign({}, o, { comPagos: true }));
+          await gravar(D, { [PREF + "_novo/" + cid]: { companyId: cid, itens: r.itens, pagos: r.pagos, em: new Date().toISOString() } });
           est.i++; est.tentativas = 0; est.erro = "";
         } catch (e) {
           est.tentativas = (est.tentativas || 0) + 1;
@@ -200,19 +233,35 @@ async function rodar(o) {
       const r = await D.from("configuracoes").select("chave, valor").like("chave", PREF + "_novo/%");
       if (r.error) throw new Error(r.error.message);
       const porYm = {};
+      const todos = [];
+      const pagos = {};
       (r.data || []).forEach((x) => {
         let v = x.valor;
         if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
-        ((v && v.itens) || []).forEach((it) => { (porYm[it.ym] = porYm[it.ym] || []).push(it); });
+        ((v && v.itens) || []).forEach((it) => { todos.push(it); (porYm[it.ym] = porYm[it.ym] || []).push(it); });
+        const cid = String((v && v.companyId) || "");
+        Object.keys((v && v.pagos) || {}).forEach((ym) => { pagos[cid + "|" + ym] = v.pagos[ym]; });
       });
+      // 23/12/2026: cadeia de lucros entre empresas (13 → 12 → 1, 6 → 1, 36 → 1), só com rotas aprovadas.
+      const rotas = await rotasAprovadas(D);
+      const nomes = {};
+      todos.forEach((it) => { if (it.companyId && it.companyName) nomes[String(it.companyId)] = String(it.companyName); });
+      rotas.forEach((rt) => {
+        if (rt.origemNome && !nomes[rt.origem]) nomes[rt.origem] = rt.origemNome;
+        if (rt.destinoNome && !nomes[rt.destino]) nomes[rt.destino] = rt.destinoNome;
+      });
+      const cadeia = rotas.length ? core.cadeiaIntercompany(todos, rotas, { hoje, pagos, nomes }) : { entradas: [], avisos: [] };
+      const entradasYm = {};
+      cadeia.entradas.forEach((e) => { (entradasYm[e.ymOrigem] = entradasYm[e.ymOrigem] || []).push(e); });
       const valores = {};
       Object.keys(porYm).forEach((ym) => {
-        valores[PREF + "/" + ym] = { em: new Date().toISOString(), hoje, itens: porYm[ym], pulados: est.pulados || [] };
+        valores[PREF + "/" + ym] = { em: new Date().toISOString(), hoje, itens: porYm[ym], entradas: entradasYm[ym] || [], avisosCadeia: cadeia.avisos, pulados: est.pulados || [] };
       });
       if (Object.keys(valores).length) await gravar(D, valores);
       await D.from("configuracoes").delete().like("chave", PREF + "_novo/%");
       est.fase = "concluido"; est.concluiu = new Date().toISOString(); est.erro = "";
       est.totais = Object.keys(porYm).map((ym) => ({ ym, parcerias: porYm[ym].length, valor: Math.round(porYm[ym].reduce((s, it) => s + (Number(it.saldoDist) || 0), 0) * 100) / 100 }));
+      est.cadeia = { rotas: rotas.length, entradas: cadeia.entradas.length };
     }
   } finally {
     est.lockAte = 0;
@@ -276,4 +325,6 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._t = { rodar, estimarEmpresa, competencias, bulk, semRepetir };
+module.exports._t = { rodar, estimarEmpresa, competencias, bulk, semRepetir, pagosPorPlano };
+module.exports.bulk = bulk;
+module.exports.semRepetir = semRepetir;
