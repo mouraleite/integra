@@ -19872,6 +19872,8 @@ function formatCpfCnpj(val) {
               : 0;
             
             if (simTableBody) simTableBody.innerHTML = "";
+            // 23/12/2026: boleto da parcela que vence no mês (2ª via ou gera no Sienge), com ou sem vencidas.
+            if (window.BoletoMes && typeof window.BoletoMes.cartao === "function") { try { window.BoletoMes.cartao(); } catch (e) {} }
             const emptyEl = document.getElementById("simulador-empty-msg");
             if (vencidasSimulador.length > 0) {
                if (simTableContainer) simTableContainer.style.display = "block";

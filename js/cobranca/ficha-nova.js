@@ -70,6 +70,8 @@
   .fn-chip[disabled]{opacity:.5;cursor:not-allowed;}
   .fn-ext{max-height:420px;overflow:auto;margin-top:8px;}
   .fn-ext table{width:100%;font-size:12px;border-collapse:collapse;}
+  .fn-boleto{border:1px solid #16a34a;background:#f0fdf4;color:#15803d;border-radius:999px;padding:1px 10px;font-size:11px;font-weight:700;cursor:pointer;}
+  .fn-boleto:hover{background:#16a34a;color:#fff;}
   .fn-ext th{position:sticky;top:0;background:#f3f8f5;color:var(--fn-ve);font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;padding:6px 8px;text-align:left;}
   .fn-ext td{padding:5px 8px;border-bottom:1px solid #eef2ef;}
   .fn-card-h svg,.fn-menu-h svg{width:16px;height:16px;display:inline-block;vertical-align:-3px;margin-right:4px;}
@@ -253,7 +255,10 @@
       if (this.filtro === "vencidas") linhas = d.vencidas;
       else if (this.filtro === "pagas") linhas = d.pagas;
       else if (this.filtro === "avencer") linhas = d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje);
+      const pMes = window.BoletoMes && typeof BoletoMes.parcelaDoMes === "function" ? BoletoMes.parcelaDoMes() : null;
+      const btnMes = `<button type="button" class="fn-boleto" onclick="window.boletoParcelaDoMes && boletoParcelaDoMes()" title="2ª via do Sienge; sem boleto, gera após confirmação">Boleto</button>`;
       const tr = linhas.map((i) => {
+        const eMes = pMes && String(pMes.installmentId) === String(i.installmentId);
         const pago = i.installmentSituation === 2;
         const venc = !pago && String(i.dueDate || "").slice(0, 10) < hoje;
         const var_ = pago && i.receiptDate ? difDias(i.receiptDate, i.dueDate) : null;
@@ -262,7 +267,7 @@
         const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0);
         const acr = pago ? Number(i.extra || 0) : Math.max(0, liq - corr);
         return `<tr class="${venc ? "is-venc" : ""}"><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
-          <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? "vencida" : "—"}</td>
+          <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? "vencida" : eMes ? btnMes : "—"}</td>
           <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
           <td class="is-r">${acr ? esc(num(acr)) : "—"}</td><td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>
           <td class="is-r"><b>${esc(num(liq))}</b></td></tr>`;
@@ -273,7 +278,7 @@
         <div class="fn-ext-acoes">
           ${chip("todas", "Todas (" + d.insts.length + ")")}${chip("pagas", "Pagas (" + d.pagas.length + ")")}
           ${chip("vencidas", "Parcelas vencidas (" + d.vencidas.length + ")", "is-rd")}${chip("avencer", "A vencer")}
-          <button type="button" class="fn-chip" disabled title="Em preparação: falta definir de onde sai o boleto do mês">Boleto do mês</button>
+          <button type="button" class="fn-chip"${pMes ? ` onclick="window.boletoParcelaDoMes && boletoParcelaDoMes()" title="Parcela ${esc(pMes.installmentNumber || "")} · vence ${esc(br(pMes.dueDate))}"` : ` disabled title="Sem parcela em aberto vencendo neste mês"`}>Boleto do mês</button>
           <button type="button" class="fn-chip" onclick="FichaNova.acao('extrato')">Extrato completo</button>
         </div>
         <div class="fn-ext"><table class="cc-table">

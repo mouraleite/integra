@@ -349,6 +349,100 @@ window.MAPA_PROCESSOS_BASE = {
      ]
     },
     {
+     "id": "financeiro-cobranca.gerar-boleto-parcela-mes",
+     "nome": "Gerar boleto da parcela do mês (a vencer)",
+     "objetivo": "Entregar ao cliente o boleto da parcela que vence no mês quando o Sienge ainda não tem 2ª via.",
+     "gatilho": "manual",
+     "onde": "Ficha do cliente › Simulação de vencidas › Parcela do mês (a vencer) / Ficha nova (teste) › Extrato › Boleto do mês",
+     "quem": "Operador de cobrança",
+     "etapas": [
+      {
+       "tipo": "operador",
+       "texto": "Clica em Boleto da parcela do mês (ou em Boleto na linha da parcela, no extrato da ficha nova).",
+       "id": "e1"
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Há parcela em aberto vencendo neste mês, de hoje em diante?",
+       "sim": "Segue.",
+       "nao": "Avisa; parcela já vencida segue pela Simulação de vencidas.",
+       "id": "e2",
+       "naoPara": "__fim"
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Cliente sub judice?",
+       "sim": "Bloqueia: a emissão fica com o advogado da Moura Leite.",
+       "nao": "Segue.",
+       "id": "e3",
+       "simPara": "__fim"
+      },
+      {
+       "tipo": "decisao",
+       "texto": "O Sienge já tem a 2ª via da parcela?",
+       "sim": "Abre o PDF; nada é gerado.",
+       "nao": "Segue para gerar.",
+       "id": "e4",
+       "simPara": "__fim"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Confirma a geração (parcela, vencimento original, valor e conta corrente do centro de custo).",
+       "id": "e5"
+      },
+      {
+       "tipo": "integracao",
+       "texto": "Gera o boleto no Sienge (cobrança de parcelas, vencimento original, valor cheio com correção anual), igual ao boleto avulso do back office.",
+       "id": "e6"
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Grava na auditoria e busca a 2ª via até 5 vezes; se ainda não veio, avisa e não gera de novo.",
+       "id": "e7"
+      },
+      {
+       "tipo": "documento",
+       "texto": "Abre o PDF do boleto em nova guia.",
+       "id": "e8"
+      },
+      {
+       "tipo": "fim",
+       "texto": "Boleto da parcela do mês emitido no Sienge.",
+       "id": "e9"
+      }
+     ],
+     "automacoes": [],
+     "documentos": [
+      "Boleto em PDF (Sienge)"
+     ],
+     "integracoes": [
+      "Sienge",
+      "Supabase"
+     ],
+     "travas": [
+      "Só a parcela que vence no mês atual, de hoje em diante",
+      "Sub judice não gera boleto",
+      "Com 2ª via existente não gera outro",
+      "Só com clique e confirmação do operador"
+     ],
+     "origem": [
+      "js/cobranca/boleto-mes.js: BoletoMes.gerar",
+      "js/nucleo/sienge-api.js: registerPrepaymentSlip"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.gerar-boleto-vencidas",
+       "tipo": "compartilha",
+       "texto": "Parcela já vencida segue pelo boleto das vencidas."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "A geração do boleto é gravada na auditoria do sistema."
+      }
+     ]
+    },
+    {
      "id": "financeiro-cobranca.gerar-boleto-vencidas",
      "nome": "Gerar boleto (2ª via) das parcelas vencidas",
      "objetivo": "Emitir no Sienge um boleto atualizado das parcelas em atraso e registrar a cobrança na ficha.",
