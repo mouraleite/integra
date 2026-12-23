@@ -169,7 +169,9 @@
   .fn-topo.is-45 .fn-faixa{padding:4px 2px;}
   .fn-topo.is-45 .fn-perfil{background:#ecfdf3;padding:8px 14px;}
   .fn-topo.is-45 .fn-perfil b{font-size:12.5px;line-height:1.25;}
-  .fn-relogio .fn-barra{margin-top:24px;}
+  .fn-relogio .fn-barra{margin-top:2px;}
+  .fn-relogio-t{display:flex !important;justify-content:space-between;align-items:center;gap:8px;}
+  .fn-relogio-t em{font-style:normal;background:var(--fn-ve);color:#fff;border-radius:999px;padding:1px 8px;font-size:10px;letter-spacing:0;}
   .fn-card-h>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .fm-piloto{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:11px;font-weight:700;cursor:help;}
   @media (max-width:900px){.fn-topo.is-45{grid-template-columns:1fr;}.fn-topo.is-45>div+div{border-left:0;border-top:1px solid #eef2ef;}}
@@ -356,8 +358,8 @@
             <div class="fn-c4 is-la"><span>A VENCER</span><strong>${d.aVencer.length}</strong><small>R$ ${esc(num(valAV))}${prox != null ? " · a partir da parcela " + esc(prox) : ""}</small></div>
             <div class="fn-c4 is-cz"><span>TOTAL</span><strong>${total}</strong><small>contrato R$ ${esc(num(d.valorTotal))}</small></div>
           </div>
-          <div class="fn-relogio"><b>RELÓGIO DO CONTRATO</b>
-            <div class="fn-barra"><i style="width:${pct.toFixed(1)}%"></i><em style="left:${Math.max(4, Math.min(96, pct)).toFixed(1)}%">${Math.round(pct)}%</em></div>
+          <div class="fn-relogio"><b class="fn-relogio-t"><span>RELÓGIO DO CONTRATO</span><em>${Math.round(pct)}% decorrido</em></b>
+            <div class="fn-barra"><i style="width:${pct.toFixed(1)}%"></i></div>
             <div class="fn-caixas">
               <div class="fn-caixa"><span>1º PAGAMENTO</span><b>${d.primeiro ? esc(br(d.primeiro.data)) : "—"}</b></div>
               <div class="fn-caixa is-hj"><span>HOJE</span><b>${esc(br(hoje))}</b></div>
