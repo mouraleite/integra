@@ -33,7 +33,8 @@ function registrar(evento) {
 
 // 18/12/2026 (v15): o robô só gera os lotes na Programação de Pagamento (Salvar → Limpar → próximo).
 // A autorização fica com o operador (no Sienge ou no botão Autorizar do Integra).
-const VERSAO = 16; // 16 (23/12/2026): o login do "Ligar robô" entra sozinho com o e-mail do Integra.
+const VERSAO = 17; // 17 (23/12/2026): prossegue sozinho no aviso "usuário já está conectado".
+// 16 (23/12/2026): o login do "Ligar robô" entra sozinho com o e-mail do Integra.
 const JANELA_ABERTA_MS = 15 * 60 * 1000;
 let ocupado = null;
 let janela = null;

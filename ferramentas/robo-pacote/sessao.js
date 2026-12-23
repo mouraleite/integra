@@ -18,9 +18,23 @@ async function logado(page) {
   return page.getByPlaceholder(/pesquise uma funcionalidade/i).first().isVisible().catch(() => false);
 }
 
+// 23/12/2026: com outra sessão aberta, o Sienge mostra "Usuário logado" / "já está conectado ao sistema"
+// com PROSSEGUIR e CANCELAR. O robô prossegue (abre uma sessão nova) em vez de ficar parado.
+async function confirmarSessaoDupla(page, log) {
+  const aviso = await page.getByText(/j.\s+est.\s+conectad[oa] ao sistema/i).first().isVisible().catch(() => false);
+  if (!aviso) return false;
+  const botao = page.getByRole("button", { name: /^\s*prosseguir\s*$/i });
+  if (!(await botao.first().isVisible().catch(() => false))) return false;
+  if (log) log("O Sienge avisou que o usuário já estava conectado; prosseguindo com nova sessão");
+  await botao.first().click().catch(() => {});
+  await page.waitForTimeout(1500);
+  return true;
+}
+
 async function esperarTela(page, ms) {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
+    if (await confirmarSessaoDupla(page)) continue;
     if (await botaoEntrarVisivel(page, 500)) return "login";
     if (await logado(page)) return "ok";
     await page.waitForTimeout(700);
@@ -74,6 +88,7 @@ async function entrarComo(ctx, page, email, log, ms = 180000) {
   while (Date.now() < fim) {
     const host = (() => { try { return new URL(page.url()).hostname; } catch (e) { return ""; } })();
     if (host === HOST) {
+      if (await confirmarSessaoDupla(page, aviso)) continue;
       if (await botaoEntrarVisivel(page, 300)) {
         aviso("Entrando com Sienge ID");
         await page.getByRole("button", { name: "Entrar com Sienge ID" }).click().catch(() => {});
@@ -152,4 +167,4 @@ async function entrarComo(ctx, page, email, log, ms = 180000) {
   throw new Error(`O login no Sienge com ${email} não terminou em ${Math.round(ms / 60000)} minutos.`);
 }
 
-module.exports = { abrirSienge, entrarComo, limparSessaoSienge, botaoEntrarVisivel };
+module.exports = { abrirSienge, entrarComo, limparSessaoSienge, botaoEntrarVisivel, confirmarSessaoDupla };

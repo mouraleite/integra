@@ -385,6 +385,9 @@
   }
 
   // Chamados no Supabase (tabela suporte_chamados; a RLS só entrega os próprios chamados, ou todos para o suporte).
+  // 23/12/2026: resposta padrão do botão "Recusar sugestão" (chamados de melhoria).
+  const TEXTO_SUGESTAO_RECUSADA = "Obrigado pela sugestão! Ela foi registrada no nosso banco de sugestões, mas não tem previsão de implementação no momento. Por isso, estamos encerrando este chamado.";
+
   function tabelaChamados() {
     if (!window.DadosNucleo) throw new Error("Camada de dados não inicializada. Recarregue a página.");
     return window.DadosNucleo.tabela(COLLECTION);
@@ -1414,7 +1417,10 @@
           ${adminView ? `
             <div class="suporte-reply-close">
               <p>Encerra o chamado. O texto acima só entra se você tiver escrito alguma coisa.</p>
-              <button type="button" class="btn btn-outline suporte-btn-done" id="suporte-mark-done"><i data-lucide="circle-check"></i> Marcar como atendido</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                ${t.tipo === "melhoria" ? `<button type="button" class="btn btn-outline" id="suporte-recusar" title="Responde que a sugestão fica no banco de sugestões, sem previsão de implementação, e encerra o chamado."><i data-lucide="archive"></i> Recusar sugestão</button>` : ""}
+                <button type="button" class="btn btn-outline suporte-btn-done" id="suporte-mark-done"><i data-lucide="circle-check"></i> Marcar como atendido</button>
+              </div>
             </div>
           ` : ""}
         </div>`;
@@ -1441,6 +1447,8 @@
       if (ask) ask.onclick = () => replyTicket(id, { asAdmin: true, status: "aguardando_usuario", requireText: true });
       const done = document.getElementById("suporte-mark-done");
       if (done) done.onclick = () => replyTicket(id, { asAdmin: true, status: "atendido", allowEmpty: true });
+      const recusar = document.getElementById("suporte-recusar");
+      if (recusar) recusar.onclick = () => replyTicket(id, { asAdmin: true, status: "atendido", allowEmpty: true, textoFixo: TEXTO_SUGESTAO_RECUSADA });
       const assumir = document.getElementById("suporte-assumir");
       if (assumir) assumir.onclick = () => assumirChamado(id, false);
       const liberar = document.getElementById("suporte-liberar");
@@ -1469,7 +1477,8 @@
   }
 
   async function replyTicket(id, opts) {
-    const text = String((document.getElementById("suporte-reply") || {}).value || "").trim();
+    const digitado = String((document.getElementById("suporte-reply") || {}).value || "").trim();
+    const text = opts.textoFixo ? (digitado ? digitado + "\n\n" : "") + opts.textoFixo : digitado;
     const filesToSend = replyDraftFiles.slice();
     if (!opts.allowEmpty && !text && !filesToSend.length) {
       alert(opts.requireText ? "Escreva o que precisa do usuário." : "Escreva a mensagem ou anexe um arquivo.");
@@ -1479,7 +1488,7 @@
       alert("Escreva o que precisa do usuário.");
       return;
     }
-    const sendBtns = ["suporte-send-admin", "suporte-send-user", "suporte-ask-info", "suporte-mark-done"]
+    const sendBtns = ["suporte-send-admin", "suporte-send-user", "suporte-ask-info", "suporte-mark-done", "suporte-recusar"]
       .map((bid) => document.getElementById(bid))
       .filter(Boolean);
     sendBtns.forEach((b) => { b.disabled = true; });

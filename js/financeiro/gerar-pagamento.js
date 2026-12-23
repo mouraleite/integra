@@ -3752,21 +3752,45 @@ const GerarPagamentoApp = {
       }
       if (!token) return { ok: false, cancelado: true, erro: "Não consegui conectar ao robô do Sienge. Clique em Ligar robô no topo desta tela e tente de novo." };
       let resp;
+      // 23/12/2026: se o robô para no Sienge, a tela ficava presa em "Robô no Sienge…" sem botão.
+      // Agora dá para destravar (cancelarRobo) e a espera acaba sozinha em 10 minutos.
+      const ctl = typeof AbortController === "function" ? new AbortController() : null;
+      this._roboAbort = ctl;
+      const limite = ctl ? setTimeout(() => ctl.abort(), 10 * 60 * 1000) : null;
       try {
         resp = await fetch(this.ROBO_URL + caminho, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Robo-Token": token },
-          body: JSON.stringify(corpo)
+          body: JSON.stringify(corpo),
+          ...(ctl ? { signal: ctl.signal } : {})
         });
       } catch (e) {
+        if (limite) clearTimeout(limite);
+        this._roboAbort = null;
+        if (ctl && ctl.signal.aborted) return { ok: false, cancelado: true, erro: this.MSG_ROBO_DESTRAVADO };
         return { ok: false, offline: true, erro: "O robô do Sienge não está ligado neste computador." };
       }
+      if (limite) clearTimeout(limite);
+      this._roboAbort = null;
       const r = await resp.json().catch(() => ({ ok: false, erro: "Resposta inválida do robô." }));
       if (resp.status !== 401) return r;
       try { localStorage.removeItem(this.ROBO_TOKEN_KEY); } catch (e) {}
       token = "";
     }
     return { ok: false, erro: "Não consegui conectar ao robô do Sienge. Clique em Ligar robô no topo desta tela e tente de novo." };
+  },
+
+  MSG_ROBO_DESTRAVADO: "A espera pelo robô foi encerrada. O lote continua salvo no Integra. Se a janela do Sienge do robô ainda estiver aberta, feche-a e depois clique em Enviar ao Sienge para tentar de novo.",
+
+  /** Destrava a tela quando o robô parou no Sienge: encerra a espera e libera os botões. */
+  cancelarRobo() {
+    if (this._roboAbort) {
+      try { this._roboAbort.abort(); } catch (e) {}
+      return;
+    }
+    this.state.roboLote = "";
+    this.state.gerandoLote = "";
+    this.paintTitulos();
   },
 
   /* O robô entrega o código só para o endereço oficial do Integra; assim ninguém precisa copiar e colar. */
@@ -3834,7 +3858,7 @@ const GerarPagamentoApp = {
   },
 
   /** Versão do robô que entra sozinho no Sienge (ferramentas/robo-pacote/robo.js, VERSAO). */
-  ROBO_VERSAO_MIN: 16,
+  ROBO_VERSAO_MIN: 17,
 
   abrirProtocoloRobo(acao) {
     const email = (acao === "entrar" || acao === "preparar") ? this.emailAtual() : "";
@@ -4097,7 +4121,7 @@ const GerarPagamentoApp = {
     const sg = l.sienge || {};
     const rodando = this.state.roboLote === l.id;
     const hist = (sg.historico || []).map((h) => `${new Date(h.em).toLocaleString("pt-BR")} · ${h.acao === "aprovar" ? "Autorizar" : "Gerar"} · ${h.por} · ${h.ok ? "ok" : "erro"}${h.msg ? " · " + h.msg : ""}`).join("\n");
-    if (rodando) return `<span class="gp-pill gp-wait"><span class="btn-spin" style="border-color:#cbd5e1;border-top-color:#105436;width:10px;height:10px;"></span> Robô no Sienge…</span>`;
+    if (rodando) return `<span class="gp-pill gp-wait"><span class="btn-spin" style="border-color:#cbd5e1;border-top-color:#105436;width:10px;height:10px;"></span> Robô no Sienge…</span><button type="button" class="btn btn-sm btn-outline" style="margin-top:4px;" onclick="GerarPagamentoApp.cancelarRobo()" title="Use se o robô parou no Sienge. O lote continua salvo e pode ser enviado de novo.">Destravar</button>`;
     if (!l.sienge) return `<span class="gp-pill gp-warn" title="Lote salvo só no Integra (Excel); os títulos continuam livres para um novo lote">Não gerado no Sienge</span>`;
     if (sg.status === "aprovado") return `<span class="gp-pill gp-ok" title="${this.esc(hist)}">Autorizado${sg.numero ? " · nº " + this.esc(sg.numero) : ""}</span><small>${this.esc(String(sg.aprovadoPor || "").split(" ")[0])} · ${new Date(sg.aprovadoEm).toLocaleDateString("pt-BR")}${sg.arquivo ? " · arquivo " + this.esc(sg.arquivo) : ""}</small>`;
     if (sg.status === "gerado") return `<span class="gp-pill gp-ok" title="${this.esc(hist)}">No Sienge${sg.numero ? " · nº " + this.esc(sg.numero) : ""}</span><small>${sg.erro ? `<b style="color:#b91c1c;">Autorização falhou</b>` : "Aguardando autorização"}</small>`;
