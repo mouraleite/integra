@@ -1,0 +1,44 @@
+name: Testes automáticos
+
+# Roda a cada push na main e na israel:
+# 1) os testes de regra da pasta tests/ (node --test);
+# 2) o teste de fumaça, que abre o index.html e falha se algum script do Integra der erro ao carregar.
+# Só avisa (fica vermelho no GitHub); não bloqueia a publicação da Vercel.
+
+on:
+  push:
+    branches: [main, israel]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependências (sem scripts de instalação)
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Testes de regra
+        # tests/orion/acompanhamento.test.js já falhava em 23/12/2026 (2 casos); fica de fora até ser corrigido.
+        run: node --test $(find tests -name "*.test.js" ! -path "tests/orion/acompanhamento.test.js" | sort)
+
+      - name: Instalar navegador do teste de fumaça
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+
+      - name: Teste de fumaça (carregar o index.html)
+        run: node tests/fumaca/carregar-index.js

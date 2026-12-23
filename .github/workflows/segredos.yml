@@ -1,0 +1,38 @@
+name: Varredura de segredos
+
+# Procura chaves, senhas e tokens só nos commits novos de cada push.
+# Se achar algo, o check fica vermelho para avisar; não bloqueia a publicação.
+# O que já está no histórico antigo não é varrido aqui.
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Instalar gitleaks
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks version
+
+      - name: Varrer os commits deste push
+        env:
+          ANTES: ${{ github.event.before }}
+          DEPOIS: ${{ github.sha }}
+        run: |
+          if [ -z "$ANTES" ] || [ "$ANTES" = "0000000000000000000000000000000000000000" ]; then
+            INTERVALO="$DEPOIS~1..$DEPOIS"
+          else
+            INTERVALO="$ANTES..$DEPOIS"
+          fi
+          ./gitleaks git --log-opts="$INTERVALO" --redact --no-banner --exit-code 1
