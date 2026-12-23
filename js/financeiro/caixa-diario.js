@@ -2936,21 +2936,58 @@ const FluxoCaixaDiarioApp = {
     this.render();
   },
 
+  /* 23/12/2026: recalcular também pelo cabeçalho (sem estimativa gravada o detalhe não existe) e acompanhar
+     o cálculo pelo GET /api/repasse-estimativa ("x de y empresas"), recarregando o fluxo quando termina. */
   async recalcularEstimativa() {
-    const bt = document.getElementById("cxd-est-rodar");
-    if (bt) { bt.disabled = true; bt.textContent = "Calculando…"; }
+    if (this.estRodando) return;
+    this.estRodando = true;
+    this.estStatus = "Calculando a estimativa…";
+    this.render();
     try {
       const r = await fetch("/api/repasse-estimativa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "rodar" }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
-      const msg = j.fase === "concluido" ? "Estimativa recalculada." : "Estimativa em cálculo (" + (j.empresa || 0) + " de " + (j.de || 0) + " empresas). Atualize o fluxo em alguns minutos.";
-      if (typeof window.showToast === "function") window.showToast(msg); else alert(msg);
-      if (j.fase === "concluido") { this.estAberta = ""; this.load(); }
+      await this.acompanharEstimativa(j);
     } catch (e) {
+      this.estStatus = "";
       alert("Não consegui recalcular: " + ((e && e.message) || e));
     } finally {
-      if (bt) { bt.disabled = false; bt.textContent = "Recalcular agora"; }
+      this.estRodando = false;
+      this.render();
     }
+  },
+
+  async acompanharEstimativa(j) {
+    const espera = this._estEsperaMs != null ? this._estEsperaMs : 10000;
+    for (let t = 0; t < 60; t++) {
+      if (!j || j.fase === "concluido" || j.erro) break;
+      this.estStatus = "Estimativa em cálculo: " + (j.empresa || 0) + " de " + (j.de || 0) + " empresas.";
+      this.render();
+      await new Promise((ok) => setTimeout(ok, espera));
+      try {
+        const r = await fetch("/api/repasse-estimativa", { headers: { Accept: "application/json" } });
+        const g = await r.json().catch(() => ({}));
+        j = g && g.estado;
+      } catch (e) { j = null; }
+    }
+    if (j && j.erro) { this.estStatus = "A estimativa parou com erro: " + j.erro; return; }
+    if (j && j.fase === "concluido") {
+      this.estStatus = "";
+      if (typeof window.showToast === "function") window.showToast("Estimativa recalculada.");
+      this.estAberta = "";
+      this.load();
+      return;
+    }
+    this.estStatus = "A estimativa continua em cálculo no servidor. Atualize o fluxo em alguns minutos.";
+  },
+
+  estimativaBarraHtml() {
+    if (!(typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal())) return "";
+    const n = (this.estimativas || []).length;
+    return `<span class="cxd-chip" style="display:inline-flex;gap:8px;align-items:center;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;" title="Estimativa de repasse e distribuição aos parceiros (rotina diária das 6h15)">
+        Estimativa de repasse: ${n ? n + " no período" : "nenhuma no período"}${this.estStatus ? " · " + caixaEsc(this.estStatus) : ""}
+        <button type="button" class="btn btn-outline btn-sm" id="cxd-est-rodar-topo" ${this.estRodando ? "disabled" : ""} onclick="FluxoCaixaDiarioApp.recalcularEstimativa()" style="padding:2px 10px;">${this.estRodando ? "Calculando…" : "Recalcular estimativa"}</button>
+      </span>`;
   },
 
   fecharEstimativa() {
@@ -4112,6 +4149,7 @@ const FluxoCaixaDiarioApp = {
           ${this.loading ? `<p style="color:#64748b;">Montando o fluxo…</p>` : `
           <div class="cxd-mx-bar">
             <p class="cxd-title">MOVIMENTO <span>· ${caixaEsc(this.rotuloPeriodo())} · dias anteriores realizados, de hoje em diante previstos · clique no dia para ver entradas e saídas</span></p>
+            ${this.estimativaBarraHtml()}
             ${alMes.manuais ? `<span class="cxd-chip cxd-chip-cb" title="Lançamentos direto em Caixa e bancos, sem título do contas a pagar/receber. Abra o dia para conferir.">${alMes.manuais} lançamento(s) de caixa e bancos no mês</span>` : ""}
             ${alMes.semConc ? `<button type="button" class="cxd-chip cxd-chip-nc cxd-chip-btn" title="Clique para ver de quais movimentos é esse valor" onclick="FluxoCaixaDiarioApp.abrirSemConc()">${alMes.semConc} sem conciliação · ${caixaMoney(alMes.valorSemConc)}</button>` : ""}
           </div>
