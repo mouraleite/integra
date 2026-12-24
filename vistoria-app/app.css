@@ -2589,3 +2589,25 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .oferta-acoes { display: flex; gap: 10px; align-items: center; }
 .oferta-acoes .btn { flex: 1; }
 .oferta-nao { border: 0; background: transparent; color: #64748b; font-size: .9rem; padding: 8px; }
+/* 24/12/2026: simulador de renegociação (Cobrança › ficha do cliente). */
+.sim-aviso { font-size: .8rem; padding: 8px 10px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+.sim-mods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sim-mods > button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; font: inherit; text-align: left; color: #0f172a; }
+.sim-mods > button span { font-size: 1.1rem; }
+.sim-mods > button b { font-size: .82rem; }
+.sim-mods > button small { font-size: .7rem; color: #15803d; font-weight: 700; }
+.sim-mods > button.fora small { color: #b45309; }
+.sim-mods > button.on { outline: 2px solid #105436; border-color: #105436; background: #f6fbf8; }
+.sim-mods > button:disabled { opacity: .5; }
+.sim-mods > button:disabled small { color: #64748b; }
+.sim-form input[type=range] { width: 100%; accent-color: #105436; }
+.sim-ent { display: flex; align-items: center; gap: 6px; font-size: .95rem; font-weight: 700; color: #0f172a; }
+.sim-ent input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+.sim-ent i { font-style: normal; font-size: .8rem; color: #475569; min-width: 44px; text-align: right; }
+.sim-chips { display: flex; gap: 8px; }
+.sim-chips button { flex: 1; padding: 8px; border-radius: 999px; border: 1px solid #105436; background: #fff; color: #105436; font: inherit; font-size: .8rem; font-weight: 700; }
+.sim-chips button.on { background: #105436; color: #fff; }
+.sim-res { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: #e7f3ec; }
+.sim-res > div { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; }
+.sim-res span { color: #475569; }
+.sim-res b { text-align: right; color: #105436; }

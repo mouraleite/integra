@@ -845,6 +845,7 @@
         <button type="button" class="c3-bt" data-extrato="${esc(c.k)}">📄 Baixar extrato</button>
         <button type="button" class="c3-bt on" data-pedir="${esc(c.k)}">💬 Pedir informação</button>
         ${c.cid ? `<button type="button" class="c3-bt" data-ver-cliente="${esc(c.k)}">👁 Ver como cliente</button>` : ""}
+        ${c.titulo ? `<button type="button" class="c3-bt${est.sim && est.sim.k === c.k ? " on" : ""}" data-sim="${esc(c.k)}">🤝 Simular renegociação</button>` : ""}
       </div>
       ${form}
       ${(f.pedidos || []).length ? `<div class="m2-sub">Pedidos de informação deste título</div>${f.pedidos.slice(0, 5).map((p) => htmlPedido(p)).join("")}` : ""}
@@ -1098,7 +1099,124 @@
         ${UI.grade([["Em atraso", venc ? brl(venc) : "nada", venc ? "ruim" : "ok"], ["Parcelas vencidas", String(c.parcelas.length || r.vencidas || 0)]])}`)}
       ${UI.secao("Contrato", htmlResumoTitulo(c))}
       ${c.parcelas.length ? UI.secao("Parcelas vencidas", c.parcelas.map((o) => `<div class="cb-parc"><span>${dataBr(o.due)}</span><b>${brl(o.val)}</b></div>`).join("") + `<small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small>`, { dir: c.parcelas.length + " parcela" + (c.parcelas.length === 1 ? "" : "s") }) : ""}
-      ${UI.secao("Situação e ações", htmlFicha(c))}`;
+      ${UI.secao("Situação e ações", htmlFicha(c))}
+      ${est.sim && est.sim.k === c.k ? `<div id="cb-sim">${UI.secao("Simulador de renegociação", htmlSim(c))}</div>` : ""}`;
+  }
+  /* 24/12/2026: simulador de renegociação (as regras do Integra e da Área do cliente, servidor: equipe-reneg). A equipe
+     vê todas as modalidades, inclusive as bloqueadas, com o motivo. Só simula: nada vai para o Sienge nem ao cliente. */
+  const SIM_NOMES = { somar: ["➕", "Somar às próximas"], diluir: ["🧩", "Diluir no que falta"], deslocar: ["📆", "Acordo separado"], cartao: ["💳", "Cartão de crédito"] };
+  async function abrirSim(c, forcar) {
+    if (est.sim && est.sim.k === c.k && !forcar) { est.sim = null; pintar(); return; }
+    est.sim = { k: c.k, carregando: true };
+    pintar();
+    try {
+      const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+      const r = await fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json", "X-Integra-Token": token || "" }, body: JSON.stringify({ acao: "equipe-reneg", titulo: c.titulo }) });
+      let j = {};
+      try { j = await r.json(); } catch (e) {}
+      if (!r.ok) throw new Error(j.erro || "Não foi possível simular agora.");
+      if (!est.sim || est.sim.k !== c.k) return;
+      const mods = ((j.equipe && j.equipe.modalidades) || []).filter((m) => !m.indisponivel);
+      const pri = mods.find((m) => m.liberada) || mods[0] || null;
+      est.sim = { k: c.k, R: j, mod: pri ? pri.mod : "", st: {} };
+    } catch (e) { if (est.sim && est.sim.k === c.k) est.sim = { k: c.k, erro: (e && e.message) || String(e) }; }
+    pintar();
+    const box = est.raiz && est.raiz.querySelector("#cb-sim"); if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function simAtual() {
+    const S = est.sim, R = S && S.R;
+    if (!R || !R.equipe || !window.RenegSimulador) return null;
+    const p = R.equipe.modalidades.find((m) => m.mod === S.mod);
+    if (!p || p.indisponivel) return null;
+    const st = S.st[S.mod] || (S.st[S.mod] = {});
+    return { R, p, st, r: window.RenegSimulador.calcular(R, p, st) };
+  }
+  function simResultado(x) {
+    const { R, p, r } = x, atual = R.parcelaFutura || R.parcelaAtual || 0;
+    const linhas = p.mod === "cartao"
+      ? [["No cartão", `${r.n}x de ${brl(r.parcela)}`], ["Total no cartão", brl(r.cartao.cobrado) + (r.cartao.repassa && r.cartao.taxa > 0 ? ` (taxa ${String(r.cartao.taxa).replace(".", ",")}%)` : " (sem acréscimo)")]]
+      : [["Entrada", `${brl(r.sinal)} (${String(r.pct).replace(".", ",")}%)`],
+        p.mod === "somar" ? ["Depois", `${r.n} parcela${r.n === 1 ? "" : "s"} de ${brl(atual + r.parcela)}${atual ? " (eram " + brl(atual) + ")" : ""}`]
+        : p.mod === "diluir" ? ["Depois", `${r.n} parcelas de ${brl(atual + r.parcela)}${atual ? " (eram " + brl(atual) + ")" : ""}`]
+        : ["Acordo", `${r.n}x de ${brl(r.parcela)}, depois voltam as de ${brl(atual)}`],
+        ["Saldo renegociado", brl(r.saldo)]];
+    return `<div class="sim-res">${linhas.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
+  }
+  function simTexto(c, x) {
+    const { R, p, r } = x, atual = R.parcelaFutura || R.parcelaAtual || 0;
+    const L = [`Proposta de renegociação · ${[c.empNome, c.unidades.join(", ")].filter(Boolean).join(" · ")}`, `Em atraso: ${brl(R.total)} (${R.qtdVencidas} parcela${R.qtdVencidas === 1 ? "" : "s"} + multa e juros)`, `Opção: ${SIM_NOMES[p.mod][1]}`];
+    if (p.mod === "cartao") L.push(`${r.n}x de ${brl(r.parcela)} no cartão (${r.cartao.bandeira === "eloAmex" ? "Elo / Amex" : "Master / Visa"}), total ${brl(r.cartao.cobrado)}`);
+    else {
+      L.push(`Entrada: ${brl(r.sinal)}`);
+      L.push(p.mod === "somar" ? `Depois: ${r.n} parcela${r.n === 1 ? "" : "s"} de ${brl(atual + r.parcela)}, e voltam as de ${brl(atual)}`
+        : p.mod === "diluir" ? `Depois: as ${r.n} parcelas que faltam ficam em ${brl(atual + r.parcela)}`
+        : `Depois: acordo de ${r.n}x de ${brl(r.parcela)}; em seguida voltam as parcelas de ${brl(atual)}`);
+    }
+    L.push("Simulação de hoje, sujeita à confirmação da Cobrança.");
+    return L.join("\n");
+  }
+  function htmlSim(c) {
+    const S = est.sim;
+    if (S.carregando) return `<p class="m2-sub">Lendo o título no Sienge e as regras de renegociação…</p>`;
+    if (S.erro) return `<p class="cp-erro">${esc(S.erro)} <button type="button" class="vd-link" data-sim-de-novo="${esc(c.k)}">Tentar de novo</button></p>`;
+    const R = S.R;
+    if (R.semAtraso) return `<p class="ob-nota">Este título está em dia no Sienge: não há parcelas vencidas para renegociar.</p>`;
+    const E = R.equipe || { modalidades: [] };
+    const x = simAtual();
+    const meses = R.mesesContrato == null ? "—" : R.mesesContrato + (R.mesesContrato === 1 ? " mês" : " meses");
+    const UI = window.IntegraUI;
+    const p = x && x.p, r = x && x.r;
+    return `${UI.grade([["Em atraso", brl(R.total), "ruim"], ["Vencidas", `${R.qtdVencidas} · ${brl(R.totalVencido)}`], ["Multa e juros", brl(R.encargos)], ["% pago", pct(R.pctPago)],
+        ["Prazo médio de pagamento", (R.pmp > 0 ? "+" : "") + R.pmp + " dias"], ["Acordos anteriores", String(R.acordos)], ["Parcelas pagas", String(R.qtdPagas)], ["Tempo de contrato", meses]])}
+      <small class="ob-nota">Taxa ${R.taxaDoContrato ? "do contrato" : "padrão"}: ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês.</small>
+      ${E.geral ? `<div class="sim-aviso">🔒 ${esc(E.geral)}</div>` : ""}
+      <div class="sim-mods">${E.modalidades.map((m) => `<button type="button" data-sim-mod="${m.mod}" class="${m.mod === S.mod ? "on" : ""}${m.liberada ? "" : " fora"}" ${m.indisponivel ? "disabled" : ""}>
+        <span>${SIM_NOMES[m.mod][0]}</span><b>${SIM_NOMES[m.mod][1]}</b><small>${m.indisponivel ? "não se aplica" : m.liberada ? "✓ liberada" : "🔒 fora da regra"}</small></button>`).join("")}</div>
+      ${p && !p.liberada ? `<div class="sim-aviso">${esc(p.motivo || E.geral || "Fora da regra.")} A simulação serve de referência: para fechar, precisa de liberação.</div>` : ""}
+      ${E.modalidades.filter((m) => m.indisponivel).map((m) => `<small class="ob-nota">${SIM_NOMES[m.mod][1]}: ${esc(m.motivo)}</small>`).join("")}
+      ${x ? `<div class="c3-form sim-form">
+        ${p.mod !== "cartao" ? `<label>Entrada<span class="sim-ent">R$ <input type="text" inputmode="decimal" id="sim-val" value="${r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}"><i id="sim-pct">${String(r.pct).replace(".", ",")}%</i></span></label>
+          ${(p.sinalMax || 100) > p.sinalMin ? `<input type="range" id="sim-ent" min="${p.sinalMin}" max="${p.sinalMax || 100}" step="1" value="${Math.round(r.pct)}" aria-label="Entrada em %">` : ""}
+          <small class="ob-nota" id="sim-min">Mínima ${brl(r.vMin)} (${String(p.sinalMin).replace(".", ",")}%).</small>`
+        : `<label>Bandeira</label><div class="sim-chips">${[["masterVisa", "Master / Visa"], ["eloAmex", "Elo / Amex"]].map(([k, t]) => `<button type="button" data-sim-band="${k}" class="${(x.st.bandeira || "masterVisa") === k ? "on" : ""}">${t}</button>`).join("")}</div>`}
+        ${r.nMax > r.nMin ? `<label>Parcelas <b id="sim-nx">${r.n}x</b></label><input type="range" id="sim-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}" aria-label="Parcelas">` : ""}
+        <div id="sim-din">${simResultado(x)}</div>
+        <div class="c3-form-bt"><button type="button" class="vd-link" data-sim-fechar="1">Fechar</button><button type="button" class="c3-bt on" data-sim-copiar="${esc(c.k)}">📋 Copiar proposta</button></div>
+      </div>` : ""}`;
+  }
+  function ligarSim(raiz) {
+    raiz.querySelectorAll("[data-sim]").forEach((b) => { b.onclick = () => { const c = cliPorK(b.getAttribute("data-sim")); if (c) abrirSim(c); }; });
+    raiz.querySelectorAll("[data-sim-de-novo]").forEach((b) => { b.onclick = () => { const c = cliPorK(b.getAttribute("data-sim-de-novo")); if (c) abrirSim(c, true); }; });
+    raiz.querySelectorAll("[data-sim-fechar]").forEach((b) => { b.onclick = () => { est.sim = null; pintar(); }; });
+    raiz.querySelectorAll("[data-sim-mod]").forEach((b) => { b.onclick = () => { est.sim.mod = b.getAttribute("data-sim-mod"); pintar(); }; });
+    raiz.querySelectorAll("[data-sim-band]").forEach((b) => { b.onclick = () => { const x = simAtual(); if (x) { x.st.bandeira = b.getAttribute("data-sim-band"); pintar(); } }; });
+    raiz.querySelectorAll("[data-sim-copiar]").forEach((b) => { b.onclick = async () => {
+      const c = cliPorK(b.getAttribute("data-sim-copiar")), x = simAtual(); if (!c || !x) return;
+      const t = simTexto(c, x);
+      try { await navigator.clipboard.writeText(t); b.textContent = "Copiada ✓"; setTimeout(() => { b.textContent = "📋 Copiar proposta"; }, 2000); }
+      catch (e) { window.prompt("Copie a proposta:", t); }
+    }; });
+    // Só os números mudam (o campo e a barrinha não perdem o foco no meio da digitação ou do arrasto).
+    const atualiza = (deOnde) => {
+      const x = simAtual(); if (!x) return;
+      const r = x.r, q = (s) => raiz.querySelector(s);
+      q("#sim-din").innerHTML = simResultado(x);
+      if (q("#sim-pct")) q("#sim-pct").textContent = String(r.pct).replace(".", ",") + "%";
+      if (q("#sim-ent") && deOnde !== "range") q("#sim-ent").value = Math.round(r.pct);
+      if (q("#sim-val") && deOnde !== "valor") q("#sim-val").value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const rn = q("#sim-n");
+      if (rn && (Number(rn.min) !== r.nMin || Number(rn.max) !== r.nMax)) { rn.min = r.nMin; rn.max = r.nMax; rn.value = r.n; }
+      if (q("#sim-nx")) q("#sim-nx").textContent = r.n + "x";
+    };
+    const ent = raiz.querySelector("#sim-ent");
+    if (ent) ent.oninput = () => { const x = simAtual(); if (!x) return; x.st.pct = Number(ent.value); x.st.valor = null; atualiza("range"); };
+    const val = raiz.querySelector("#sim-val");
+    if (val) {
+      val.oninput = () => { const v = Number(String(val.value).replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, "")); const x = simAtual(); if (!x || !Number.isFinite(v)) return; x.st.valor = v; atualiza("valor"); };
+      val.onblur = () => atualiza();
+    }
+    const n = raiz.querySelector("#sim-n");
+    if (n) n.oninput = () => { const x = simAtual(); if (!x) return; x.st.n = Number(n.value); atualiza(); };
   }
   // Nível 2: clientes (do empreendimento e/ou da faixa)
   function htmlClientes(D) {
@@ -1184,7 +1302,7 @@
     const c = cliPorK(k);
     if (!c) return;
     const antes = naHome() && !est.topico;
-    est.fichaK = k; est.pedindo = "";
+    est.fichaK = k; est.pedindo = ""; est.sim = null;
     marcarHistorico(antes);
     pintar();
     window.scrollTo(0, 0);
@@ -1278,6 +1396,7 @@
     }; });
     raiz.querySelectorAll("[data-ficha-de-novo]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-ficha-de-novo")); if (c) carregarFicha(c, true); }; });
     raiz.querySelectorAll("[data-ver-cliente]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-ver-cliente")); if (c) verComoCliente(c, b); }; });
+    ligarSim(raiz);
     raiz.querySelectorAll("[data-extrato]").forEach((b) => { b.onclick = () => { const c = cliDe(b.getAttribute("data-extrato")); if (c) baixarExtrato(c, b); }; });
     raiz.querySelectorAll("[data-pedir]").forEach((b) => { b.onclick = () => {
       est.pedindo = est.pedindo === b.getAttribute("data-pedir") ? "" : b.getAttribute("data-pedir"); pintar();

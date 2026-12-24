@@ -1235,7 +1235,7 @@ function calcCartao(tx, valor, n, bandeira) {
   return { produto: prod, bandeira: g, taxa, repassa, cobrado: Math.round(cobrado * 100) / 100, parcela: Math.round(cobrado / n * 100) / 100 };
 }
 const RENEG_MIN_PAGAS = 12, RENEG_MIN_MESES = 12;
-function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataContrato, cartao, juridico }) {
+function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataContrato, cartao, juridico, modoEquipe }) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const vencidas = abertas.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign({}, x, encargos(x.valor, x.venc, hoje)));
   if (!vencidas.length) return { semAtraso: true };
@@ -1280,16 +1280,40 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataCo
     return Math.max(pct, Math.min(100, Math.ceil(v / totalDivida * 10000 - 1e-6) / 100));
   };
   ["somar", "diluir", "deslocar"].forEach((k) => { m[k] = Object.assign({}, m[k], { sinalMin: pisoPct(k) }); });
-  if (perm.somar && futuras.length) propostas.push({ mod: "somar", sinalMin: m.somar.sinalMin || 0, sinalMax: m.somar.sinalMax || 100, maxParcelas: Math.max(1, Math.min(m.somar.maxParcelas || 6, futuras.length)) });
-  if (perm.diluir && futuras.length) propostas.push({ mod: "diluir", sinalMin: m.diluir.sinalMin || 0, sinalMax: m.diluir.sinalMax || 100, parcelas: futuras.length });
-  if (perm.deslocar) propostas.push({ mod: "deslocar", sinalMin: m.deslocar.sinalMin || 0, sinalMax: m.deslocar.sinalMax || 100, tetoPct: m.deslocar.tetoParcelaPct || 110 });
+  // 24/12/2026: as modalidades são montadas sempre; o cliente recebe só as liberadas, a equipe (simulador do app de
+  // gestão) recebe todas, com o motivo de cada bloqueio.
+  const cand = {
+    somar: futuras.length ? { mod: "somar", sinalMin: m.somar.sinalMin || 0, sinalMax: m.somar.sinalMax || 100, maxParcelas: Math.max(1, Math.min(m.somar.maxParcelas || 6, futuras.length)) } : null,
+    diluir: futuras.length ? { mod: "diluir", sinalMin: m.diluir.sinalMin || 0, sinalMax: m.diluir.sinalMax || 100, parcelas: futuras.length } : null,
+    deslocar: { mod: "deslocar", sinalMin: m.deslocar.sinalMin || 0, sinalMax: m.deslocar.sinalMax || 100, tetoPct: m.deslocar.tetoParcelaPct || 110 }
+  };
+  ["somar", "diluir", "deslocar"].forEach((k) => { if (perm[k] && cand[k]) propostas.push(cand[k]); });
   // Cartão como no Integra: sem entrada e sem juros, até o número de parcelas vencidas (no máximo 12), com a taxa
   // da maquininha repassada quando o produto repassa.
   const maxCartao = Math.max(1, Math.min(12, vencidas.length));
   const tabela = [];
   if (cartao) for (let n = 1; n <= maxCartao; n++) ["masterVisa", "eloAmex"].forEach((g) => tabela.push(Object.assign({ n }, calcCartao(cartao, r2(totalVencido + enc), n, g))));
   propostas.push({ mod: "cartao", maxParcelas: maxCartao, tabela });
+  let equipe = null;
+  if (modoEquipe) {
+    const n1 = (v) => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString("pt-BR");
+    const ac = (n) => n + " acordo" + (n === 1 ? "" : "s");
+    const motivo = {
+      somar: !cand.somar ? "Não há parcelas a vencer para somar." : perm.somar ? "" : `Só para quem pagou menos de ${n1(m.somar.pctPagoMax)}% (este contrato: ${n1(pctPago)}%).`,
+      diluir: !cand.diluir ? "Não há parcelas a vencer para diluir." : perm.diluir ? ""
+        : `Pede nenhum acordo anterior (tem ${ac(acordos)}), mais de ${n1(m.diluir.pctPagoMin)}% pago (tem ${n1(pctPago)}%) e prazo médio de pagamento até ${m.diluir.pmpMax} dias (tem ${pmp}).`,
+      deslocar: perm.deslocar ? "" : `Pede mais de ${n1(m.deslocar.pctPagoMin)}% pago (tem ${n1(pctPago)}%) e no máximo ${ac(m.deslocar.maxAcordos)} (tem ${acordos}).`,
+      cartao: ""
+    };
+    const geral = judicialQuebrado ? "Acordo feito com o jurídico em atraso: a negociação é só com a equipe, sem prazo de liberação."
+      : bloqueado ? `Acordo anterior em atraso (começou em ${inicioQuebrado.split("-").reverse().join("/")}): bloqueio de ${regras.bloqueio} meses a partir do início do acordo.`
+      : novo ? `Contrato com menos de ${RENEG_MIN_PAGAS} parcelas pagas ou de ${RENEG_MIN_MESES} meses: no app, o cliente só pode pedir uma proposta à equipe.` : "";
+    const mods = ["somar", "diluir", "deslocar"].map((k) => cand[k] ? Object.assign({}, cand[k], { motivo: motivo[k] }) : { mod: k, indisponivel: true, motivo: motivo[k] })
+      .concat([Object.assign({}, propostas[propostas.length - 1], { motivo: "" })]);
+    equipe = { geral, modalidades: mods.map((x) => Object.assign(x, { liberada: !geral && !x.motivo })) };
+  }
   return {
+    equipe,
     total: r2(totalVencido + enc), totalVencido, encargos: enc, qtdVencidas: vencidas.length,
     pctPago, pmp, acordos, taxa, taxaDoContrato: doContrato, futuras: futuras.length, parcelaAtual: r2(parcelaAtual),
     qtdPagas: Number(qtdPagas) || 0, mesesContrato: meses,
@@ -1305,7 +1329,18 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataCo
 }
 async function propostasReneg(s, corpo) {
   const b = await tituloDoCliente(s, corpo.titulo);
-  const id = so(corpo.titulo);
+  return propostasRenegDoTitulo(b, so(corpo.titulo), false);
+}
+// 24/12/2026: simulador de renegociação do app de gestão (equipe com permissão de Cobrança): qualquer título,
+// todas as modalidades com o motivo de cada bloqueio. Só leitura: nada vai para o Sienge nem para o cliente.
+async function propostasRenegEquipe(corpo) {
+  const id = so(corpo && corpo.titulo);
+  if (!id) throw Object.assign(new Error("Título inválido."), { http: 400 });
+  const b = await siengeGet("/accounts-receivable/receivable-bills/" + id);
+  if (!b || !b.customerId) throw Object.assign(new Error("Título não encontrado no Sienge."), { http: 404 });
+  return propostasRenegDoTitulo(b, id, true);
+}
+async function propostasRenegDoTitulo(b, id, modoEquipe) {
   const [lp, regras, cartao] = await Promise.all([lerParcelas(id), regrasReneg(), taxasCartao()]);
   let extratoB = null;
   try { extratoB = (await extratoDoCliente(b.customerId)).get(id) || null; } catch (e) { /* sem extrato: % pago 0 */ }
@@ -1327,7 +1362,7 @@ async function propostasReneg(s, corpo) {
       juridico = !!(j && j.status);
     } catch (e) { console.warn("[cliente] jurídico do cliente: " + e.message); }
   }
-  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP(), qtdPagas, dataContrato, cartao, juridico });
+  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP(), qtdPagas, dataContrato, cartao, juridico, modoEquipe });
 }
 
 /* ---------------- transferência de saldo entre contratos (11/12/2026) ----------------
@@ -2217,6 +2252,7 @@ module.exports = async function handler(req, res) {
       const [st, obj] = acao === "codigo" ? await pedirCodigo(corpo, ip) : await entrar(corpo, ip);
       return responder(res, st, obj);
     }
+    if (acao === "equipe-reneg") { await equipe(req); return responder(res, 200, await propostasRenegEquipe(corpo)); }
     if (acao === "equipe-verificacoes") { await equipe(req); return responder(res, 200, await ident().listarPendentes()); }
     if (acao === "equipe-verificar") { const em = await equipe(req); return responder(res, 200, await ident().decidir(em, corpo)); }
     // 11/12/2026: Configurações gerais do app. O app lê o essencial (sem sessão); o Integra edita (só administrador).
