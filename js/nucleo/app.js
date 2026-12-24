@@ -43755,8 +43755,9 @@ window.purgeNexItems = async function(shouldRemove, opts) {
   if (!localOnly && window.DadosCobranca) {
     try {
       // Supabase: nex_letters tem uma linha por carta; listarNex remonta os docs "<cliente>_<título>" com items[]
-      // (com html, porque os que sobram são regravados) e salvarNex troca as cartas do doc (lista vazia apaga).
-      const docs = await window.DadosCobranca.listarNex();
+      // e salvarNex troca as cartas do doc (lista vazia apaga). 24/12/2026: lê sem o texto (html); as cartas que
+      // sobram são regravadas e salvarNex mantém o texto que já está no banco.
+      const docs = await window.DadosCobranca.listarNex({ semHtml: true });
       for (const data of docs) {
         const items = Array.isArray(data.items) ? data.items : [];
         const next = items.filter(it => !drop(it, data.id));
