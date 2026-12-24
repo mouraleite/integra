@@ -73,7 +73,7 @@ module.exports = async function handler(req, res) {
         .sort((a, b) => String(a.email || "").localeCompare(String(b.email || "")))[0];
     }
   } catch (e) {
-    console.error("[supabase-token] erro ao ler usuarios: " + (e && e.message));
+    console.error("[supabase-token] erro ao ler usuarios: " + require("../../lib/erro-curto").erroCurto(e));
     return responder(res, 503, { error: "Não foi possível conferir o usuário agora." });
   }
   if (!usuario || String(usuario.status || "").toUpperCase() === "INATIVO") {

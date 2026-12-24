@@ -140,7 +140,7 @@ module.exports = async function handler(req, res) {
   if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
   try { return res.status(200).json(await rodar()); }
   catch (e) {
-    console.error("[financiamento-potencial-rotina] " + ((e && e.message) || e));
+    console.error("[financiamento-potencial-rotina] " + require("../../lib/erro-curto").erroCurto(e));
     return res.status(500).json({ error: "Falhou a rotina do satélite." });
   }
 };

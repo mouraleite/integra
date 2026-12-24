@@ -70,6 +70,10 @@ function collectRawBody(req) {
 }
 
 module.exports = async function handler(req, res) {
+  // 24/12/2026: prazo total da chamada (fila + Sienge). Antes não havia prazo e a Vercel derrubava a função aos 60 s
+  // (centenas de quedas por semana no extrato do cliente). Passado o prazo, devolve 504 em JSON para a tela tentar de novo.
+  const inicioMs = Date.now();
+  const PRAZO_TOTAL_MS = Number(process.env.SIENGE_PROXY_PRAZO_MS) || 52000;
   const SIENGE_HOST = 'api.sienge.com.br';
   const SIENGE_PATH_PREFIX = '/mouraleite/public/api/v1';
 
@@ -189,12 +193,28 @@ module.exports = async function handler(req, res) {
   });
 
   proxyReq.on('error', (err) => {
-    console.error('Erro no proxy de conexão Sienge Vercel:', err);
+    if (!err || err.message !== 'prazo esgotado') console.error('Erro no proxy de conexão Sienge Vercel:', err);
     releaseSlot();
     if (!res.headersSent) {
       res.status(500).json({ error: 'Falha ao conectar ao servidor Sienge', details: err.message });
     }
   });
+
+  const restanteMs = Math.max(3000, PRAZO_TOTAL_MS - (Date.now() - inicioMs));
+  const prazo = setTimeout(() => {
+    console.warn('[sienge-proxy] prazo esgotado (' + Math.round((Date.now() - inicioMs) / 1000) + ' s): ' + String(targetPath).split('?')[0]);
+    releaseSlot();
+    if (!res.headersSent) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.status(504).end(JSON.stringify({ error: 'O Sienge demorou para responder. Tente de novo.', codigo: 'SIENGE_PRAZO' }));
+    } else {
+      try { res.end(); } catch (e) { /* já encerrado */ }
+    }
+    proxyReq.destroy(new Error('prazo esgotado'));
+  }, restanteMs);
+  res.on('close', () => clearTimeout(prazo));
+  res.on('finish', () => clearTimeout(prazo));
 
   if (body.length) proxyReq.write(body);
   proxyReq.end();

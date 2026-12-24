@@ -239,7 +239,7 @@ async function handler(req, res) {
     if (b.acao === "teste") return res.status(200).json(await montarEEnviar({ modo: "teste", para: email }));
     return res.status(400).json({ error: "Ação desconhecida." });
   } catch (e) {
-    console.error("[painel-pagamentos]", e);
+    console.error("[painel-pagamentos] " + require("../../lib/erro-curto").erroCurto(e));
     return res.status(500).json({ error: String((e && e.message) || e) });
   }
 }
