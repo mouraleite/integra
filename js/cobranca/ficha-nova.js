@@ -399,6 +399,7 @@
         ${this.htmlBarra(d)}
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
+      this.carregarVp(d);
       // Extrato abre na parcela atual (rola só a caixa do extrato, não a página).
       const box = pane.querySelector(".fn-ext"), alvo = box && box.querySelector("tr[data-fn-atual]");
       if (box && alvo) { const th = box.querySelector("thead"); box.scrollTop = Math.max(0, alvo.offsetTop - (th ? th.offsetHeight : 0) - 4); }
@@ -541,6 +542,32 @@
       </div>`;
     },
 
+    /** 24/12/2026: valor presente das parcelas em aberto (Sienge, saldo devedor; só leitura), uma vez por título. */
+    carregarVp(d) {
+      const id = String(d.saleId || "");
+      this._vp = this._vp || {};
+      if (!id || id in this._vp || !window.SiengeApiService || typeof SiengeApiService.getCustomerDebtBalance !== "function") return;
+      this._vp[id] = undefined;
+      this._vpBusca = this._vpBusca || {};
+      if (this._vpBusca[id]) return;
+      this._vpBusca[id] = 1;
+      SiengeApiService.getCustomerDebtBalance(id, { companyId: d.empresa }).then((res) => {
+        const linhas = typeof window.flattenCustomerDebtBalance === "function" ? window.flattenCustomerDebtBalance(res) : ((res && (res.data || res.results)) || []);
+        const m = {};
+        linhas.forEach((x) => {
+          const v = typeof window.distPermutaInstVp === "function" ? window.distPermutaInstVp(x) : Number(x.presentValue);
+          if (!x || !Number.isFinite(Number(v))) return;
+          if (x.installmentId != null) m[String(x.installmentId)] = Number(v);
+          if (x.installmentNumber != null) m["n" + x.installmentNumber] = Number(v);
+        });
+        this._vp[id] = m;
+      }).catch(() => { this._vp[id] = null; }).finally(() => {
+        delete this._vpBusca[id];
+        const A = window.AppState || {};
+        if (String(A.selectedSaleId || A.selectedTitulo || "") === id && document.getElementById("tab-ficha-nova")) this.render();
+      });
+    },
+
     /** 24/12/2026: sem ocorrência, o espaço mostra o que está pendente no contrato (só dados já em tela). */
     htmlPendencias(d) {
       const p = [];
@@ -585,7 +612,9 @@
         || d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0];
       const vals = linhas.map((i) => { const pago = i.installmentSituation === 2; const corr = pago ? Number(i.receiptValue || 0) - Number(i.extra || 0) + Number(i.discount || 0) : Number(i.correctedValueWithoutAdditions || i.correctedValue || i.currentBalance || i.value || 0); const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0); return { acr: pago ? Number(i.extra || 0) : Math.max(0, liq - corr), desc: pago ? Number(i.discount || 0) : 0 }; });
       const comAcr = vals.some((v) => v.acr > 0.004), comDesc = vals.some((v) => v.desc > 0.004);
-      const nCol = 6 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
+      const vpMap = (this._vp || {})[String(d.saleId)];
+      const vpDe = (m, i) => !m ? null : m[String(i.installmentId)] != null ? m[String(i.installmentId)] : m["n" + i.installmentNumber] != null ? m["n" + i.installmentNumber] : null;
+      const nCol = 7 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
       const tr = linhas.map((i) => {
         const eMes = pMes && String(pMes.installmentId) === String(i.installmentId);
         const pago = i.installmentSituation === 2;
@@ -600,7 +629,8 @@
           <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? "vencida" : eMes ? btnMes : "—"}</td>
           <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
           ${comAcr ? `<td class="is-r">${acr ? esc(num(acr)) : "—"}</td>` : ""}${comDesc ? `<td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>` : ""}
-          <td class="is-r"><b>${esc(num(liq))}</b></td></tr>`;
+          <td class="is-r"><b>${esc(num(liq))}</b></td>
+          <td class="is-r fn-vp">${pago ? "—" : vpMap === undefined ? "…" : vpDe(vpMap, i) != null ? esc(num(vpDe(vpMap, i))) : "—"}</td></tr>`;
       }).join("");
       const chip = (id, rot, cls) => `<button type="button" class="fn-chip${cls ? " " + cls : ""}${this.filtro === id ? " is-on" : ""}" onclick="FichaNova.filtrar('${id}')">${rot}</button>`;
       return `<div class="fn-card">
@@ -612,7 +642,7 @@
           <button type="button" class="fn-chip" onclick="FichaNova.acao('extrato')">Extrato completo</button>
         </div>
         <div class="fn-ext"><table class="cc-table">
-          <thead><tr><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th></tr></thead>
+          <thead><tr><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
           <tbody>${tr || `<tr><td colspan="${nCol}" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
         </table></div>
       </div>`;
