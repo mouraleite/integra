@@ -1545,6 +1545,9 @@ async function siengeFetchWithRetry(endpoint, retries = 6) {
       const invalidJson = /Resposta inválida/i.test(String(err.message || ""));
       const serverFail = Number(err.status) >= 500;
       const misdirected = Number(err.status) === 421;
+      // 24/12/2026: 504 = o servidor já esperou ~50 s pelo Sienge. Tenta só mais uma vez (antes eram até 6, cada uma
+      // segurando a função por 60 s e enchendo a fila do Sienge).
+      if (Number(err.status) === 504 && attempt >= 1) throw err;
       if ((isSiengeRateLimitError(err) || invalidJson || serverFail || misdirected) && attempt < retries - 1) {
         const waitMs = siengeRateLimitWaitMs(attempt, err.retryAfter);
         // 429 no bulk-data: segura a fila toda, para as outras consultas não insistirem junto.

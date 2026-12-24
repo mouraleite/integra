@@ -126,7 +126,7 @@ async function prepararPrv(o) {
   });
   const est = Object.assign({ feitas: [], itens: [], outrosPrv: 0 }, pedido.estado || {});
   const de = pedido.de || "2027-01-01", ate = pedido.ate || "2035-12-31";
-  const fim = Date.now() + 40000;
+  const fim = Date.now() + Math.min(40000, o.tempoMs != null ? o.tempoMs : 40000);
   for (const emp of empresas) {
     if (est.feitas.indexOf(emp) >= 0) continue;
     if (Date.now() > fim) break;
@@ -292,12 +292,16 @@ module.exports = async function handler(req, res) {
     if (/rotina$/.test(nome) || (req.query && req.query.path === "aviso-pdf-rotina")) {
       if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
       const out = {};
-      try { out.avare = await prepararAvare(); } catch (e) { out.avareErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] avare: " + out.avareErro); }
-      try { out.risco = await prepararRisco(); } catch (e) { out.riscoErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] risco: " + out.riscoErro); }
-      try { out.prv = await prepararPrv(); } catch (e) { out.prvErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv: " + out.prvErro); }
-      try { out.prvEmail = await prepararPrvEmail(); } catch (e) { out.prvEmailErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv e-mail: " + out.prvEmailErro); }
+      // 24/12/2026: prazo da rodada inteira (60 s na Vercel). PRV (até 40 s) e PRV por e-mail (até 30 s) somados
+      // passavam do limite e a função caía; agora cada um usa só o que sobra e continua na rodada seguinte (10 min).
+      const fimRodada = Date.now() + 48000;
+      const sobra = () => Math.max(0, fimRodada - Date.now());
+      try { out.avare = await prepararAvare(); } catch (e) { out.avareErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] avare: " + out.avareErro); }
+      try { out.risco = await prepararRisco(); } catch (e) { out.riscoErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] risco: " + out.riscoErro); }
+      try { out.prv = sobra() > 8000 ? await prepararPrv({ tempoMs: sobra() - 6000 }) : null; } catch (e) { out.prvErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] prv: " + out.prvErro); }
+      try { out.prvEmail = sobra() > 8000 ? await prepararPrvEmail({ tempoMs: sobra() - 6000 }) : null; } catch (e) { out.prvEmailErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] prv e-mail: " + out.prvEmailErro); }
       // 23/12/2026: push "Nova missão" da gamificação para quem tem os avisos do app ligados.
-      try { out.gamificacao = await require("./gamificacao")._t.avisarMissoesNovas(); } catch (e) { out.gamificacaoErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] gamificacao: " + out.gamificacaoErro); }
+      try { out.gamificacao = await require("./gamificacao")._t.avisarMissoesNovas(); } catch (e) { out.gamificacaoErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] gamificacao: " + out.gamificacaoErro); }
       out.push = await enviarPendentes();
       // 16/12/2026: Saúde das rotinas: push ao ADMINISTRADOR PRINCIPAL quando alguma rotina estoura, dá erro ou não roda.
       try { const a = await require("../../lib/rotinas-saude").alertar(); if (a.novos) out.rotinas = a; } catch (e) { console.error("[aviso-pdf] rotinas: " + e.message); }
@@ -306,7 +310,7 @@ module.exports = async function handler(req, res) {
     }
     return await abrir(req, res);
   } catch (e) {
-    console.error("[aviso-pdf] " + ((e && e.message) || e));
+    console.error("[aviso-pdf] " + require("../../lib/erro-curto").erroCurto(e));
     return json(res, 500, { error: "Não foi possível agora." });
   }
 };
