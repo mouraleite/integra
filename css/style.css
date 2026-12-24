@@ -17498,3 +17498,10 @@ button.rel-travado::after { content: " 🔒"; }
 .cc-table.pc-est .pc-chip.is-imp { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
 .cc-table.pc-est .tvig-ico.is-danger { opacity: 0.4; }
 .cc-table.pc-est tr:hover .tvig-ico.is-danger { opacity: 1; }
+
+/* 24/12/2026: aviso na ficha do cliente quando o Sienge não respondeu (com "Tentar de novo"). */
+.ficha-sienge-aviso { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 12px 14px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 0.85rem; line-height: 1.4; }
+.ficha-sienge-aviso[hidden] { display: none; }
+.ficha-sienge-aviso > span { flex: 1; min-width: 0; }
+.ficha-sienge-aviso .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 600px) { .ficha-sienge-aviso { flex-wrap: wrap; } }
