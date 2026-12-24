@@ -140,7 +140,19 @@ function emails(texto) {
   return String(texto || "").toLowerCase().split(/[\s,;]+/).filter((e) => e.indexOf("@") > 0);
 }
 
+// 24/12/2026: a rotina levava 48 a 52 s (o limite da Vercel é 60 s) por consultar, uma a uma, a WeSend e o WhatsApp
+// de cada envio ainda sem abertura/leitura. Agora tudo para aos 45 s e continua na rodada seguinte (a cada 30 min).
+// Tudo aqui é refeito sem perda: cada rodada relê a caixa e só grava o que ainda não estava gravado.
+const PRAZO_MS = 45000;
+/** Começa a lista num ponto que muda a cada meia hora, para quem ficou de fora de uma rodada entrar na próxima. */
+function emRodizio(lista) {
+  if (lista.length < 2) return lista;
+  const ini = (Math.floor(Date.now() / 1800000) * 37) % lista.length;
+  return lista.slice(ini).concat(lista.slice(0, ini));
+}
+
 module.exports = async function handler(req, res) {
+  const fimPrazo = Date.now() + PRAZO_MS;
   const pelaRotina = /^\/api\/central-email-respostas/.test(String(req.url || ""));
   if (pelaRotina) {
     if (!cronAutorizado(req)) return responder(res, 401, { error: "Rotina não autorizada." });
@@ -205,6 +217,7 @@ module.exports = async function handler(req, res) {
     // envio que ainda não tem aquele tipo, em vez de cair sempre no mesmo e ser descartada.
     msgs.sort((a, b) => ms(a && a.receivedDateTime) - ms(b && b.receivedDateTime));
     for (const m of msgs) {
+      if (Date.now() > fimPrazo) { resumo.parouNoPrazo = true; break; }
       // Resposta do cliente ("Re: <assunto do envio>") vinda de um dos e-mails para onde mandamos.
       const original = tirarPrefixos(m && m.subject);
       // 23/12/2026: resposta de parceiro ao relatório "[Integra Parceiros #...]" → pop-up do administrador principal.
@@ -281,11 +294,15 @@ module.exports = async function handler(req, res) {
 
   // WeSend: entrega, abertura e devolução vêm da própria CTD (com carimbo do tempo), pelo id do envio.
   // Só os que ainda não têm situação final (aberto ou não entregue) e no máximo 150 por rodada.
-  const daWesend = envios.filter((x) => !x._ra && x.canal === "wesend" && !x.primeiraAbertura && !x.naoEntregueEm).slice(0, 150);
+  const daWesend = emRodizio(envios.filter((x) => !x._ra && x.canal === "wesend" && !x.primeiraAbertura && !x.naoEntregueEm)).slice(0, 150);
+  // Deixa 15 s para o WhatsApp quando há WhatsApp a conferir (senão a WeSend usaria o prazo todo).
+  const temWhats = envios.some((x) => !x._ra && x.whats && x.whats.emitidoEm && !x.whats.lidoEm && x.whats.status === "enviado");
+  const fimWesend = fimPrazo - (temWhats ? 15000 : 0);
   if (daWesend.length) {
     const wesend = require("../../lib/wesend");
     resumo.wesend = 0;
     for (const x of daWesend) {
+      if (Date.now() > fimWesend) { resumo.parouNoPrazo = true; break; }
       try {
         const s = wesend.resumirEventos(await wesend.situacao(x.id, x.ultimoLogId || 0));
         const campos = {};
@@ -310,12 +327,13 @@ module.exports = async function handler(req, res) {
   }
   // WeSend WhatsApp (NEX): enviado, entregue e lido, cada um com o carimbo do tempo (zip guardado no Storage, não no registro).
   // Só os que ainda não foram lidos nem deram erro; no máximo 100 por rodada (a CTD limita as consultas: 429 com Retry-After).
-  const daWhats = envios.filter((x) => !x._ra && x.whats && x.whats.emitidoEm && !x.whats.lidoEm && x.whats.status === "enviado").slice(0, 100);
+  const daWhats = emRodizio(envios.filter((x) => !x._ra && x.whats && x.whats.emitidoEm && !x.whats.lidoEm && x.whats.status === "enviado")).slice(0, 100);
   if (daWhats.length) {
     const ww = require("../../lib/wesend-whats");
     const { supabaseAdmin } = require("../../lib/supabase-admin");
     resumo.whatsapp = 0;
     for (const x of daWhats) {
+      if (Date.now() > fimPrazo) { resumo.parouNoPrazo = true; break; }
       try {
         const w = Object.assign({}, x.whats);
         const s = ww.resumir(await ww.eventos(w.id || (x.id + "_wa"), w.ultimoLogId || 0));
