@@ -4067,7 +4067,7 @@ const SiengeApiService = {
       return res;
     } catch (e) {
       console.error("[Sienge] Erro ao obter contas a receber (receivable bills) do cliente:", e);
-      return { results: [] };
+      return { results: [], falhou: true, status: (e && e.status) || 0 };
     }
   },
 
@@ -4083,6 +4083,8 @@ const SiengeApiService = {
       return res;
     } catch (e) {
       console.error("[Sienge] Erro ao obter customer-financial-statements:", e);
+      // 24/12/2026: avisa a ficha que o extrato veio vazio por falha (antes devolvia nada e a tela ficava em branco).
+      return { results: [], falhou: true, status: (e && e.status) || 0 };
     }
   },
 

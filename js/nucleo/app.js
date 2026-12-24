@@ -16733,6 +16733,25 @@ window.conjugeContratosHtml = function(r, nome, compacto) {
       <tbody>${linhas}</tbody></table></div>`;
 };
 
+/* 24/12/2026: aviso na ficha do cliente quando o Sienge não respondeu a tempo (extrato e contratos vazios por falha).
+   O botão "Tentar de novo" recarrega a ficha. */
+window.fichaAvisoSienge = function (mostrar, tentarDeNovo) {
+  const el = document.getElementById("ficha-sienge-aviso");
+  if (!el) return;
+  if (!mostrar) { el.hidden = true; el.innerHTML = ""; return; }
+  el.innerHTML = '<i data-lucide="alert-triangle" style="width:18px;height:18px;flex:0 0 auto;"></i>'
+    + '<span><strong>O Sienge não respondeu a tempo.</strong> O extrato e os contratos deste cliente podem estar incompletos.</span>'
+    + '<button type="button" class="btn btn-primary btn-sm" id="ficha-sienge-aviso-btn"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Tentar de novo</button>';
+  el.hidden = false;
+  const btn = document.getElementById("ficha-sienge-aviso-btn");
+  if (btn) btn.onclick = () => {
+    btn.disabled = true;
+    btn.textContent = "Carregando...";
+    try { tentarDeNovo && tentarDeNovo(); } catch (e) { btn.disabled = false; btn.textContent = "Tentar de novo"; }
+  };
+  if (window.lucide) lucide.createIcons();
+};
+
 async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   if (typeof window.currentUserCanViewCustomer === "function" && !window.currentUserCanViewCustomer(customerId)) {
     alert("Você só pode visualizar clientes atribuídos à sua carteira.");
@@ -18220,8 +18239,10 @@ function formatCpfCnpj(val) {
   
     let receivableBills = [];
     let debitBalance = [];
+    let falhaSienge = false;
 
     hideGlobalFichaLoader();
+    window.fichaAvisoSienge(false);
 
     try {
       const [billsRes, balRes] = await Promise.all([
@@ -18234,14 +18255,18 @@ function formatCpfCnpj(val) {
           return { results: [] };
         })
       ]);
-      receivableBills = billsRes.results || [];
-      const rawDebitBalance = balRes.results || [];
+      falhaSienge = !!((billsRes && billsRes.falhou) || !balRes || balRes.falhou);
+      receivableBills = (billsRes && billsRes.results) || [];
+      const rawDebitBalance = (balRes && balRes.results) || [];
       
       // Sienge returns results: [{ billsReceivable: [...] }]
       debitBalance = rawDebitBalance.flatMap(item => item.billsReceivable || []);
     } catch (e) {
       console.error("Erro inesperado ao buscar dados financeiros do cliente:", e);
+      falhaSienge = true;
     }
+    // 24/12/2026: o Sienge não respondeu: avisa e oferece tentar de novo (antes o extrato só aparecia vazio).
+    if (falhaSienge) window.fichaAvisoSienge(true, () => viewCustomerCard(customerId, saleId, specificTitulo));
     // --- 1. RENDERIZAR OUTROS CONTRATOS ---
     if (otherContractsContainer) {
       otherContractsContainer.innerHTML = "";
