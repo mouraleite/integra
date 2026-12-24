@@ -276,6 +276,22 @@
   .fn-pend button.is-am svg{color:#d97706;}
   .fn-pend button:hover{filter:brightness(.97);}
   .fn-pend-ok{border:1px dashed #b6c8bd;border-radius:8px;padding:8px 10px;color:var(--fn-ve);font-size:12px;}
+  /* 24/12/2026: seleção de vencidas e barra do boleto. */
+  .fn-ext input.fn-ck{width:16px;height:16px;accent-color:#f37021;cursor:pointer;margin:0;vertical-align:middle;}
+  .fn-ext tr.is-sel td{background:#fff1e6 !important;}
+  .fn-bol1{display:inline-flex;align-items:center;gap:3px;margin-left:6px;border:1px solid #f37021;background:#fff;color:#c2410c;border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:800;cursor:pointer;vertical-align:middle;}
+  .fn-bol1 svg{width:11px;height:11px;}
+  .fn-bol1:hover{background:#f37021;color:#fff;}
+  .fn-selbar{position:sticky;bottom:58px;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin-bottom:8px;padding:9px 14px;background:#fff;border:2px solid #f37021;border-radius:12px;box-shadow:0 -2px 14px rgba(243,112,33,.22);}
+  .fn-selbar .fn-sel-q{font-size:12px;font-weight:800;color:#9a3412;}
+  .fn-selbar .fn-sel-v{display:flex;flex-direction:column;line-height:1.15;}
+  .fn-selbar .fn-sel-v b{font-size:18px;color:var(--fn-tx);}
+  .fn-selbar .fn-sel-v small{font-size:10.5px;color:var(--fn-tm);}
+  .fn-selbar label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:var(--fn-tm);letter-spacing:.03em;}
+  .fn-selbar input[type=date]{border:1px solid #fdba74;border-radius:8px;padding:5px 8px;font-size:13px;color:var(--fn-tx);}
+  .fn-selbar .fn-sel-ir{margin-left:auto;display:inline-flex;align-items:center;gap:6px;background:#f37021;color:#fff;border:0;border-radius:10px;padding:9px 16px;font-weight:800;cursor:pointer;box-shadow:0 2px 8px rgba(243,112,33,.35);}
+  .fn-selbar .fn-sel-ir svg{width:15px;height:15px;}
+  .fn-selbar .fn-sel-x{border:0;background:none;color:var(--fn-tm);font-size:12px;text-decoration:underline;cursor:pointer;}
   /* Extrato: linha atual. */
   .fn-ext tr.is-atual td{box-shadow:inset 0 1px 0 #f37021,inset 0 -1px 0 #f37021;background:#fff7ed;}
   .fn-ext tr.is-atual.is-venc td{background:#ffeceb;}
@@ -389,6 +405,11 @@
       if (!document.getElementById("fn-css")) { const st = document.createElement("style"); st.id = "fn-css"; st.textContent = CSS; document.head.appendChild(st); }
       const d = this.dados();
       this._d = d;
+      if (this._selTitulo !== d.saleId) { this.sel = new Set(); this._selTitulo = d.saleId; }
+      this.sel = this.sel || new Set();
+      // Só ficam marcadas parcelas que continuam vencidas (depois de gerar/pagar, saem sozinhas).
+      const vencIds = new Set(d.vencidas.map((i) => String(i.installmentId)));
+      Array.from(this.sel).forEach((k) => { if (!vencIds.has(k)) this.sel.delete(k); });
       pane.innerHTML = `<div class="fn-wrap">
         <div class="fn-grade3">
           <div class="fn-lado">${this.htmlDados(d)}</div>
@@ -396,6 +417,7 @@
           <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
+        ${this.htmlSelecao(d)}
         ${this.htmlBarra(d)}
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
@@ -542,11 +564,64 @@
       </div>`;
     },
 
+    /** 24/12/2026: barra da seleção de vencidas: valor, vencimento do boleto e Gerar boleto. */
+    htmlSelecao(d) {
+      const ids = Array.from(this.sel || []);
+      if (!ids.length) return "";
+      const ps = d.vencidas.filter((i) => this.sel.has(String(i.installmentId)));
+      const atual = ps.reduce((t, i) => t + (Number(i.currentBalanceWithAddition || i.currentBalance || i.value) || 0), 0);
+      const orig = ps.reduce((t, i) => t + (Number(i.value) || 0), 0);
+      const hoje = this.hojeIso();
+      const venc = this.vencBoleto && this.vencBoleto >= hoje ? this.vencBoleto : hoje;
+      return `<div class="fn-selbar">
+        <span class="fn-sel-q">${ps.length} ${ps.length === 1 ? "parcela selecionada" : "parcelas selecionadas"}</span>
+        <span class="fn-sel-v"><b>R$ ${esc(num(atual))}</b><small>atualizado · original R$ ${esc(num(orig))}</small></span>
+        <label>VENCIMENTO DO BOLETO <input type="date" id="fn-sel-venc" min="${hoje}" value="${venc}" onchange="FichaNova.vencBoleto=this.value"></label>
+        <button type="button" class="fn-sel-x" onclick="FichaNova.limparSel()">Limpar</button>
+        <button type="button" class="fn-sel-ir" onclick="FichaNova.boleto(null)">${ic("receipt")} Gerar boleto (${ps.length})</button>
+      </div>`;
+    },
+    hojeIso() { const h = new Date(); return h.getFullYear() + "-" + String(h.getMonth() + 1).padStart(2, "0") + "-" + String(h.getDate()).padStart(2, "0"); },
+    marcar(id, on) { this.sel = this.sel || new Set(); if (on) this.sel.add(String(id)); else this.sel.delete(String(id)); this.render(); },
+    marcarTodas(on) {
+      const d = this._d || this.dados();
+      const hoje = this.hojeIso();
+      let linhas = d.insts;
+      if (this.filtro === "vencidas") linhas = d.vencidas; else if (this.filtro === "pagas") linhas = d.pagas;
+      else if (this.filtro === "avencer") linhas = d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje);
+      const venc = new Set(d.vencidas.map((i) => String(i.installmentId)));
+      linhas.forEach((i) => { const k = String(i.installmentId); if (!venc.has(k)) return; if (on) this.sel.add(k); else this.sel.delete(k); });
+      this.render();
+    },
+    limparSel() { this.sel = new Set(); this.render(); },
+    /** Gera o boleto pelo mesmo caminho da ficha atual (janela de confirmação, regras e Sienge em js/nucleo/app.js). */
+    boleto(ids) {
+      const aviso = (m) => (typeof window.mouraAlert === "function" ? window.mouraAlert(m) : alert(m));
+      const d = this._d || this.dados();
+      const lista = (ids || Array.from(this.sel || [])).map(String).filter(Boolean);
+      if (!lista.length) return aviso("Selecione ao menos uma parcela vencida.");
+      const campo = document.getElementById("fn-sel-venc");
+      const hoje = this.hojeIso();
+      const venc = (campo && campo.value) || (this.vencBoleto && this.vencBoleto >= hoje ? this.vencBoleto : hoje);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(venc)) return aviso("Informe o vencimento do boleto.");
+      if (venc < hoje) return aviso("O vencimento do boleto não pode ser no passado.");
+      if (typeof window.reprocessBoleto !== "function") return aviso("A geração de boleto não está disponível nesta tela. Atualize a página (Ctrl+F5).");
+      this.vencBoleto = venc;
+      const sim = document.getElementById("simulador-data");
+      if (sim) sim.value = venc;
+      const A = window.AppState || {};
+      const r = window.reprocessBoleto(d.saleId, lista.length === 1 ? lista[0] : lista, A.currentCostCenterId, "simulacao");
+      const fixar = () => { const el = document.getElementById("reprocess-duedate"); if (el && el.value !== venc) el.value = venc; };
+      fixar();
+      if (r && typeof r.then === "function") r.then(fixar, () => {});
+    },
+
     /** 24/12/2026: valor presente das parcelas em aberto (Sienge, saldo devedor; só leitura), uma vez por título. */
     carregarVp(d) {
       const id = String(d.saleId || "");
       this._vp = this._vp || {};
-      if (!id || id in this._vp || !window.SiengeApiService || typeof SiengeApiService.getCustomerDebtBalance !== "function") return;
+      if (!id || id in this._vp) return;
+      if (!window.SiengeApiService || typeof SiengeApiService.getCustomerDebtBalance !== "function") { this._vp[id] = null; return; }
       this._vp[id] = undefined;
       this._vpBusca = this._vpBusca || {};
       if (this._vpBusca[id]) return;
@@ -607,6 +682,7 @@
       else if (this.filtro === "avencer") linhas = d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje);
       const pMes = window.BoletoMes && typeof BoletoMes.parcelaDoMes === "function" ? BoletoMes.parcelaDoMes() : null;
       const btnMes = `<button type="button" class="fn-boleto" onclick="window.boletoParcelaDoMes && boletoParcelaDoMes()" title="2ª via do Sienge; sem boleto, gera após confirmação">Boleto</button>`;
+      const vencIds = new Set(d.vencidas.map((i) => String(i.installmentId)));
       // Linha atual: 1ª vencida; sem vencida, a próxima a vencer. Acrésc./Desc. somem se vazios no filtro.
       const atual = d.vencidas.slice().sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0]
         || d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0];
@@ -614,7 +690,9 @@
       const comAcr = vals.some((v) => v.acr > 0.004), comDesc = vals.some((v) => v.desc > 0.004);
       const vpMap = (this._vp || {})[String(d.saleId)];
       const vpDe = (m, i) => !m ? null : m[String(i.installmentId)] != null ? m[String(i.installmentId)] : m["n" + i.installmentNumber] != null ? m["n" + i.installmentNumber] : null;
-      const nCol = 7 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
+      const selVis = linhas.filter((i) => vencIds.has(String(i.installmentId)));
+      const todasSel = selVis.length > 0 && selVis.every((i) => this.sel.has(String(i.installmentId)));
+      const nCol = 8 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
       const tr = linhas.map((i) => {
         const eMes = pMes && String(pMes.installmentId) === String(i.installmentId);
         const pago = i.installmentSituation === 2;
@@ -625,8 +703,9 @@
         const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0);
         const acr = pago ? Number(i.extra || 0) : Math.max(0, liq - corr);
         const ehAtual = atual && String(atual.installmentId) === String(i.installmentId) && String(atual.installmentNumber) === String(i.installmentNumber);
-        return `<tr class="${venc ? "is-venc" : ""}${ehAtual ? " is-atual" : ""}"${ehAtual ? ' data-fn-atual="1"' : ""}><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
-          <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? "vencida" : eMes ? btnMes : "—"}</td>
+        const k = String(i.installmentId), podeSel = vencIds.has(k), marcada = podeSel && this.sel.has(k);
+        return `<tr class="${venc ? "is-venc" : ""}${ehAtual ? " is-atual" : ""}${marcada ? " is-sel" : ""}"${ehAtual ? ' data-fn-atual="1"' : ""}><td>${podeSel ? `<input type="checkbox" class="fn-ck" aria-label="Selecionar parcela ${esc(i.installmentNumber || "")}"${marcada ? " checked" : ""} onclick="FichaNova.marcar('${esc(k)}', this.checked)">` : ""}</td><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
+          <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? `vencida${podeSel ? `<button type="button" class="fn-bol1" title="Gerar boleto só desta parcela" onclick="FichaNova.boleto(['${esc(k)}'])">${ic("receipt")}Boleto</button>` : ""}` : eMes ? btnMes : "—"}</td>
           <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
           ${comAcr ? `<td class="is-r">${acr ? esc(num(acr)) : "—"}</td>` : ""}${comDesc ? `<td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>` : ""}
           <td class="is-r"><b>${esc(num(liq))}</b></td>
@@ -642,7 +721,7 @@
           <button type="button" class="fn-chip" onclick="FichaNova.acao('extrato')">Extrato completo</button>
         </div>
         <div class="fn-ext"><table class="cc-table">
-          <thead><tr><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
+          <thead><tr><th>${selVis.length ? `<input type="checkbox" class="fn-ck" title="Marcar todas as vencidas" aria-label="Marcar todas as vencidas"${todasSel ? " checked" : ""} onclick="FichaNova.marcarTodas(this.checked)">` : ""}</th><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
           <tbody>${tr || `<tr><td colspan="${nCol}" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
         </table></div>
       </div>`;
