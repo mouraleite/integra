@@ -39080,6 +39080,7 @@ window.generateDailyQueue = async function(selectedOperator, dateStr, opts) {
 async function loadAgendaDayTasks(dateStr) {
   window._agendaSigCache = null;
   if (window.CaixaRespostas && typeof window.CaixaRespostas.agenda === "function") window.CaixaRespostas.agenda();
+  if (window.DocsParados) window.DocsParados.agenda();
   window.currentSelectedAgendaDate = dateStr;
   const dateHeader = document.getElementById("selected-agenda-date-str");
   const body = document.getElementById("agenda-selected-day-body");
@@ -40782,6 +40783,7 @@ window.AgendaSelectedOperator = "";
 window.setAgendaOperator = function(op) {
   window.AgendaSelectedOperator = op;
   if (window.CaixaRespostas && typeof window.CaixaRespostas.pintarAgenda === "function") window.CaixaRespostas.pintarAgenda();
+  if (window.DocsParados) window.DocsParados.pintar();
   const selectEl = document.getElementById("agenda-operator-select");
   if (selectEl) selectEl.value = op;
   

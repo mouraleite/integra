@@ -2499,6 +2499,64 @@ const DocAssinaturaApp = {
 
 window.DocAssinaturaApp = DocAssinaturaApp;
 
+/* 24/12/2026: lembrete na Agenda: documento gerado fora da Clicksign (assinatura no papel) que está há 5 dias ou mais
+   em "aguardando". O operador vê os dele; o administrador vê todos (ou os do operador escolhido na Agenda).
+   Os que foram pela Clicksign ficam fora: a rotina da Clicksign já acompanha e lembra os assinantes. */
+window.DocsParados = {
+  DIAS: 5,
+  dados: null,
+  aberto: false,
+  esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
+  admin() { return typeof window.crmAdministradorReal === "function" && !!window.crmAdministradorReal(); },
+  /** Lista pura (testável): aguardando, sem Clicksign, com N dias ou mais. */
+  filtrar(rows, agora, dias) {
+    const lim = (agora || Date.now()) - (dias || this.DIAS) * 86400000;
+    return (rows || []).filter((r) => r && r.status === "aguardando" && !(r.clicksign && r.clicksign.envelopeId)
+      && Date.parse(r.createdAt || r.created_at || "") <= lim)
+      .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  },
+  diasDesde(s) { return Math.max(0, Math.floor((Date.now() - Date.parse(s || "")) / 86400000)); },
+  async agenda() {
+    if (!document.getElementById("agenda-docs-parados-container")) return;
+    if (this.dados) this.pintar();
+    if (this.dados && Date.now() - (this._lidoEm || 0) < 10 * 60000) return;
+    this._lidoEm = Date.now();
+    try {
+      const rows = window.DadosCobranca ? await window.DadosCobranca.tabela(DocAssinaturaApp.COL).listar({ filtros: [["status", "eq", "aguardando"]] }) : [];
+      this.dados = this.filtrar(rows || [], Date.now(), this.DIAS);
+    } catch (e) { console.warn("[Docs parados]", e); this.dados = this.dados || []; }
+    this.pintar();
+  },
+  meus() {
+    const lista = this.dados || [];
+    if (this.admin()) {
+      const sel = String(window.AgendaSelectedOperator || "").trim().toUpperCase();
+      return sel && sel !== "TODOS" ? lista.filter((r) => String(r.userName || "").trim().toUpperCase() === sel) : lista;
+    }
+    return lista.filter((r) => DocAssinaturaApp.mesmoUsuario(r));
+  },
+  alternar() { this.aberto = !this.aberto; this.pintar(); },
+  abrirTela() { if (typeof window.switchTab === "function") window.switchTab("relacionamento_assinaturas", "Documentos para assinar"); },
+  pintar() {
+    const box = document.getElementById("agenda-docs-parados-container");
+    if (!box) return;
+    const lista = this.meus();
+    if (!lista.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+    const n = lista.length, adm = this.admin();
+    const itens = this.aberto ? "<div class=\"cxa-lista\">" + lista.map((r) => {
+      const d = this.diasDesde(r.createdAt);
+      return "<div class=\"cxa-it" + (d >= 15 ? " vermelho" : d >= 10 ? " amarelo" : "") + "\"><div class=\"cxa-tx\"><b>" + this.esc(r.tipoLabel || DocAssinaturaApp.tipoLabel(r.tipo)) + " · título " + this.esc(r.titulo) + "</b>"
+        + "<span>" + this.esc(r.cliente) + (r.unidade && r.unidade !== "—" ? " · " + this.esc(r.unidade) : "") + "</span></div>"
+        + "<em>há " + d + " dia" + (d === 1 ? "" : "s") + (adm && r.userName ? " · " + this.esc(r.userName) : "") + "</em></div>";
+    }).join("") + "</div>" : "";
+    box.style.display = "block";
+    box.innerHTML = "<div class=\"cxa-card\"><div class=\"cxa-head\"><span class=\"cxa-ico\">📝</span><div class=\"cxa-msg\"><b>" + n + " documento" + (n === 1 ? "" : "s") + " parado" + (n === 1 ? "" : "s") + " há " + this.DIAS + " dias ou mais</b>"
+      + "<span>Gerado" + (n === 1 ? "" : "s") + " para assinatura fora da Clicksign e ainda em \"aguardando\". Confira com o cliente e, assinado, lance em Documentos para assinar.</span></div>"
+      + "<button type=\"button\" class=\"btn btn-secondary btn-sm\" onclick=\"DocsParados.alternar()\">" + (this.aberto ? "Ocultar" : "Ver documentos") + "</button>"
+      + "<button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"DocsParados.abrirTela()\">Abrir Documentos para assinar</button></div>" + itens + "</div>";
+  }
+};
+
 window.PopupPrevias = window.PopupPrevias || {};
 window.PopupPrevias["documentos"] = function () { DocAssinaturaApp.previaAlertaPendentes(); };
 window.PopupPrevias["baixa-documentos"] = function () { DocAssinaturaApp.previaPopupBaixas(); };
