@@ -33,6 +33,20 @@
       return !!(window.DocPadraoAssinatura && DocPadraoAssinatura.ativo && DocPadraoAssinatura.ativo(tipo));
     },
 
+    /** Representante da empresa fixo de algum modelo (nome e e-mail preenchidos), ou null. */
+    representanteFixo() {
+      const mapa = (window.DocPadraoAssinatura && window.DocPadraoAssinatura.mapa) || {};
+      const ok = (a) => a && /^(Representante da empresa|Anuente)$/.test(a.papel || "") && String(a.nome || "").trim()
+        && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(a.email || "").trim());
+      const ordem = ["reneg", "aditamento", "distrato"].concat(Object.keys(mapa));
+      for (const t of ordem) {
+        const lista = mapa[t] && mapa[t].cfg && Array.isArray(mapa[t].cfg.assinantes) ? mapa[t].cfg.assinantes : [];
+        const r = lista.find((a) => ok(a) && a.papel === "Representante da empresa") || lista.find(ok);
+        if (r) return { nome: String(r.nome).trim(), email: String(r.email).trim().toLowerCase() };
+      }
+      return null;
+    },
+
     /* o: { tipo, bytes, nomeArquivo, nome, cliente, titulo, unidade, centroId, centroNome, titularId, pessoas, testemunhas } */
     abrir(o) {
       o = o || {};
@@ -54,9 +68,16 @@
         const ult = Math.max(0, ...plano.assinantes.map((a) => Number(a.etapa) || 1)) + 1;
         tsGer.forEach((t) => plano.assinantes.push({ papel: "Testemunha", etapa: ult, prazoDias: 2, nome: t.nome, email: t.email, cpf: "" }));
       }
-      // Representante sem nome no modelo: usa quem está enviando (a Clicksign exige o nome).
+      // Representante sem nome no modelo: usa o representante da empresa já definido em outro modelo (24/12/2026: antes
+      // entrava quem estava enviando, e o documento saía com o operador assinando pela empresa). Só sem nenhum
+      // representante definido em modelo algum é que cai em quem está enviando (a Clicksign exige o nome).
       const euU = (window.AppState && AppState.currentUser) || {};
-      plano.assinantes.forEach((a) => { if (!String(a.nome || "").trim() && /representante/i.test(a.papel || "")) a.nome = euU.name || euU.nome || ""; });
+      const repFixo = this.representanteFixo();
+      plano.assinantes.forEach((a) => {
+        if (String(a.nome || "").trim() || !/representante/i.test(a.papel || "")) return;
+        if (repFixo) { a.nome = repFixo.nome; if (!String(a.email || "").trim()) a.email = repFixo.email; }
+        else a.nome = euU.name || euU.nome || "";
+      });
       // 14/12/2026: documento de teste (título de teste da renegociação): todos assinam pelo e-mail de quem testa,
       // com um apelido por papel (fulano+cliente@...), para a Clicksign aceitar e tudo chegar na mesma caixa. Sem CPF.
       if (o.teste) {
