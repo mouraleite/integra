@@ -382,7 +382,7 @@ const CartaoConfigApp = {
       const det = this.temDetalhe(x);
       const final = `<input type="text" class="ccla-campo ccfg-final" maxlength="4" inputmode="numeric" placeholder="Final" value="${this.esc(x.final)}"
           oninput="CartaoConfigApp.setCartao('${ch}', ${j}, 'final', this.value)">`;
-      const tirar = `<button type="button" class="tvig-ico" title="Tirar este cartão" onclick="CartaoConfigApp.tirarCartao('${ch}', ${j})"><i data-lucide="x"></i></button>`;
+      const tirar = `<button type="button" class="tvig-ico" title="Tirar este cartão" onclick="CartaoConfigApp.tirarCartao('${ch}', ${j})"><i data-lucide="trash-2"></i></button>`;
       if (!det) return `<div class="ccfg-cartao-bloco"><div class="ccfg-cartao">${final}
         <button type="button" class="tvig-ico" title="Incluir nome e centros de custo deste cartão" onclick="CartaoConfigApp.abrirDetalhe('${ch}', ${j})"><i data-lucide="plus"></i></button>
         ${tirar}</div></div>`;

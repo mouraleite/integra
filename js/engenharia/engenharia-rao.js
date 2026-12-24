@@ -290,7 +290,7 @@
       const existentes = new Set(this.state.registros.map((x) => x.id));
       const linhas = p.itens.map((it, i) => {
         const nome = `<b>${this.esc(it.arquivo.name)}</b>`;
-        const rem = p.gravando || it.gravado ? "" : `<button class="rao-x" title="Tirar da lista" onclick="RaoObraApp.removerPrevia(${i})">×</button>`;
+        const rem = p.gravando || it.gravado ? "" : `<button class="rao-x" title="Tirar da lista" onclick="RaoObraApp.removerPrevia(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button>`;
         if (it.lendo) return `<tr><td>${nome}</td><td colspan="6" class="rao-mut">lendo…</td><td></td></tr>`;
         if (it.erro) return `<tr class="rao-lin-erro"><td>${nome}</td><td colspan="6" class="rao-erro">${this.esc(it.erro)}</td><td>${rem}</td></tr>`;
         const l = it.lido, e = l.dados.economico || { total: {} };

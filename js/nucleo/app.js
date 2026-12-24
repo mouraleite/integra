@@ -11389,7 +11389,7 @@ window.getRecenteJuridicoAgingHtml = function(client, diffDays) {
     : "Saiu do jurídico sem parcela de acordo e voltou a atrasar.";
   return `<span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #818cf8; background-color: #e0e7ff; color: #3730a3; font-weight: 600;" title="${title}">
     <i data-lucide="gavel" style="width: 14px; height: 14px;"></i> Recente Jurídico - ${dayLabel}
-    <i data-lucide="x" style="width: 12px; height: 12px; margin-left: 4px; cursor: pointer; color: #4f46e5;" title="Remover marcação" onclick="event.stopPropagation(); window.removerRecenteJuridico(${client.customerId})"></i>
+    <i data-lucide="trash-2" style="width: 12px; height: 12px; margin-left: 4px; cursor: pointer; color: #4f46e5;" title="Remover marcação" onclick="event.stopPropagation(); window.removerRecenteJuridico(${client.customerId})"></i>
   </span>`;
 };
 
@@ -21450,13 +21450,13 @@ window.renderPromisedInstallments = function() {
         pill.innerHTML = `
           ${label}
           <span style="font-size:0.65rem;font-weight:800;letter-spacing:0.02em;">BOLETO PARCELA WEBRO</span>
-          <i data-lucide="x" style="width: 12px; height: 12px; cursor: pointer;" onclick="removePromisedInstallment('${removeKey}')"></i>
+          <i data-lucide="trash-2" style="width: 12px; height: 12px; cursor: pointer;" onclick="removePromisedInstallment('${removeKey}')"></i>
         `;
       } else {
         pill.style.cssText = "display: flex; align-items: center; gap: 5px; background: var(--color-primary); color: white; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600;";
         pill.innerHTML = `
           ${label}
-          <i data-lucide="x" style="width: 12px; height: 12px; cursor: pointer;" onclick="removePromisedInstallment('${removeKey}')"></i>
+          <i data-lucide="trash-2" style="width: 12px; height: 12px; cursor: pointer;" onclick="removePromisedInstallment('${removeKey}')"></i>
         `;
       }
       container.appendChild(pill);
@@ -21505,7 +21505,7 @@ window.renderOccurrenceAnexoPicker = function() {
       <i data-lucide="paperclip" style="width:12px;height:12px;flex-shrink:0;"></i>
       <span title="${name}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;">${name}</span>
       <span style="color:#94a3b8;">${sizeKb} KB</span>
-      <button type="button" onclick="window.removeOccurrenceAnexo(${i})" title="Remover anexo" style="border:none;background:none;padding:0;cursor:pointer;color:#64748b;font-size:1rem;line-height:1;">&times;</button>
+      <button type="button" onclick="window.removeOccurrenceAnexo(${i})" title="Remover anexo" style="border:none;background:none;padding:0;cursor:pointer;color:#64748b;font-size:1rem;line-height:1;"><span class="ico-lixeira" aria-hidden="true"></span></button>
     </span>`;
   }).join("");
   if (window.lucide) lucide.createIcons();
@@ -48224,7 +48224,7 @@ function renderRulesSettingsTable() {
       const operators = [...ops, "NÃO ATRIBUÍDO"];
       
       let pillsHtml = assignedOpsList.map(op => {
-        return `<span style="display:inline-flex; align-items:center; background-color: #115e59; color: white; padding: 4px 10px; border-radius: 16px; font-size: 0.75rem; font-weight: 600; margin: 2px;" data-op="${op}">${op} <button onclick="window.removeOperatorFromRule('${rule.id}', '${op}')" style="background:transparent; border:none; color:white; margin-left:6px; cursor:pointer; font-weight:bold; font-size:0.9rem; padding:0; display:flex; align-items:center;">&times;</button></span>`;
+        return `<span style="display:inline-flex; align-items:center; background-color: #115e59; color: white; padding: 4px 10px; border-radius: 16px; font-size: 0.75rem; font-weight: 600; margin: 2px;" data-op="${op}">${op} <button onclick="window.removeOperatorFromRule('${rule.id}', '${op}')" style="background:transparent; border:none; color:white; margin-left:6px; cursor:pointer; font-weight:bold; font-size:0.9rem; padding:0; display:flex; align-items:center;" title="Excluir"><span class="ico-lixeira" aria-hidden="true"></span></button></span>`;
       }).join('');
       
       let optionsHtml = `<option value="">+ Adicionar Operador</option>`;

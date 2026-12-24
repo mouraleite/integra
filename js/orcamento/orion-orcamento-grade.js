@@ -389,7 +389,7 @@ Object.assign(window.OrionOrcamentosApp, {
           }).join("")}
           <td class="is-right"><b id="og-t-${i}">${C.fmtReais(l.total, true)}</b></td>
           <td><input class="og-obs" placeholder="Nota..." value="${this.esc(l.obs || "")}" onchange="OrionOrcamentosApp.setObs(${i}, this.value)"></td>
-          <td class="is-center"><button type="button" style="border:none;background:none;color:#b91c1c;cursor:pointer" title="Remover linha" onclick="OrionOrcamentosApp.removerLinha(${i})">✕</button></td></tr>`;
+          <td class="is-center"><button type="button" style="border:none;background:none;color:#b91c1c;cursor:pointer" title="Remover linha" onclick="OrionOrcamentosApp.removerLinha(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button></td></tr>`;
       });
     });
     const tot = C.somarLinhas(e.linhas);
@@ -785,7 +785,7 @@ Object.assign(window.OrionOrcamentosApp, {
         const tot = vgv.reduce((s, v) => s + v, 0), un = l.meses.reduce((s, m) => s + (Number(m.vendas) || 0), 0);
         const cel = (mi, campo, valor) => `<td class="og-cel"><input class="oo-num" data-k="${campo === "vendas" ? "v" : "t"}-${i}-${mi}"${dis(mi)} value="${valor}" onchange="OrionOrcamentosApp.setVenda(${i}, ${mi}, '${campo}', this.value)">${trav.indexOf(mi + 1) < 0 && mi < 11 ? `<button type="button" tabindex="-1" class="og-rep" title="Repetir nos meses seguintes" onclick="OrionOrcamentosApp.replicarVenda(${i}, ${mi}, '${campo}')">→</button>` : ""}${campo === "ticket" && trav.indexOf(mi + 1) < 0 && mi < 11 ? `<button type="button" tabindex="-1" class="og-rep" style="top:auto;bottom:-8px;transform:none" title="IPCA em cascata a partir deste mês" onclick="OrionOrcamentosApp.ipcaAbrir(${i}, ${mi})">%</button>` : ""}</td>`;
         corpo += `<tr class="og-grupo"><td>${this.esc(l.cc)} ${this.esc(l.cc_nome)} · ${this.esc(l.plano_venda || "sem plano")}${l.distrato ? " (distrato)" : ""}
-            <button type="button" style="border:none;background:none;color:#b91c1c;cursor:pointer;float:right" title="Remover" onclick="OrionOrcamentosApp.removerVenda(${i})">✕</button></td>${vgv.map((v) => `<td class="is-right">${v ? f(v) : ""}</td>`).join("")}<td class="is-right">${f(tot)}</td></tr>
+            <button type="button" style="border:none;background:none;color:#b91c1c;cursor:pointer;float:right" title="Remover" onclick="OrionOrcamentosApp.removerVenda(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button></td>${vgv.map((v) => `<td class="is-right">${v ? f(v) : ""}</td>`).join("")}<td class="is-right">${f(tot)}</td></tr>
           <tr><td style="padding-left:18px">unidades</td>${l.meses.map((m, mi) => cel(mi, "vendas", m.vendas || "")).join("")}<td class="is-right">${un}</td></tr>
           <tr><td style="padding-left:18px">ticket médio (R$)</td>${l.meses.map((m, mi) => cel(mi, "ticket", m.ticket ? C.fmtReais(m.ticket) : "")).join("")}<td></td></tr>`;
       });

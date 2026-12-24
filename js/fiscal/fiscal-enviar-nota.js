@@ -1965,7 +1965,7 @@ window.EnviarNotaApp = {
         <button type="button" class="env-anexo-nome" onclick="EnviarNotaApp.verAnexo(${i})" title="Ver ao lado">${this.esc(a.nome)}</button>
         <small>${a.size ? `${(a.size / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB` : ""}${a.file ? "" : " · já enviado"}</small>
         <select onchange="EnviarNotaApp.setTipoAnexo(${i}, this.value)">${Object.keys(tipos).map((k) => `<option value="${k}" ${a.tipo === k ? "selected" : ""}>${tipos[k]}</option>`).join("")}</select>
-        <button type="button" class="env-x" onclick="EnviarNotaApp.removerAnexo(${i})" title="Remover"><i data-lucide="x"></i></button>
+        <button type="button" class="env-x" onclick="EnviarNotaApp.removerAnexo(${i})" title="Remover"><i data-lucide="trash-2"></i></button>
       </li>`).join("");
     return `${campoCarta}<label class="inf-file"><i data-lucide="paperclip"></i><span>Adicionar anexos (nota fiscal, boleto e outros) · PDF, XML ou imagem</span>
         <input type="file" multiple accept=".pdf,.xml,image/*" onchange="EnviarNotaApp.adicionarArquivos(this)"></label>

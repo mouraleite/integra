@@ -163,7 +163,7 @@
       const btnCc = (p) => this.ccBotao(p.cc, pode ? `OrionNovoPessoalApp.escolherCc(this,{q:'${p.id}'})` : '');
       const cls = (p) => `${!this.depDe(p) ? 'is-alerta' : ''}${p.vaga && p.situacaoVaga === 'estudo' ? ' is-estudo' : ''}`;
       const chk = (p) => `<td class="is-cel" style="text-align:center"><input type="checkbox"${q.sel.has(p.id) ? ' checked' : ''} onchange="OrionNovoPessoalApp.marcarSel('${p.id}',this.checked)"></td>`;
-      const acaoP = (p) => `<td class="is-acao"><button type="button" title="Painel da pessoa: mês a mês, movimentações e benefícios" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">Abrir</button>${pode ? `<button type="button" title="Duplicar" onclick="OrionNovoPessoalApp.duplicar('${p.id}')">⧉</button><button type="button" class="is-x" title="Excluir" onclick="OrionNovoPessoalApp.excluir('${p.id}')">✕</button>` : ''}</td>`;
+      const acaoP = (p) => `<td class="is-acao"><button type="button" title="Painel da pessoa: mês a mês, movimentações e benefícios" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">Abrir</button>${pode ? `<button type="button" title="Duplicar" onclick="OrionNovoPessoalApp.duplicar('${p.id}')">⧉</button><button type="button" class="is-x" title="Excluir" onclick="OrionNovoPessoalApp.excluir('${p.id}')"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ''}</td>`;
       const corpoP = pess.map(({ p, i }) => {
         const d = this.depDe(p), c = calcs.get(p.id) || {};
         return `<tr class="${cls(p)}">${chk(p)}<td class="npq-nome" title="${esc(this.nomeVis(p, i))}" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">${esc(this.nomeVis(p, i))}${selos(p)}</td>
@@ -183,7 +183,7 @@
           <td class="is-cel">${inp(p, 'motivo', 'txt', ' placeholder="obra nova, substituição…"')}</td>
           <td class="is-cel"><select class="npe-in"${ro} onchange="OrionNovoPessoalApp.setQ('${p.id}','substitui',this.value,this)"><option value="">—</option>${nomesP.map((x) => `<option value="${esc(x.id)}"${p.substitui === x.id ? ' selected' : ''}>${esc(this.nomeVis(x, q.pessoas.indexOf(x)))}</option>`).join('')}</select></td>
           <td class="is-right">${fmt(c.total)}</td>
-          <td class="is-acao"><button type="button" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">Abrir</button>${pode ? `<button type="button" title="Converter em pessoa (contratou)" onclick="OrionNovoPessoalApp.converter('${p.id}')">→ Pessoa</button><button type="button" title="Duplicar" onclick="OrionNovoPessoalApp.duplicar('${p.id}')">⧉</button><button type="button" class="is-x" title="Excluir" onclick="OrionNovoPessoalApp.excluir('${p.id}')">✕</button>` : ''}</td></tr>`;
+          <td class="is-acao"><button type="button" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">Abrir</button>${pode ? `<button type="button" title="Converter em pessoa (contratou)" onclick="OrionNovoPessoalApp.converter('${p.id}')">→ Pessoa</button><button type="button" title="Duplicar" onclick="OrionNovoPessoalApp.duplicar('${p.id}')">⧉</button><button type="button" class="is-x" title="Excluir" onclick="OrionNovoPessoalApp.excluir('${p.id}')"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ''}</td></tr>`;
       }).join('');
       const ccsLista = Object.keys((this.D.cad && this.D.cad.nomesCc) || {}).map((cc) => `<option value="${esc(cc)}">${esc(this.nomeCc(cc))}</option>`).join('');
       const totP = pess.reduce((s, { p }) => s + ((calcs.get(p.id) || {}).total || 0), 0), totV = vagas.reduce((s, { p }) => s + ((calcs.get(p.id) || {}).total || 0), 0);
@@ -328,7 +328,7 @@
           : x.tipo === 'salario' ? `<input class="npe-in is-num"${ro} placeholder="salário" value="${esc(x.salario ? C().fmtReais(x.salario) : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'salario',this.value)"><span class="onc-mini" style="font-size:0.7rem;color:#64748b">${esc(x.obs || '')}</span>`
           : x.tipo === 'transferencia' ? `${this.ccBotao(x.cc, pode ? `OrionNovoPessoalApp.escolherCc(this,{mov:${i}})` : '')}<span></span>`
           : `<input class="npe-in is-num"${ro} placeholder="fator" value="${esc(x.fator != null ? A.pctTxt(x.fator) : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'fator',this.value)"><span></span>`}
-        ${pode ? `<button type="button" class="btn btn-outline" style="height:30px;padding:0 8px" onclick="OrionNovoPessoalApp.tirarMov(${i})">✕</button>` : ''}</div>`).join('');
+        ${pode ? `<button type="button" class="btn btn-outline" style="height:30px;padding:0 8px" onclick="OrionNovoPessoalApp.tirarMov(${i})" title="Excluir"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ''}</div>`).join('');
       const d = this.depDe(p);
       const i = this.q().pessoas.indexOf(p);
       const html = `${this.cabJanela(`${esc(p.vaga ? 'Vaga · ' + (p.cargo || '') : this.nomeVis(p, i))} <span class="onc-mini" style="font-size:0.78rem;color:#64748b;font-weight:400">${esc(REG[p.regime] || p.regime)} · ${esc(p.cc)} ${esc(this.nomeCc(p.cc))} · ${esc(d ? d.nome + ' · ' + (d.diretoria || '') : 'sem departamento')}</span>${this.ehRee(p) ? ' ' + this.seloRee(p.cc) : ''}`)}

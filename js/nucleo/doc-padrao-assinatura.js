@@ -242,7 +242,7 @@
             <div class="dpa-pes-test-t">👥 <b>2 testemunhas</b></div>
             <div class="dpa-pes-quem"><span class="dpa-pes-auto">Escolhidas ao gerar o documento (usuários que assinam como testemunha)</span></div>
             <label class="dpa-pes-prazo">Prazo <select class="dpa-cfg-prazo">${opc.map((d) => `<option value="${d}"${d === pz ? " selected" : ""}>${txtUteis(d)}</option>`).join("")}</select></label>
-            <span class="dpa-pes-acoes"><button type="button" data-m="-1" title="As duas assinam um passo antes">↑</button><button type="button" data-m="1" title="As duas assinam um passo depois">↓</button><button type="button" data-x="1" title="Tirar as testemunhas">×</button></span>
+            <span class="dpa-pes-acoes"><button type="button" data-m="-1" title="As duas assinam um passo antes">↑</button><button type="button" data-m="1" title="As duas assinam um passo depois">↓</button><button type="button" data-x="1" title="Tirar as testemunhas"><span class="ico-lixeira" aria-hidden="true"></span></button></span>
           </div>`;
         }
         const ficha = !!DA_FICHA[a.papel], ger = !!NA_GERACAO[a.papel];
@@ -257,7 +257,7 @@
             <select class="dpa-cfg-papel" aria-label="Quem assina">${PAPEIS.filter((p) => p === a.papel || (p !== "Cônjuge" && !usados[p] && !(NA_GERACAO[p] && temTest))).map((p) => `<option value="${p}"${p === a.papel ? " selected" : ""}>${NA_GERACAO[p] ? "Testemunhas (2)" : PAPEL_TXT[p] || p}</option>`).join("")}</select>
             <div class="dpa-pes-quem">${quem}</div>
             <label class="dpa-pes-prazo">Prazo <select class="dpa-cfg-prazo">${opc.map((d) => `<option value="${d}"${d === pz ? " selected" : ""}>${txtUteis(d)}</option>`).join("")}</select></label>
-            <span class="dpa-pes-acoes"><button type="button" data-m="-1" title="Assinar um passo antes">↑</button><button type="button" data-m="1" title="Assinar um passo depois">↓</button><button type="button" data-x="1" title="Tirar da assinatura">×</button></span>
+            <span class="dpa-pes-acoes"><button type="button" data-m="-1" title="Assinar um passo antes">↑</button><button type="button" data-m="1" title="Assinar um passo depois">↓</button><button type="button" data-x="1" title="Tirar da assinatura"><span class="ico-lixeira" aria-hidden="true"></span></button></span>
           </div>`;
       };
       let passos = "";

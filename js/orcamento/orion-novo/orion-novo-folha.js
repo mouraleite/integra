@@ -141,7 +141,7 @@
           <td class="is-cel"><input${ro} class="nfo-i" style="text-align:right" value="${esc(l.qtd)}" onchange="OrionNovoFolha.campo(${i},'qtd',this.value)"></td>
           <td class="is-cel"><input${ro} class="nfo-i" style="text-align:right" value="${esc(l.salario)}" placeholder="R$ por pessoa" onchange="OrionNovoFolha.campo(${i},'salario',this.value)"></td>
           <td class="is-cel">${mesSel(i, 'de', l.de)}</td><td class="is-cel">${mesSel(i, 'ate', l.ate)}</td>
-          <td class="is-x">${s.pode ? `<button type="button" title="Tirar" onclick="OrionNovoFolha.tirar(${i})">✕</button>` : ''}</td></tr>`).join('');
+          <td class="is-x">${s.pode ? `<button type="button" title="Tirar" onclick="OrionNovoFolha.tirar(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ''}</td></tr>`).join('');
       ov.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" style="width:min(980px,96vw);max-width:96vw;max-height:94vh;padding:0;display:flex;flex-direction:column">
         <style>.nfo-i{width:100%;height:30px;box-sizing:border-box;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;background:#fff}#nfo-ov td.is-x{text-align:center}#nfo-ov td.is-x button{border:0;background:none;cursor:pointer;color:#64748b}</style>
         <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Quadro de pessoal · ${esc(a.departamento.nome)}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoFolha.fechar()">Fechar</button></div>

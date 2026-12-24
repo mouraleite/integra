@@ -895,7 +895,7 @@
           <td class="is-right" id="nlc-t-${i}">${C().fmtReais(C().somaMeses(l.m))}</td>
           ${temAnt ? `<td class="is-right ${this.classeDif(l, la)}" id="nlc-d-${i}">${this.txtDif(l, la)}</td>` : ''}
           <td class="is-cel"><input class="nlc-obs" value="${esc(l.obs || '')}"${podeL ? '' : ' disabled'} onchange="OrionNovoLancamentoApp.setObs(${i}, this.value)"></td>
-          <td class="is-x">${podeL ? `<button type="button" title="Distribuir um total do ano nos meses abertos" onclick="OrionNovoLancamentoApp.distribuir(${i})">÷</button><button type="button" title="Remover a linha" onclick="OrionNovoLancamentoApp.remover(${i})">✕</button>` : ''}</td></tr>`;
+          <td class="is-x">${podeL ? `<button type="button" title="Distribuir um total do ano nos meses abertos" onclick="OrionNovoLancamentoApp.distribuir(${i})">÷</button><button type="button" title="Remover a linha" onclick="OrionNovoLancamentoApp.remover(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ''}</td></tr>`;
       }).join('');
       const hist = (a.historico || []).slice(-1)[0];
       const devolvido = hist && hist.para === 'Rascunho' && hist.de === 'Em aprovação';

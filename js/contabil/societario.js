@@ -1480,7 +1480,7 @@ const SocietarioApp = {
       if (!n.text) return;
       const dela = n.entityId ? n.entityId === ent.id : this.notaMenciona(n.text, ent);
       if (!dela) return;
-      cards.push(`<article class="soc-note soc-note-free"><span>${this.esc(n.text)}</span><button type="button" class="soc-note-x" title="Excluir nota" onclick="SocietarioApp.removeNote('${n.id}')">×</button></article>`);
+      cards.push(`<article class="soc-note soc-note-free"><span>${this.esc(n.text)}</span><button type="button" class="soc-note-x" title="Excluir nota" onclick="SocietarioApp.removeNote('${n.id}')"><span class="ico-lixeira" aria-hidden="true"></span></button></article>`);
     });
     if (!cards.length) return "";
     return `<div class="soc-notes"><div class="soc-notes-title">Notas · ${this.esc(this.nomeExibido(ent))}</div><div class="soc-notes-grid">${cards.join("")}</div></div>`;

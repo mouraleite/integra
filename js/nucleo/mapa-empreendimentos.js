@@ -149,7 +149,7 @@
         <button type="button" class="mapa-geral-abrir" onclick="MapasEmp.ver('${esc(id)}','geral',${i})">🗺️ <span>${i === 0 ? "Mapa geral" : "Mapa " + (i + 1)}</span><small>${esc(g.nome)}</small></button>
         ${i > 0 || semQuadra ? seletor(g) : ""}
       </div>`).join("") : `<p class="mapa-sem">Nenhum mapa geral. Use “Enviar mapa geral”.</p>`;
-    const chips = qs.length ? `<div class="mapa-chips">${qs.map((q) => `<span class="mapa-chip"><button type="button" onclick="MapasEmp.ver('${esc(id)}','quadra','${esc(q)}')" title="Abrir o mapa da quadra ${esc(q)}">${esc(q)}</button><button type="button" class="mapa-chip-x" title="Excluir o mapa da quadra ${esc(q)}" onclick="MapasEmp.excluirQuadra('${esc(id)}','${esc(q)}')">×</button></span>`).join("")}</div>`
+    const chips = qs.length ? `<div class="mapa-chips">${qs.map((q) => `<span class="mapa-chip"><button type="button" onclick="MapasEmp.ver('${esc(id)}','quadra','${esc(q)}')" title="Abrir o mapa da quadra ${esc(q)}">${esc(q)}</button><button type="button" class="mapa-chip-x" title="Excluir o mapa da quadra ${esc(q)}" onclick="MapasEmp.excluirQuadra('${esc(id)}','${esc(q)}')"><span class="ico-lixeira" aria-hidden="true"></span></button></span>`).join("")}</div>`
       : `<p class="mapa-sem">Nenhum mapa por quadra.${semQuadra ? " Estes mapas parecem ser de quadras: escolha a quadra de cada um no mapa geral acima." : " Use “Importar pasta de mapas” (arquivos com QUADRA no nome)."}</p>`;
     return `<div class="mapa-det">
         <div class="mapa-det-col"><h4>Mapa geral</h4><div class="mapa-gerais">${gerais}</div></div>

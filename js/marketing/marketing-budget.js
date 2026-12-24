@@ -3911,7 +3911,7 @@ const MarketingConfigApp = {
       return `<span class="mkc-chip${id === s.ccId ? " is-obra" : ""}${integral ? " is-mkt" : ""}" title="${B.esc(nome)}">
         ${integral ? `<em>100%</em>` : `<em>Grupo</em>`}
         <b>${B.esc(nome)}</b>
-        <button type="button" onclick="${this.NOME}.remover('${B.esc(id)}')" title="Tirar"><i data-lucide="x" style="width:12px;height:12px;"></i></button></span>`;
+        <button type="button" onclick="${this.NOME}.remover('${B.esc(id)}')" title="Tirar"><i data-lucide="trash-2" style="width:12px;height:12px;"></i></button></span>`;
     }).join("");
   },
 

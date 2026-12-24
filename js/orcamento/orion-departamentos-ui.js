@@ -66,7 +66,7 @@
       const nomes = (lista, mapa) => lista.map((c) => `${this.esc(c)} ${this.esc((mapa || {})[c] || "")}`).join("<br>");
       const desconhecidos = (lista, mapa) => lista.filter((c) => !(mapa || {})[c]);
       const dc = desconhecidos(d.ccs, cad.nomesCc), dp = desconhecidos(d.planos, cad.nomesPlano);
-      const usuarios = (d.usuarios || []).map((u) => `<span style="display:inline-flex;align-items:center;gap:4px;background:#e7f6ee;color:#105436;border-radius:999px;padding:2px 10px;margin:2px;font-size:0.75rem">${this.esc(u)}${ed ? `<button type="button" title="Tirar do departamento" style="border:none;background:none;color:#b91c1c;cursor:pointer;padding:0" onclick="OrionDepartamentosApp.removerUsuario('${this.esc(u)}')">✕</button>` : ""}</span>`).join("");
+      const usuarios = (d.usuarios || []).map((u) => `<span style="display:inline-flex;align-items:center;gap:4px;background:#e7f6ee;color:#105436;border-radius:999px;padding:2px 10px;margin:2px;font-size:0.75rem">${this.esc(u)}${ed ? `<button type="button" title="Tirar do departamento" style="border:none;background:none;color:#b91c1c;cursor:pointer;padding:0" onclick="OrionDepartamentosApp.removerUsuario('${this.esc(u)}')"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</span>`).join("");
       return `<div style="margin-top:14px;padding:12px;border:1px solid #e2e8f0;border-radius:8px">
         <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
           <div style="flex:1;min-width:240px"><label class="ml-emp-filter-label">Departamento</label><input${dis} class="idx-select" style="width:100%;height:40px;box-sizing:border-box" value="${this.esc(d.nome)}" onchange="OrionDepartamentosApp.setCampo('nome', this.value)"></div>

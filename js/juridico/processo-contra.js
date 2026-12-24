@@ -1696,7 +1696,7 @@ const ProcessoContraApp = {
     const tam = a && a.size ? ` <small>${this.esc(this.tamanhoArquivo(a.size))}</small>` : "";
     const corpo = `<i data-lucide="paperclip"></i> <span>${nome}</span>${tam}`;
     return a && a.url ? `<a class="pc-arq" href="${this.esc(a.url)}" target="_blank" rel="noopener">${corpo}</a>`
-      : `<span class="pc-arq">${corpo}${remover != null ? ` <button type="button" class="pc-arq-x" data-pc-arq-x="${this.esc(remover)}" title="Tirar">×</button>` : ""}</span>`;
+      : `<span class="pc-arq">${corpo}${remover != null ? ` <button type="button" class="pc-arq-x" data-pc-arq-x="${this.esc(remover)}" title="Tirar"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</span>`;
   },
 
   // 23/12/2026: a nota pode ser editada ou excluída pelo autor até 24 h depois de incluída.

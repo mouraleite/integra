@@ -888,7 +888,7 @@
     pessoasHtml(tipo, id, lista) {
       const ja = (lista || []).map((x) => String(x).toLowerCase());
       const ops = this.usuarios().filter((u) => ja.indexOf(u.email) < 0).map((u) => `<option value="${esc(u.email)}">${esc(u.nome)}</option>`).join("");
-      return `<div class="mp-lib-pessoas">${ja.map((e) => `<span class="mp-pessoa">${esc(this.nomeDe(e))}<button type="button" title="Tirar a liberação" data-mp-lib-tirar="${tipo}|${esc(id)}|${esc(e)}">×</button></span>`).join("") || '<small style="color:#64748b">Só administradores.</small>'}
+      return `<div class="mp-lib-pessoas">${ja.map((e) => `<span class="mp-pessoa">${esc(this.nomeDe(e))}<button type="button" title="Tirar a liberação" data-mp-lib-tirar="${tipo}|${esc(id)}|${esc(e)}"><span class="ico-lixeira" aria-hidden="true"></span></button></span>`).join("") || '<small style="color:#64748b">Só administradores.</small>'}
         <span class="mp-lib-add"><select data-mp-lib-sel="${tipo}|${esc(id)}"><option value="">Liberar para…</option>${ops}</select><button type="button" class="btn btn-secondary btn-sm" data-mp-lib-add="${tipo}|${esc(id)}">Liberar</button></span></div>`;
     },
     libProcHtml(p) {

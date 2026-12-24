@@ -404,7 +404,7 @@ const OrionOrcamentosApp = {
       const vgv = l.meses.map((m) => (Number(m.ticket) || 0) * (Number(m.vendas) || 0));
       const tot = vgv.reduce((s, v) => s + v, 0), un = l.meses.reduce((s, m) => s + (Number(m.vendas) || 0), 0);
       return `<tr class="oo-grupo"><td>${this.esc(l.cc)} ${this.esc(l.cc_nome)} · ${this.esc(l.plano_venda || "sem plano")}${l.distrato ? " (distrato)" : ""}
-          <button type="button" style="border:none;background:none;color:#b91c1c;cursor:pointer;float:right" title="Remover" onclick="OrionOrcamentosApp.removerVenda(${i})">✕</button></td>${vgv.map((v) => `<td class="is-right">${v ? C.fmtReais(v, true) : ""}</td>`).join("")}<td class="is-right">${C.fmtReais(tot, true)}</td></tr>
+          <button type="button" style="border:none;background:none;color:#b91c1c;cursor:pointer;float:right" title="Remover" onclick="OrionOrcamentosApp.removerVenda(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button></td>${vgv.map((v) => `<td class="is-right">${v ? C.fmtReais(v, true) : ""}</td>`).join("")}<td class="is-right">${C.fmtReais(tot, true)}</td></tr>
         <tr><td style="padding-left:18px">unidades</td>${l.meses.map((m, mi) => `<td><input class="oo-num" data-k="v-${i}-${mi}"${dis(mi)} value="${m.vendas || ""}" onchange="OrionOrcamentosApp.setVenda(${i}, ${mi}, 'vendas', this.value)"></td>`).join("")}<td class="is-right">${un}</td></tr>
         <tr><td style="padding-left:18px">ticket médio (R$)</td>${l.meses.map((m, mi) => `<td><input class="oo-num" data-k="t-${i}-${mi}"${dis(mi)} value="${m.ticket ? C.fmtReais(m.ticket) : ""}" onchange="OrionOrcamentosApp.setVenda(${i}, ${mi}, 'ticket', this.value)"></td>`).join("")}<td></td></tr>`;
     }).join("");
@@ -570,7 +570,7 @@ const OrionOrcamentosApp = {
       <td style="white-space:normal">${this.esc(l.cc)} ${this.esc(l.cc_nome)}<br><small>${this.esc(l.plano)} ${this.esc(l.plano_nome)}</small></td>
       ${l.m.map((v, mi) => `<td><input class="oo-num" ${fechados.indexOf(mi + 1) >= 0 ? "disabled title=\"mês fechado\"" : ""} value="${v ? C.fmtReais(v) : ""}" onchange="OrionOrcamentosApp.setValor(${i}, ${mi}, this.value)"></td>`).join("")}
       <td class="is-right"><b>${C.fmtReais(l.total)}</b></td>
-      <td class="is-center"><button type="button" class="op-del" style="border:none;background:none;color:#b91c1c;cursor:pointer" title="Remover linha" onclick="OrionOrcamentosApp.removerLinha(${i})">✕</button></td></tr>`).join("");
+      <td class="is-center"><button type="button" class="op-del" style="border:none;background:none;color:#b91c1c;cursor:pointer" title="Remover linha" onclick="OrionOrcamentosApp.removerLinha(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button></td></tr>`).join("");
     const tot = C.somarLinhas(e.linhas);
     return `
       ${e.erros.length ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:8px">${e.erros.map((x) => this.esc(x)).join("<br>")}</div>` : ""}

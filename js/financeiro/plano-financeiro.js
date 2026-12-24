@@ -1522,7 +1522,7 @@ const PlanoFinanceiroApp = {
                  title="Arraste para outro grupo amarelo"
                  style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 8px; border-radius:4px; font-size:0.75rem; display:flex; justify-content:space-between; align-items:center; cursor:grab;">
               <div style="pointer-events:none;"><strong style="color:#0f172a;">${this.esc(c ? this.formatAccountCode(c) : accId)}</strong> <span style="color:#64748b;">${name}</span></div>
-              <button onmousedown="event.stopPropagation()" onclick="event.stopPropagation(); PlanoFinanceiroApp.removeAccountFromGroup('${node.id}', '${accId}')" title="Remover deste grupo" style="background:none;border:none;color:#ef4444;cursor:pointer;font-size:1rem;line-height:1;">&times;</button>
+              <button onmousedown="event.stopPropagation()" onclick="event.stopPropagation(); PlanoFinanceiroApp.removeAccountFromGroup('${node.id}', '${accId}')" title="Remover deste grupo" style="background:none;border:none;color:#ef4444;cursor:pointer;font-size:1rem;line-height:1;"><span class="ico-lixeira" aria-hidden="true"></span></button>
             </div>
           `;
         });

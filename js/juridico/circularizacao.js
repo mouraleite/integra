@@ -341,7 +341,7 @@
             <td class="circ-num" title="${esc(l.processo)}">${l.processo ? esc(l.processo) : `<span class="circ-falta">sem número</span>`}</td>
             <td title="${esc(l.assunto)}">${esc(l.assunto)}</td><td title="${esc(l.fase || "")}">${esc(l.fase || "—")}</td><td title="${esc(l.titulo || "")}">${esc(l.titulo || "—")}</td>
             <td>${esc(dt(l.desde))}</td><td class="is-right">${esc(brl(l.valor))}</td>
-            <td class="circ-x">${f.verExcl ? `<button type="button" data-circvolta="${esc(l.id)}" title="Voltar para a circularização">↺</button>` : `<button type="button" data-circexcl="${esc(l.id)}" title="Excluir da circularização">×</button>`}</td>
+            <td class="circ-x">${f.verExcl ? `<button type="button" data-circvolta="${esc(l.id)}" title="Voltar para a circularização">↺</button>` : `<button type="button" data-circexcl="${esc(l.id)}" title="Excluir da circularização"><span class="ico-lixeira" aria-hidden="true"></span></button>`}</td>
           </tr>`; }).join("") || `<tr><td colspan="13" style="color:#64748b;text-align:center;padding:20px;">Nenhum processo com estes filtros na posição de ${esc(this.refBr())}.</td></tr>`}</tbody>
           ${L.length ? `<tfoot><tr><td colspan="11"><b>Total · ${L.length} processo(s)</b></td><td class="is-right"><b>${esc(brl(soma(L)))}</b></td><td></td></tr></tfoot>` : ""}
         </table></div>`;

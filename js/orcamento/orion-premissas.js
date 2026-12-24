@@ -451,7 +451,7 @@ const OrionPremissasApp = {
   },
 
   del(i) {
-    return this.podeEditar() ? `<button type="button" class="op-del" title="Remover" onclick="OrionPremissasApp.remover(${i})">✕</button>` : "";
+    return this.podeEditar() ? `<button type="button" class="op-del" title="Remover" onclick="OrionPremissasApp.remover(${i})"><span class="ico-lixeira" aria-hidden="true"></span></button>` : "";
   },
 
   tabela(cols, linhas, vazio) {
@@ -524,7 +524,7 @@ const OrionPremissasApp = {
         const ok = Math.abs(s - 100) <= P.TOL;
         const ab = this.estaAberto(i);
         const grade = ab ? `<tr><td></td><td colspan="${cols.length - 1}" style="background:#f8fafc">
-            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px">${(c.meses || []).map((v, j) => `<div style="width:66px;position:relative"><div style="font-size:0.62rem;color:#64748b;text-align:center">Mês ${j + 1}</div><input class="is-num" data-k="${i}.mes.${j}" style="text-align:center" value="${this.esc(P.fmt(v, 2))}"${dis} onchange="OrionPremissasApp.set('${i}.mes.${j}', this.value)" onfocus="this.select()">${ed ? `<button type="button" tabindex="-1" title="Remover mês" style="position:absolute;top:-2px;right:-4px;border:none;background:none;color:#b91c1c;cursor:pointer;font-size:10px" onclick="OrionPremissasApp.curvaAcao(${i}, 'menos', ${j})">✕</button>` : ""}</div>`).join("")}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px">${(c.meses || []).map((v, j) => `<div style="width:66px;position:relative"><div style="font-size:0.62rem;color:#64748b;text-align:center">Mês ${j + 1}</div><input class="is-num" data-k="${i}.mes.${j}" style="text-align:center" value="${this.esc(P.fmt(v, 2))}"${dis} onchange="OrionPremissasApp.set('${i}.mes.${j}', this.value)" onfocus="this.select()">${ed ? `<button type="button" tabindex="-1" title="Remover mês" style="position:absolute;top:-2px;right:-4px;border:none;background:none;color:#b91c1c;cursor:pointer;font-size:10px" onclick="OrionPremissasApp.curvaAcao(${i}, 'menos', ${j})"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</div>`).join("")}</div>
             ${ed ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:0.75rem">
               <button type="button" class="btn btn-secondary" style="height:30px" onclick="OrionPremissasApp.curvaAcao(${i}, 'mais')">+ mês</button>
               <button type="button" class="btn btn-secondary" style="height:30px" onclick="OrionPremissasApp.curvaAcao(${i}, 'ajustar')">Ajustar para 100%</button>
@@ -584,7 +584,7 @@ const OrionPremissasApp = {
                 <td><input class="is-num" data-k="${i}.cond.${j}.perc" value="${this.esc(P.fmt(c.perc, 2))}"${dis} onchange="OrionPremissasApp.set('${i}.cond.${j}.perc', this.value)" onfocus="this.select()"></td>
                 <td class="is-center"><input type="checkbox" data-k="${i}.cond.${j}.aplica_juros" style="width:auto;height:auto"${c.aplica_juros !== false ? " checked" : ""}${dis} onchange="OrionPremissasApp.set('${i}.cond.${j}.aplica_juros', this.checked)"></td>
                 <td class="is-center"><input type="checkbox" data-k="${i}.cond.${j}.aplica_correcao" style="width:auto;height:auto"${c.aplica_correcao !== false ? " checked" : ""}${dis} onchange="OrionPremissasApp.set('${i}.cond.${j}.aplica_correcao', this.checked)"></td>
-                <td class="is-center">${ed ? `<button type="button" class="op-del" title="Remover condição" onclick="OrionPremissasApp.planoAcao(${i}, 'menos', ${j})">✕</button>` : ""}</td></tr>`).join("")}</tbody></table>
+                <td class="is-center">${ed ? `<button type="button" class="op-del" title="Remover condição" onclick="OrionPremissasApp.planoAcao(${i}, 'menos', ${j})"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</td></tr>`).join("")}</tbody></table>
             ${ed ? `<div style="display:flex;gap:6px;margin-bottom:6px"><button type="button" class="btn btn-secondary" style="height:30px" onclick="OrionPremissasApp.planoAcao(${i}, 'mais')">+ condição</button><button type="button" class="btn btn-secondary" style="height:30px" onclick="OrionPremissasApp.planoAcao(${i}, 'ajustar')">Ajustar para 100%</button></div>` : ""}
           </td></tr>` : "";
         return `<tr>
@@ -623,7 +623,7 @@ const OrionPremissasApp = {
       const linhas = Object.keys(obj).map((k) => `<tr>
         <td>${this.esc(k.replace(/_/g, " "))}</td>
         <td>${this.inp(grupo + "." + k, P.fmt(obj[k], casas), { num: 1 })}</td>
-        <td class="is-center">${ed && grupo === "Prestador_GrossUp" ? `<button type="button" class="op-del" onclick="OrionPremissasApp.removerFunding('${grupo}', '${this.jsq(k)}')">✕</button>` : ""}</td></tr>`);
+        <td class="is-center">${ed && grupo === "Prestador_GrossUp" ? `<button type="button" class="op-del" onclick="OrionPremissasApp.removerFunding('${grupo}', '${this.jsq(k)}')" title="Excluir"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</td></tr>`);
       return this.tabela([{ t: "Item" }, { t: "Valor", r: 1, w: "160px" }, { t: "", w: "34px" }], linhas, "Nenhum item.");
     };
     const sec = f.Securitizadoras || {};
@@ -631,14 +631,14 @@ const OrionPremissasApp = {
     const linhasSec = Object.keys(sec).map((n) => `<tr>
       <td>${this.esc(n)}</td>
       ${campos.map((c) => `<td>${this.inp("Securitizadoras." + n + "." + c, P.fmt(sec[n][c], 2), { num: 1 })}</td>`).join("")}
-      <td class="is-center">${ed ? `<button type="button" class="op-del" onclick="OrionPremissasApp.removerFunding('Securitizadoras', '${this.jsq(n)}')">✕</button>` : ""}</td></tr>`);
+      <td class="is-center">${ed ? `<button type="button" class="op-del" onclick="OrionPremissasApp.removerFunding('Securitizadoras', '${this.jsq(n)}')" title="Excluir"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</td></tr>`);
     const faixas = (sub) => {
       const lista = (f.B3 && f.B3[sub]) || [];
       return this.tabela([{ t: "Até (R$)", r: 1 }, { t: "Taxa", r: 1, w: "160px" }, { t: "", w: "34px" }],
         lista.map((x, i) => `<tr>
           <td>${this.inp(`B3.${sub}.${i}.max`, P.fmt(x.max, 2), { num: 1 })}</td>
           <td>${this.inp(`B3.${sub}.${i}.rate`, P.fmt(x.rate, 2), { num: 1 })}</td>
-          <td class="is-center">${ed ? `<button type="button" class="op-del" onclick="OrionPremissasApp.removerFunding('B3', '${sub}.${i}')">✕</button>` : ""}</td></tr>`),
+          <td class="is-center">${ed ? `<button type="button" class="op-del" onclick="OrionPremissasApp.removerFunding('B3', '${sub}.${i}')" title="Excluir"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</td></tr>`),
         "Nenhuma faixa.") + (ed ? `<button type="button" class="btn btn-secondary" style="margin-top:6px" onclick="OrionPremissasApp.adicionarFunding('B3', '${sub}')">+ Faixa</button>` : "");
     };
     return `

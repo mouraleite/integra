@@ -253,7 +253,7 @@
     pintarPrints() {
       const el = document.getElementById("pl-prints");
       if (!el) return;
-      el.innerHTML = this.prints.length ? this.prints.map((p, i) => `<div class="pl-th"><img src="${p.url}" alt="Print ${i + 1}"><button type="button" data-plrm="${i}" aria-label="Remover">✕</button></div>`).join("")
+      el.innerHTML = this.prints.length ? this.prints.map((p, i) => `<div class="pl-th"><img src="${p.url}" alt="Print ${i + 1}"><button type="button" data-plrm="${i}" aria-label="Remover"><span class="ico-lixeira" aria-hidden="true"></span></button></div>`).join("")
         : `<div class="pl-vazio">Nenhum print ainda. Tire o print (Win+Shift+S) e aperte Ctrl+V aqui na janela.</div>`;
     },
     async addImagens(files) {
@@ -335,7 +335,7 @@
         const f = ev.target.files[0];
         if (f && f.size > 20 * 1024 * 1024) { erro("Arquivo acima de 20 MB."); return; }
         this.material = f || null;
-        $("#pl-mat").innerHTML = f ? `📎 ${esc(f.name)} <button type="button" class="pl-mat-x" aria-label="Tirar">✕</button>` : "";
+        $("#pl-mat").innerHTML = f ? `📎 ${esc(f.name)} <button type="button" class="pl-mat-x" aria-label="Tirar"><span class="ico-lixeira" aria-hidden="true"></span></button>` : "";
         const bx = $("#pl-mat").querySelector(".pl-mat-x");
         if (bx) bx.onclick = () => { this.material = null; $("#pl-mat").innerHTML = ""; };
       });

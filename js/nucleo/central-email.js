@@ -1352,7 +1352,7 @@ const CentralEmailApp = {
     const linha = ([tag, v], i) => `<div class="cem3-inline cem3-dommus-var" data-i="${i}">
         [<input class="cem-campo" data-dommus-tag value="${this.esc(tag)}" placeholder="variável" style="width:130px">] ←
         <select class="cem-campo" data-dommus-val><option value="">(vazio)</option>${this.CAMPOS_WHATS.map(([k, rot]) => `<option value="${k}"${v === k ? " selected" : ""}>${this.esc(rot)}</option>`).join("")}</select>
-        <button type="button" class="tvig-ico" title="Remover" onclick="this.parentNode.remove()"><i data-lucide="x" style="width:14px;height:14px;"></i></button></div>`;
+        <button type="button" class="tvig-ico" title="Remover" onclick="this.parentNode.remove()"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button></div>`;
     box.innerHTML = `<p class="cem2-nota">Variáveis do template (como estão entre colchetes no Conecta) e o dado do Integra que vai em cada uma:</p>`
       + linhas.map(linha).join("")
       + `<button type="button" class="btn btn-outline" style="height:28px;font-size:0.74rem;" onclick="CentralEmailApp.dommusEd.vars=CentralEmailApp.varsDommusDaTela();CentralEmailApp.dommusEd.vars['']='';CentralEmailApp.pintarVarsDommus()">+ variável</button>`;

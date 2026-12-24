@@ -3245,7 +3245,7 @@ const ParticipacoesApp = {
         <td><textarea class="part-soc-escopo" rows="1" placeholder="Escopo que este credor atende" onchange="ParticipacoesApp.salvarPainelCampo(${ci}, 'escopo', this.value)">${this.esc(p.escopo || "")}</textarea></td>
         <td><select class="part-soc-just is-${this.esc(just)}" onchange="ParticipacoesApp.salvarPainelCampo(${ci}, 'justifica', this.value)">${opcoes(p.justifica)}</select>
           ${p.por ? `<small class="part-soc-quem">${this.esc(p.por)}${p.em ? " · " + this.esc(new Date(p.em).toLocaleDateString("pt-BR")) : ""}</small>` : ""}</td>
-        <td class="is-center"><button type="button" class="part-soc-tirar" title="Tirar do painel (escopo e avaliação ficam guardados)" onclick="ParticipacoesApp.tirarDoPainel(${ci})"><i data-lucide="x" style="width:14px;height:14px;"></i></button></td>
+        <td class="is-center"><button type="button" class="part-soc-tirar" title="Tirar do painel (escopo e avaliação ficam guardados)" onclick="ParticipacoesApp.tirarDoPainel(${ci})"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button></td>
       </tr>`;
     }).join("");
     // Larguras pensadas para notebook a 100% (sem rolagem lateral com até 4 SPEs).

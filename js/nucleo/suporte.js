@@ -886,7 +886,7 @@
       const url = isImg ? URL.createObjectURL(f) : "";
       return `<div class="suporte-thumb${isImg ? "" : " is-file"}">
         ${isImg ? `<img src="${url}" alt="">` : `<span class="suporte-file-chip" title="${esc(f.name)}">${esc((f.name || "arquivo").slice(0, 18))}</span>`}
-        <button type="button" class="suporte-thumb-x" data-i="${i}" title="Remover">×</button>
+        <button type="button" class="suporte-thumb-x" data-i="${i}" title="Remover"><span class="ico-lixeira" aria-hidden="true"></span></button>
       </div>`;
     }).join("");
     box.querySelectorAll(".suporte-thumb-x").forEach(btn => {

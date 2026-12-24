@@ -281,7 +281,7 @@ const RelatorioInicioSemanal = {
     const r = this.rasc(it.id);
     const ativo = !!cfg.ativo;
     const arq = cfg.arquivo || null;
-    const chips = r.destinatarios.map((e) => `<span class="renv-chip">${this.esc(e)}<button type="button" title="Remover" onclick="RelatorioInicioSemanal.removerEmail('${it.id}','${this.esc(e)}')">×</button></span>`).join("")
+    const chips = r.destinatarios.map((e) => `<span class="renv-chip">${this.esc(e)}<button type="button" title="Remover" onclick="RelatorioInicioSemanal.removerEmail('${it.id}','${this.esc(e)}')"><span class="ico-lixeira" aria-hidden="true"></span></button></span>`).join("")
       || `<span class="renv-vazio">Nenhum e-mail ainda.</span>`;
     const dias = [1, 2, 3, 4, 5].map((d) => `<option value="${d}"${Number(r.diaSemana) === d ? " selected" : ""}>${this.DIAS[d]}</option>`).join("");
     return `<div class="renv-card">

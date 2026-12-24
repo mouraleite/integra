@@ -701,7 +701,7 @@
   function htmlPrints(lista, editavel, sha) {
     const urls = (lista || []).filter(printSeguro);
     if (!urls.length && !editavel) return "";
-    return `<div class="avsol-prints">${urls.map((u, i) => `<span class="avsol-print"><a href="${esc(u)}" target="_blank" rel="noopener" title="Abrir o print"><img src="${esc(u)}" alt="Print da alteração" loading="lazy"></a>${editavel ? `<button type="button" class="avsol-print-x" data-tirar="${esc(sha)}" data-i="${i}" title="Tirar este print">×</button>` : ""}</span>`).join("")}
+    return `<div class="avsol-prints">${urls.map((u, i) => `<span class="avsol-print"><a href="${esc(u)}" target="_blank" rel="noopener" title="Abrir o print"><img src="${esc(u)}" alt="Print da alteração" loading="lazy"></a>${editavel ? `<button type="button" class="avsol-print-x" data-tirar="${esc(sha)}" data-i="${i}" title="Tirar este print"><span class="ico-lixeira" aria-hidden="true"></span></button>` : ""}</span>`).join("")}
       ${editavel && urls.length < 3 ? `<label class="avsol-anexar"><input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden data-print="${esc(sha)}"><i data-lucide="image-plus" style="width:14px;height:14px;"></i> Anexar print</label>` : ""}</div>`;
   }
 
