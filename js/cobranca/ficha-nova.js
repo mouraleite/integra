@@ -131,6 +131,15 @@
   .fn-pago-t em{font-style:normal;font-size:13px;color:var(--fn-ve);letter-spacing:0;}
   .fn-pago .fn-barra{margin-top:6px;}
   .fn-pago small{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:11px;color:var(--fn-tm);}
+  .fn-pago-l{display:flex;align-items:center;gap:12px;margin-top:6px;}
+  .fn-pago-d{flex:none;display:flex;flex-direction:column;gap:1px;font-size:12px;color:var(--fn-tx,#1c2e24);}
+  .fn-pago-d small{display:block;margin:0;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--fn-tm);}
+  .fn-pago-d.is-dir{text-align:right;}
+  .fn-pago .fn-barra.is-grossa{flex:1;height:20px;margin-top:0;}
+  .fn-barra.is-grossa>em{top:50%;transform:translateY(-50%);background:none;padding:0;font-size:11px;}
+  .fn-barra.is-grossa>em.dentro{color:#fff;}
+  .fn-barra.is-grossa>em.fora{color:var(--fn-ve);}
+  .fn-pago-q{text-align:center;margin-top:6px;font-size:11.5px;font-weight:700;color:var(--fn-tm);}
   @media (max-width:700px){.fn-cards4{grid-template-columns:1fr 1fr;}}
   .fn-c4{border:1px solid #e3ece6;border-radius:10px;padding:8px 12px;border-bottom:3px solid var(--fn-ve);}
   .fn-c4 span{display:block;font-size:10px;font-weight:800;color:var(--fn-ve);letter-spacing:.04em;}
@@ -368,9 +377,13 @@
             <div class="fn-c4 is-cz"><span>TOTAL</span><strong>${total}</strong><small>contrato R$ ${esc(num(d.valorTotal))}</small></div>
           </div>
           <div class="fn-pago">
-            <div class="fn-pago-t"><span>JÁ PAGO</span><em>${Math.round(pctValor)}%</em></div>
-            <div class="fn-barra" title="${esc(num(d.valorPago))} de ${esc(num(d.valorTotal))}"><i style="width:${Math.min(100, pctValor).toFixed(1)}%"></i></div>
-            <small><span>${d.pagas.length} de ${total} parcelas · R$ ${esc(num(d.valorPago))} de R$ ${esc(num(d.valorTotal))}</span><span>1º pagamento ${d.primeiro ? esc(br(d.primeiro.data)) : "—"} · último previsto ${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</span></small>
+            <div class="fn-pago-t"><span>JÁ PAGO</span></div>
+            <div class="fn-pago-l">
+              <div class="fn-pago-d"><small>Emissão do contrato</small><b>${d.venda ? esc(d.venda) : "—"}</b></div>
+              <div class="fn-barra is-grossa" title="R$ ${esc(num(d.valorPago))} de R$ ${esc(num(d.valorTotal))}"><i style="width:${Math.min(100, pctValor).toFixed(1)}%"></i><em class="${pctValor >= 12 ? "dentro" : "fora"}" style="${pctValor >= 12 ? "right:calc(" + (100 - Math.min(100, pctValor)).toFixed(1) + "% + 8px)" : "left:calc(" + Math.max(0, pctValor).toFixed(1) + "% + 6px)"}">${Math.round(pctValor)}%</em></div>
+              <div class="fn-pago-d is-dir"><small>Última parcela</small><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>
+            </div>
+            <div class="fn-pago-q">${d.pagas.length} ${d.pagas.length === 1 ? "parcela paga" : "parcelas pagas"} de ${total}</div>
           </div>
         </div>
       </div>`;
