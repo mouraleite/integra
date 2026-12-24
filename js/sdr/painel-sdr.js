@@ -2,15 +2,12 @@
    - Empreendimentos com lote disponível hoje (estoque_comercial: D sem contrato, sem área bruta).
    - Toque no empreendimento: todos os lotes disponíveis, com o preço de tabela do CV (cvdw/unidades, a mesma leitura
      do Dashboard Comercial: ComercialApp.carregarUnidadesCV, guardada por dia).
-   - Toque no lote: a tabela de preço vigente na competência e os planos do CV. Como a API do CV não tem endereço
-     documentado para as tabelas, o Integra tenta os caminhos conhecidos (/api/cvcrm-proxy) e guarda o que respondeu;
-     sem resposta, mostra as séries de pagamento do CV (seriestabeladepreco) e a tabela cadastrada no Integra
-     (Comercial › Tabelas vigentes) para a competência.
+   - Toque no lote: área, preço do CV e a tabela de preço em uso no empreendimento (24/12/2026: tirada das reservas
+     do CV, idtabela e tipo_tabela, na leitura de /api/cv-estoque-rotina; a API do CV não tem endereço de tabelas).
    - Busca de cliente (CPF/CNPJ ou nome): score, veredito e histórico (mesma conta da Black list) e se o produto
      faz sentido para ele agora. */
 (function () {
   const ROOT = "sdr-painel-root";
-  const CH_CV = "integra-sdr-cv-tabelas-caminho";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // 15/12/2026: nome do empreendimento com as iniciais maiúsculas, mas II, III, IV… continuam em algarismo romano.
   const nomeEmp = (t) => String(t || "").toLowerCase().split(/(\s+|-)/).map((w, i) => {
@@ -39,12 +36,6 @@
   // Mesma chave de unidade da leitura do CV (lib/cv-sienge-core.js chaveUnidade).
   const chaveUn = (u) => String(u || "").replace(/^Quadra-Lote:\s*/i, "").replace(/[\s-]+/g, "").toUpperCase();
   const ordemLote = (a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true });
-
-  // Caminhos tentados para as tabelas de preço do CV (o primeiro que devolver uma lista fica guardado).
-  const CAMINHOS_CV = [
-    "/v1/comercial/tabelasdepreco", "/v1/comercial/tabelas-de-preco", "/v1/comercial/tabelas_de_preco", "/v1/comercial/tabelas",
-    "/v1/cadastros/tabelasdepreco", "/v1/cadastros/tabelas-de-preco", "/v1/cvdw/tabelas-de-preco", "/v1/cvdw/tabelas_de_preco", "/v1/cvdw/tabelasdepreco"
-  ];
 
   // Centros de custo do tipo Incorporação (Financeiro › Centros de custo), lidos uma vez.
   let _incorp = null;
@@ -161,6 +152,7 @@
 #${ROOT} .sp-lote.on { border: 2px solid #105436; background: #dcfce7; }
 #${ROOT} .sp-lote .sp-preco { color: #105436; font-weight: 700; }
 #${ROOT} .sp-det { position: sticky; top: 8px; }
+#${ROOT} .sp-tab { margin-top: 10px; } #${ROOT} .sp-tab > b { display: block; font-size: .82rem; color: #0f172a; margin-bottom: 6px; }
 #${ROOT} .sp-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-bottom: 10px; }
 #${ROOT} .sp-kv div span { display: block; font-size: .72rem; color: #64748b; text-transform: uppercase; font-weight: 700; }
 #${ROOT} .sp-kv div strong { font-size: .98rem; color: #0f172a; }
@@ -180,7 +172,7 @@
 
   const App = {
     emps: null, empsErro: "", empSel: "", lotes: null, loteSel: "", qLote: "", kmz: {},
-    tabCv: {}, tabInt: null, cli: null, cliRes: null, cliCarregando: false, sug: [], sugI: -1,
+    tabelasCv: {}, cli: null, cliRes: null, cliCarregando: false, sug: [], sugI: -1,
 
     raiz() { return document.getElementById(ROOT); },
 
@@ -220,6 +212,7 @@
         fetch("/api/cv-estoque?acao=reservas", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       ]);
       const resL = (res && Array.isArray(res.l)) ? res.l : [];
+      this.tabelasCv = (res && res.tabelas && typeof res.tabelas === "object") ? res.tabelas : {};
       const reserv = new Set(resL.map((x) => String(x[6] || "") + "|" + chaveUn(x[8])));
       // Reserva cujo código do empreendimento não é o do Sienge: casa pelo nome do empreendimento.
       const ids = new Set(Object.keys(por));
@@ -313,80 +306,6 @@
         this._cv = m || null;
         this.render();
       }
-    },
-
-    /* Tabelas de preço do CV: tenta os caminhos conhecidos e guarda o que respondeu. */
-    async lerJson(caminho, q) {
-      const qs = Object.keys(q || {}).filter((k) => q[k] != null && q[k] !== "").map((k) => k + "=" + encodeURIComponent(q[k])).join("&");
-      const r = await fetch("/api/cvcrm-proxy" + caminho + (qs ? "?" + qs : ""));
-      let j = null; try { j = await r.json(); } catch (e) {}
-      return { ok: r.ok, status: r.status, j };
-    },
-    listaDe(j) {
-      if (!j) return null;
-      if (Array.isArray(j)) return j;
-      for (const k of ["dados", "data", "tabelas", "tabelasdepreco", "resultados", "itens"]) if (Array.isArray(j[k])) return j[k];
-      return null;
-    },
-    doEmp(item, e) {
-      const s = JSON.stringify(item || {}).toUpperCase();
-      const ids = ["idempreendimento_int", "idempreendimento", "empreendimento_id", "codigointerno", "codigo_interno"].map((k) => item && item[k]).filter((v) => v != null).map(String);
-      if (ids.includes(e.id)) return true;
-      const nomeCurto = norm(String(e.nome).split(" - ").slice(1, -1).join(" - ") || e.nome);
-      return nomeCurto.length > 4 && s.indexOf(nomeCurto) >= 0;
-    },
-    async tabelasCv(e) {
-      if (this.tabCv[e.id]) return this.tabCv[e.id];
-      const out = { tabelas: [], series: [], caminho: "", tentativas: [] };
-      this.tabCv[e.id] = out;
-      let caminhos = CAMINHOS_CV.slice();
-      try { const g = localStorage.getItem(CH_CV); if (g) caminhos = [g].concat(caminhos.filter((c) => c !== g)); } catch (x) {}
-      for (const c of caminhos) {
-        try {
-          const r = await this.lerJson(c, { idempreendimento_int: e.id, pagina: 1, registros_por_pagina: 500 });
-          const l = r.ok ? this.listaDe(r.j) : null;
-          out.tentativas.push(c + " → " + r.status + (l ? " (" + l.length + ")" : ""));
-          if (l && l.length) {
-            out.caminho = c;
-            try { localStorage.setItem(CH_CV, c); } catch (x) {}
-            const doEmp = l.filter((x) => this.doEmp(x, e));
-            out.tabelas = this.vigentes(doEmp.length ? doEmp : []);
-            out.total = l.length;
-            break;
-          }
-        } catch (x) { out.tentativas.push(c + " → erro"); }
-      }
-      if (!out.tabelas.length) {
-        try {
-          const r = await this.lerJson("/v1/comercial/seriestabeladepreco", { pagina: 1, registros_por_pagina: 500 });
-          out.series = (r.ok && this.listaDe(r.j)) || [];
-        } catch (x) {}
-      }
-      console.info("[Painel SDR] tabelas do CV", out.caminho || "nenhum caminho respondeu", out.tentativas);
-      return out;
-    },
-    /* Fica com as tabelas que valem hoje quando o CV manda as datas; sem datas, todas as ativas. */
-    vigentes(l) {
-      const hoje = new Date().toISOString().slice(0, 10);
-      const data = (o, re) => { const k = Object.keys(o || {}).find((x) => re.test(x) && /^\d{4}-\d{2}-\d{2}/.test(String(o[x] || ""))); return k ? String(o[k]).slice(0, 10) : ""; };
-      return l.filter((t) => {
-        if (t && (t.ativo === false || t.ativo === "N" || t.ativa === "N" || /inativ/i.test(String(t.situacao || "")))) return false;
-        const ini = data(t, /inicio|vigencia|validade_de|data_de/i), fim = data(t, /fim|validade_ate|data_ate|termino/i);
-        return (!ini || ini <= hoje) && (!fim || fim >= hoje);
-      });
-    },
-
-    /* Tabela vigente cadastrada no Integra (Comercial › Tabelas vigentes) para a competência. */
-    async tabelaIntegra(e) {
-      if (!this.tabInt) {
-        try { this.tabInt = (await window.DadosEngenharia.tabela("tabelas_vigentes").listar()).filter((d) => d && d.id && String(d.id).charAt(0) !== "_"); } catch (x) { this.tabInt = []; }
-      }
-      const comp = hojeYm();
-      const doEmp = this.tabInt.filter((t) => String(t.enterpriseId || "") === e.id);
-      const doMes = doEmp.find((t) => String(t.competencia || "") === comp);
-      if (doMes) return { t: doMes, mes: true };
-      const ult = doEmp.filter((t) => String(t.competencia || "") <= comp).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia)))[0];
-      return ult ? { t: ult, mes: false } : null;
     },
 
     /** 16/12/2026: uma frase só sobre a origem dos lotes. */
@@ -523,35 +442,14 @@
       setTimeout(() => { B.aba = "cliente"; B.abrir(c); }, 300);
     },
 
-    htmlTabelaCv(cv) {
-      if (!cv) return `<p class="sp-sub">Buscando a tabela no CV…</p>`;
-      const prim = (o) => Object.keys(o || {}).filter((k) => o[k] != null && o[k] !== "" && typeof o[k] !== "object" && !/^(id|cpf|email|telefone)/i.test(k)).slice(0, 14);
-      const arr = (o) => Object.keys(o || {}).find((k) => Array.isArray(o[k]) && o[k].length && typeof o[k][0] === "object");
-      const val = (v, k) => (/valor|preco|taxa|juros|percent|desconto|entrada/i.test(k) && !isNaN(Number(v)) && String(v).trim() !== "") ? (/(taxa|juros|percent)/i.test(k) ? num(v) + "%" : brl(v)) : /^\d{4}-\d{2}-\d{2}/.test(String(v)) ? dataBr(v) : String(v);
-      if (cv.tabelas.length) {
-        return cv.tabelas.slice(0, 5).map((t) => {
-          const nome = t.nome || t.titulo || t.tabela || t.descricao || "Tabela";
-          const ks = prim(t).filter((k) => !/^(nome|titulo|tabela|descricao)$/i.test(k));
-          const a = arr(t);
-          const planos = a ? t[a] : [];
-          const cols = planos.length ? Object.keys(planos[0]).filter((k) => typeof planos[0][k] !== "object").slice(0, 7) : [];
-          return `<div style="margin-bottom:10px;"><b>${esc(nome)}</b>
-            <div class="sp-sub" style="margin:2px 0 6px;">${ks.map((k) => esc(rotulo(k)) + ": " + esc(val(t[k], k))).join(" · ")}</div>
-            ${planos.length ? `<div class="cc-scroll"><table class="cc-table"><thead><tr>${cols.map((k) => `<th>${esc(rotulo(k))}</th>`).join("")}</tr></thead>
-              <tbody>${planos.slice(0, 30).map((p) => `<tr>${cols.map((k) => `<td>${esc(val(p[k], k))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}</div>`;
-        }).join("") + `<p class="sp-sub">Fonte: CV (${esc(cv.caminho)}).</p>`;
-      }
-      return `<div class="sp-nota">ℹ️ O CV não tem tabela vigente para este empreendimento: vale a tabela do Integra abaixo.</div>
-        ${cv.series && cv.series.length ? `<details class="sp-mais"><summary>Séries de pagamento cadastradas no CV (${cv.series.length})</summary>
-          <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Série</th><th>Sigla</th></tr></thead><tbody>${cv.series.slice(0, 30).map((s) => `<tr><td>${esc(s.nome || s.descricao || "—")}</td><td>${esc(s.sigla || "—")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}`;
-    },
-    htmlTabelaIntegra(ti) {
-      if (ti === undefined) return "";
-      if (!ti) return `<p class="sp-sub">Nenhuma tabela cadastrada no Integra para este empreendimento (Comercial › Tabelas vigentes).</p>`;
-      const t = ti.t, P = Array.isArray(t.planos) ? t.planos : [];
-      return `<p class="sp-sub" style="margin:0 0 6px;">Competência <b>${esc(ymBr(t.competencia))}</b>${ti.mes ? "" : " · <span style=\"color:#b45309\">última cadastrada: não há tabela para " + esc(ymBr(hojeYm())) + "</span>"}</p>
-        ${P.length ? `<div class="cc-scroll"><table class="cc-table"><thead><tr><th>Plano</th><th>Entrada mín.</th><th>Parc. entrada</th><th class="is-right">Juros</th><th>Reajuste</th><th class="is-right">Desconto</th></tr></thead>
-          <tbody>${P.map((p) => `<tr><td>${esc(/^\d+$/.test(String(p.plano)) ? p.plano + "x" : p.plano)}${p.intermediarias ? " + interm." : ""}</td><td>${esc(p.entradaMin || "—")}</td><td>${esc(p.parcelamentoEntrada || "—")}</td><td class="is-right">${esc(p.taxaJuros || "—")}</td><td>${esc(p.reajuste || "—")}</td><td class="is-right">${p.descontoOn ? esc(p.descontoPct || "") + "%" : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="sp-sub">Tabela sem planos preenchidos.</p>`}`;
+    /* 24/12/2026: tabela de preço do CV em uso no empreendimento, tirada das reservas (leitura do CV a cada 2 h).
+       O CV não tem endereço de tabelas na API: vale a tabela das reservas mais recentes. */
+    htmlTabelaCv(e) {
+      const l = (this.tabelasCv && this.tabelasCv[e.id]) || [];
+      if (!l.length) return `<div class="sp-nota">Sem reserva recente no CV para este empreendimento: a tabela em uso aparece aqui quando houver.</div>`;
+      return `<div class="sp-tab"><b>Tabela de preço no CV</b>
+        <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Tabela</th><th>Tipo</th><th>Última reserva</th><th class="is-right">Reservas</th></tr></thead>
+        <tbody>${l.map((t, i) => `<tr${i ? ` style="color:#64748b"` : ""}><td>${esc(t.id)}${i ? "" : ` <span class="sp-cair-int">em uso</span>`}</td><td>${esc(t.tipo || "—")}</td><td>${esc(t.data ? dataBr(t.data) : "—")}</td><td class="is-right">${esc(t.qtd)}</td></tr>`).join("")}</tbody></table></div></div>`;
     },
     htmlLote(e) {
       const l = e.lotes.find((x) => x.id === this.loteSel);
@@ -571,6 +469,7 @@
           <div><span>Competência</span><strong>${esc(ymBr(hojeYm()))}</strong></div>
         </div></div>
         ${p && p.bloqueio ? `<div class="sp-aviso">Bloqueado no CV: ${esc(p.bloqueio)}</div>` : ""}
+        ${this.htmlTabelaCv(e)}
         ${window.SdrLoteReserva ? (() => { const LR = window.SdrLoteReserva, sep = LR.separado(e.id, l.nome); return `<div class="sp-lr-btn">${LR.selo(e.id, l.nome)}<button type="button" class="btn ${sep ? "btn-outline" : "btn-primary"}" data-lrsep="${esc(l.nome)}">${sep ? "Ver reserva" : "Separar para um interessado"}</button></div>`; })() : ""}
       </div>`;
     },

@@ -126,6 +126,8 @@ async function rodar(opcoes) {
       // 12/12/2026: cada reserva leva o detalhe (campos do CV sem dados pessoais) e as cores de situação que vierem nela.
       await lerPaginas("/v1/cvdw/reservas", R, (lista) => {
         R.cores = Object.assign(R.cores || {}, Core.coresDasReservas(lista));
+        // 24/12/2026: tabela de preço em uso por empreendimento (Painel do SDR › clique no lote).
+        R.t = Core.juntarTabelas(lista, R.t || {});
         // 15/12/2026: vendas do SDR dos últimos 24 meses (tela SDR › Vendas SDR), na mesma leitura.
         const desdeSdr = (Number(hoje.slice(0, 4)) - 2) + hoje.slice(4, 7) + "-01";
         lista.forEach((x) => { const v = Core.compactarVendaSdr(x, desdeSdr); if (v) (R.v = R.v || []).push(v); });
@@ -137,9 +139,9 @@ async function rodar(opcoes) {
     if (R.feito) {
       // 24/12/2026: as situações do workflow só são lidas se sobrar tempo; senão ficam para a próxima rodada.
       if ((!L.workflow || L.workflow.dia !== hoje) && Date.now() < fim - 8000) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
-      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, tabelas: Core.fecharTabelas(R.t || {}), workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
       log.emAndamento = R.l.length; log.em = agora.toISOString();
-      R.l = []; R.v = [];
+      R.l = []; R.v = []; R.t = {};
     }
     log.etapa = "reservas";
     if (!R.feito || o.parte === "reservas" || Date.now() > fim - 10000) { await salvar(); return log; }
