@@ -506,6 +506,13 @@
     return B.snapLista(linhas.map((l) => B.snapDoc(l.chave.slice(prefixo.length), l.valor)));
   }
 
+  // Filtro do tempo real para as chaves pedidas (só chaves simples: letras, números, _ - / .).
+  function filtroChaves(alvo) {
+    const lista = [...alvo];
+    if (!lista.length || lista.some((c) => !/^[\w\-\/.]+$/.test(String(c)))) return {};
+    return { filter: lista.length === 1 ? "chave=eq." + lista[0] : "chave=in.(" + lista.join(",") + ")" };
+  }
+
   // Escuta mudanças em chaves de configuracoes. cb(chave, valorDoFront). Devolve função para parar.
   function ouvirConfiguracao(chaves, cb) {
     const alvo = new Set([].concat(chaves));
@@ -514,7 +521,9 @@
     prepararRealtime().then(() => {
       if (!vivo) return;
       canal = sb().channel("configuracoes-" + Math.random().toString(36).slice(2))
-        .on("postgres_changes", { event: "*", schema: "public", table: "configuracoes" }, (p) => {
+        // 24/12/2026: o banco filtra pela chave antes de enviar (antes chegava toda gravação da tabela e o
+        // navegador descartava). Com várias chaves usa "in"; a conferência abaixo continua como segurança.
+        .on("postgres_changes", Object.assign({ event: "*", schema: "public", table: "configuracoes" }, filtroChaves(alvo)), (p) => {
           const linha = p.new && p.new.chave ? p.new : p.old;
           if (!linha || !alvo.has(linha.chave)) return;
           cacheGlobal.p = null;
