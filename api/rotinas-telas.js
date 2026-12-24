@@ -194,11 +194,11 @@ async function handler(req, res) {
 module.exports = function (req, res) {
   const RS = require("../lib/rotinas-saude");
   const rotina = String((req.query && req.query.rotina) || "caixa");
-  if (RS.ehCron(req)) return RS.rodarComRegistro("rotinas-telas?rotina=" + rotina, handler, req, res);
+  if (RS.ehCron(req)) return RS.rodarComRegistro("rotinas-telas?rotina=" + rotina, handler, req, res, { limiteMs: 300000 });
   // A caução disparada pela rotina da manhã (senha interna) fica registrada na Saúde das rotinas; a simulação não.
   const q = req.query || {};
   if (rotina === "caucao" && cronAutorizado(req) && q.simular !== "1" && q.simular !== "true") {
-    return RS.rodarComRegistro("caucao-batimento", handler, req, res);
+    return RS.rodarComRegistro("caucao-batimento", handler, req, res, { limiteMs: 300000 });
   }
   return handler(req, res);
 };

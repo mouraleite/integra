@@ -250,7 +250,7 @@ module.exports = async function handler(req, res) {
   const RS = require("../lib/rotinas-saude");
   // 24/12/2026: as rotinas disparadas pela rotina da manhã (senha interna, sem o agendador) também ficam registradas.
   const chaveRS = RS.chaveDe(nome, busca);
-  if (RS.ehCron(req) || (RS.INTERNAS[chaveRS] && bearerCron(req))) return RS.rodarComRegistro(chaveRS, fn, req, res);
+  if (RS.ehCron(req) || (RS.INTERNAS[chaveRS] && bearerCron(req))) return RS.rodarComRegistro(chaveRS, fn, req, res, { limiteMs: 60000 });
   return fn(req, res);
 };
 

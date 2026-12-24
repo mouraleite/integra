@@ -733,7 +733,8 @@ async function dispararCaucao(req) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 2500);
   try {
-    await fetch(`${originFromReq(req)}/api/caucao-batimento`, {
+    // 24/12/2026: a leitura em massa da caução passa de 60 s; roda no servidor de 5 min (mesmo código e trava).
+    await fetch(`${originFromReq(req)}/api/rotinas-telas?rotina=caucao`, {
       headers: { Authorization: req.headers.authorization || "" },
       signal: ctrl.signal
     });
@@ -979,8 +980,17 @@ function linhasDoExtrato(res) {
   return [];
 }
 
-async function siengeFetchOnce(url) {
-  const res = await fetch(url, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" } });
+async function siengeFetchOnce(url, ate) {
+  // 24/12/2026: com "ate" (horário limite), a consulta é cancelada antes de a Vercel derrubar a função aos 60 s.
+  const resta = ate ? ate - Date.now() : 0;
+  if (ate && resta < 3000) { const e = new Error("Sienge: sem tempo nesta rodada"); e.prazo = true; throw e; }
+  let res;
+  try {
+    res = await fetch(url, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }, signal: ate ? AbortSignal.timeout(resta) : undefined });
+  } catch (e) {
+    if (ate && (e.name === "TimeoutError" || e.name === "AbortError")) { const x = new Error("Sienge demorou demais (rodada encerrada)"); x.prazo = true; throw x; }
+    throw e;
+  }
   if (!res.ok) {
     const err = new Error("Sienge " + res.status);
     err.status = res.status;
@@ -1894,24 +1904,26 @@ function vrItensDoIncome(rows, ini, fim) {
   return out;
 }
 
-async function vrIncome(s, e, companyId, depth) {
+async function vrIncome(s, e, companyId, depth, ate) {
   const url = `${SIENGE_BULK_BASE}/bulk-data/v1/income?startDate=${encodeURIComponent(s)}&endDate=${encodeURIComponent(e)}`
     + `&selectionType=D&correctionIndexerId=0&correctionDate=2022-01-01&companyId=${encodeURIComponent(companyId)}`;
   try {
-    const res = await siengeFetchOnce(url);
+    const res = await siengeFetchOnce(url, ate);
     return (res && res.data) || (Array.isArray(res) ? res : []);
   } catch (err) {
     const status = Number(err && err.status);
     if (status === 404) return [];
+    if (err && err.prazo) throw err;
     if (status === 429 && depth < 4) {
+      if (ate && Date.now() + 3000 * (depth + 1) > ate - 3000) { const x = new Error("Sienge 429 sem tempo nesta rodada"); x.prazo = true; throw x; }
       await new Promise((r) => setTimeout(r, 3000 * (depth + 1)));
-      return vrIncome(s, e, companyId, depth + 1);
+      return vrIncome(s, e, companyId, depth + 1, ate);
     }
     if (status !== 507 || depth > 6 || s >= e) throw err;
     const dias = Math.round((parseIso(e) - parseIso(s)) / 86400000);
     const m = shiftDays(s, Math.floor(dias / 2));
-    const left = await vrIncome(s, m, companyId, depth + 1);
-    const right = await vrIncome(shiftDays(m, 1), e, companyId, depth + 1);
+    const left = await vrIncome(s, m, companyId, depth + 1, ate);
+    const right = await vrIncome(shiftDays(m, 1), e, companyId, depth + 1, ate);
     return left.concat(right);
   }
 }
@@ -1962,9 +1974,12 @@ async function valorReceberHandler(req, res) {
       const cid = st.empresas[st.ei];
       const f = fatias[st.fi];
       try {
-        const rows = await vrIncome(f.s, f.e, cid, 0);
+        // Cada consulta termina até 50 s do início, para sobrar tempo de gravar o estado e chamar a próxima passada.
+        const rows = await vrIncome(f.s, f.e, cid, 0, started + 50000);
         itens = itens.concat(vrItensDoIncome(rows, st.ini, st.fim));
       } catch (e) {
+        // Sem tempo: a mesma fatia é lida de novo na próxima passada (não conta como falha nem pula a fatia).
+        if (e && e.prazo) break;
         st.falhas = (st.falhas || 0) + 1;
         console.warn("[valor-receber]", cid, f.s, e && e.message);
       }
