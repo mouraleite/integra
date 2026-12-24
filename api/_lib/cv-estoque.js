@@ -139,8 +139,13 @@ async function rodar(opcoes) {
     if (R.feito) {
       // 24/12/2026: as situações do workflow só são lidas se sobrar tempo; senão ficam para a próxima rodada.
       if ((!L.workflow || L.workflow.dia !== hoje) && Date.now() < fim - 8000) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
-      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, tabelas: Core.fecharTabelas(R.t || {}), workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
+      const tabelasRes = Core.fecharTabelas(R.t || {});
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, tabelas: tabelasRes, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
       log.emAndamento = R.l.length; log.em = agora.toISOString();
+      // 24/12/2026: descoberta (só leitura) de onde o CV guarda as séries de pagamento de uma tabela; uma vez por dia.
+      if ((!L.seriesDiag || L.seriesDiag !== hoje) && Date.now() < fim - 12000) {
+        try { await diagnosticoSeries(tabelasRes, fim, o); L.seriesDiag = hoje; } catch (e) { log.erroSeries = e.message; }
+      }
       R.l = []; R.v = []; R.t = {};
     }
     log.etapa = "reservas";
@@ -177,6 +182,45 @@ async function rodar(opcoes) {
   }
   await salvar();
   return Object.assign(log, { etapa: "unidades" });
+}
+
+/* 24/12/2026: a documentação do CV não estava acessível. Testa (só GET) os endereços prováveis das séries de pagamento
+   de uma tabela de preço e grava em comercial/cv_series_diag apenas o status e os NOMES dos campos de cada resposta. */
+const CAMINHOS_SERIES = [
+  ["/v1/comercial/seriestabeladepreco", (id) => ({ idtabela: id })],
+  ["/v1/comercial/tabelasdepreco/{id}", null],
+  ["/v1/cadastros/tabelasdepreco/{id}", null],
+  ["/v1/comercial/tabelas-de-preco/{id}", null],
+  ["/v1/comercial/tabelasdepreco/{id}/series", null],
+  ["/v1/cvdw/tabelasdepreco", (id) => ({ idtabela: id })]
+];
+function camposDe(j, prof) {
+  const out = new Set();
+  const ver = (x, pre, n) => {
+    if (n > (prof || 3) || x == null || typeof x !== "object") return;
+    if (Array.isArray(x)) { if (x.length) ver(x[0], pre.replace(/\.$/, "") + "[].", n + 1); return; }
+    Object.keys(x).slice(0, 80).forEach((k) => { out.add(pre + k); ver(x[k], pre + k + ".", n + 1); });
+  };
+  ver(j, "", 0);
+  return Array.from(out).slice(0, 200);
+}
+async function diagnosticoSeries(tabelas, fim, o) {
+  const req = (o && o.cv) || cvRequest;
+  let id = "";
+  Object.values(tabelas || {}).forEach((l) => { const t = (l || [])[0]; if (t && (!id || String(t.data) > id.split("|")[1])) id = t.id + "|" + t.data; });
+  id = id.split("|")[0];
+  if (!id) return;
+  const res = [];
+  for (const [c, q] of CAMINHOS_SERIES) {
+    if (Date.now() > fim - 6000) break;
+    const caminho = c.replace("{id}", encodeURIComponent(id));
+    try {
+      const r = await req(caminho, q ? q(id) : {}, { timeoutMs: 8000 });
+      const lista = r.json && (Array.isArray(r.json) ? r.json : r.json.dados || r.json.data);
+      res.push({ caminho: c, status: r.status, qtd: Array.isArray(lista) ? lista.length : null, campos: r.status < 300 ? camposDe(r.json) : [] });
+    } catch (e) { res.push({ caminho: c, erro: String(e.message || e).slice(0, 120) }); }
+  }
+  await (o.gravar || gravarDoc)("cv_series_diag", { em: new Date().toISOString(), idtabela: id, res });
 }
 
 /* 12/12/2026: situações do workflow de reservas (ordem e cor). A documentação do CV não estava acessível: tenta os
@@ -444,3 +488,4 @@ module.exports.atualizar = atualizar;
 module.exports.aoVivo = aoVivo;
 module.exports.disponiveisDe = disponiveisDe;
 module.exports.podeReservas = podeReservas;
+module.exports.diagnosticoSeries = diagnosticoSeries;

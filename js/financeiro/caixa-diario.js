@@ -22,6 +22,34 @@ function caixaDiaUtil(iso, passo) {
   return d;
 }
 
+/* 24/12/2026: fluxo diário para o app de gestão (Saldo caixa › empresa): de hoje até "dias" dias, só dias com
+   movimento (e hoje), com até 15 itens por dia (os maiores) e o resto numa linha "Outros". Estimativas de repasse ou
+   distribuição (e de lucro recebido) levam a marca "est". Formato: { d, e, s, saldo, it: [[lado, descrição, valor, marca]] }. */
+function caixaDiasFoto(linhas, hoje, dias) {
+  const fim = caixaAddDays(hoje, dias == null ? 60 : dias);
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const desc = (it, lado) => String((lado === "e" ? (it.cliente || it.credor || it.historico) : (it.credor || it.cliente || it.historico)) || it.documento || (lado === "e" ? "Recebimento" : "Pagamento")).replace(/\s+/g, " ").trim().slice(0, 70);
+  const marca = (it) => (it.estimativa || it.natureza === "estimativa" || /^Estimativa/i.test(String(it.credor || it.cliente || "")) ? "est" : "");
+  const out = [];
+  (linhas || []).forEach((l) => {
+    const d = l && l.d;
+    if (!d || d.date < hoje || d.date > fim) return;
+    const itens = [];
+    (d.itens || []).forEach((it) => { const v = Number(it.valor) || 0; if (Math.abs(v) >= 0.005) itens.push(["e", desc(it, "e"), r2(v), marca(it)]); });
+    (d.pagarItens || []).forEach((it) => { const v = Number(it.valor) || 0; if (Math.abs(v) >= 0.005) itens.push(["s", desc(it, "s"), r2(v), marca(it)]); });
+    if (!itens.length && d.date !== hoje) return;
+    itens.sort((a, b) => Math.abs(b[2]) - Math.abs(a[2]));
+    const it = itens.slice(0, 15);
+    const resto = itens.slice(15);
+    ["e", "s"].forEach((lado) => {
+      const r = resto.filter((x) => x[0] === lado);
+      if (r.length) it.push([lado, "Outros (" + r.length + ")", r2(r.reduce((t, x) => t + x[2], 0)), ""]);
+    });
+    out.push({ d: d.date, e: r2(l.entrar), s: r2(l.sair), saldo: r2(l.acum), it });
+  });
+  return out;
+}
+
 function caixaMoney(v) {
   return (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -3828,6 +3856,7 @@ const FluxoCaixaDiarioApp = {
       par: a.par,
       resgates: a.plano.map((r) => ({ dia: r.dia, valor: r.valor, fim: r.fim, uteis: r.uteis, falta: r.falta || 0 })),
       semSaldo: a.semSaldo,
+      dias: caixaDiasFoto(proj.linhas, hoje, 60),
       erro: app.error || ""
     };
   },
@@ -3864,7 +3893,8 @@ const FluxoCaixaDiarioApp = {
       diasComp: resumo.diasComp || 0,
       resgates: resumo.resgates || [],
       semSaldo: resumo.semSaldo || null,
-      contas: resumo.listaContas || []
+      contas: resumo.listaContas || [],
+      dias: resumo.dias || []
     };
     try {
       await D.gravarConfig(String(resumo.companyId), foto, {}, CI.COLECAO_FOTO);

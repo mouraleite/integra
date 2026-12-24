@@ -9,13 +9,15 @@
  *   resgates previstos. A data da projeção aparece na tela.
  * - Aplicações: extrato das contas de investimento nos últimos 12 meses (/bulk-data/v1/bank-movement), classificado
  *   como no Integra (js/financeiro/caixa-indicadores.js): rendimento, IR/IOF, ganho líquido e % do CDI (BCB 4391).
+ * - Fluxo diário (24/12/2026): pagamentos e recebimentos dia a dia dos próximos 60 dias, com as estimativas de
+ *   repasse e distribuição, da mesma foto (foto.dias, js/financeiro/caixa-diario.js caixaDiasFoto).
  * Só leitura (Sienge pelo /api/sienge-proxy).
  */
 (function () {
   "use strict";
 
   const est = {
-    raiz: null, aba: "caixa", carregando: false, erro: "", fotos: null, vivo: {}, vivoEm: "", aberta: "",
+    raiz: null, aba: "caixa", carregando: false, erro: "", fotos: null, vivo: {}, vivoEm: "", aberta: "", diasAbertos: {},
     apl: { carregando: false, erro: "", dados: null, passo: "" }, aplAberta: ""
   };
   const CHAVE_APL = "cx2_aplicacoes_v2";
@@ -233,6 +235,28 @@
     return `<div class="cx2-fluxo"><div class="cx2-fluxo-tit">Fluxo operacional</div>${L.join("")}<small class="cx2-quando${e.velha ? " velha" : ""}">${e.velha ? "⚠ Não é de hoje. " : ""}${quando}</small></div>`;
   }
 
+  /* 24/12/2026: fluxo diário (pagamentos e recebimentos por dia, com as estimativas de repasse e distribuição),
+     da mesma projeção do Fluxo de caixa diário do Integra (foto.dias). */
+  function diasHtml(e) {
+    const f = e.f, dias = Array.isArray(f.dias) ? f.dias : null;
+    if (!dias) return `<div class="cx2-dias"><div class="cx2-fluxo-tit">Fluxo diário</div><p class="cx2-dias-vazio">Aparece na próxima atualização do caixa (7h, 11h e 15h).</p></div>`;
+    if (!dias.length) return `<div class="cx2-dias"><div class="cx2-fluxo-tit">Fluxo diário</div><p class="cx2-dias-vazio">Sem pagamentos ou recebimentos previstos nos próximos 60 dias.</p></div>`;
+    const sem = dias.find((d) => num(d.saldo) < 0);
+    const abertos = est.diasAbertos[f.companyId] || {};
+    const sd = (d) => { const w = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(d + "T12:00:00").getDay()]; return w + " " + dataBr(d).slice(0, 5); };
+    return `<div class="cx2-dias"><div class="cx2-fluxo-tit">Fluxo diário · próximos 60 dias</div>
+      ${sem ? `<p class="cx2-msg ruim"><b>Saldo negativo em ${dataBr(sem.d)}</b>O saldo do dia fica em ${brl(sem.saldo)}.</p>` : ""}
+      <div class="cx2-dias-cab"><span>Dia</span><span>Entra</span><span>Sai</span><span>Saldo</span></div>
+      ${dias.map((d) => {
+        const ab = !!abertos[d.d];
+        const temEst = (d.it || []).some((x) => x[3] === "est");
+        const itens = ab ? `<div class="cx2-dia-it">${(d.it || []).map((x) => `<div class="cx2-it ${x[0] === "e" ? "ent" : "sai"}"><span>${esc(x[1])}${x[3] === "est" ? ` <em class="cx2-est">Estimativa</em>` : ""}</span><b>${x[0] === "e" ? "+" : "−"} ${curto(x[2])}</b></div>`).join("") || `<p class="cx2-dias-vazio">Sem movimento.</p>`}</div>` : "";
+        return `<div class="cx2-dia${ab ? " aberto" : ""}${num(d.saldo) < 0 ? " neg" : ""}"><button type="button" class="cx2-dia-b" data-cx2-dia="${esc(f.companyId)}|${esc(d.d)}">
+          <span class="cx2-dia-d">${esc(sd(d.d))}${temEst ? ` <em class="cx2-est" title="Estimativa de repasse ou distribuição">E</em>` : ""}</span>
+          <span class="ent">${num(d.e) ? curto(d.e) : "—"}</span><span class="sai">${num(d.s) ? curto(d.s) : "—"}</span><span class="${num(d.saldo) < 0 ? "neg" : ""}">${curto(d.saldo)}</span></button>${itens}</div>`;
+      }).join("")}</div>`;
+  }
+
   function contasHtml(lista, titulo, todas) {
     if (!lista.length) return "";
     const tot = lista.filter((c) => todas || c.ligada).reduce((s, c) => s + c.agora, 0);
@@ -246,6 +270,7 @@
     const cor = { risco: "ruim", atencao: "atencao", aplicar: "ok", ok: "ok" }[e.sit];
     const corpo = aberta ? `<div class="cx2-emp-corpo">
         ${fluxoHtml(e)}
+        ${diasHtml(e)}
         ${contasHtml(e.contas.filter((c) => c.tipo !== "investimento" && c.tipo !== "mutuo"), "Conta corrente")}
         ${contasHtml(e.contas.filter((c) => c.tipo === "investimento"), "Investimento")}
         ${contasHtml(e.contas.filter((c) => c.tipo === "mutuo").map((c) => Object.assign({}, c, { ligada: false })), "Mútuo (fora do caixa)", true)}
@@ -361,6 +386,12 @@
       pintar();
       const alvo = raiz.querySelector(`.cx2-emp-b[data-cx2-emp="${CSS.escape(k)}"]`);
       if (alvo && doAviso) alvo.scrollIntoView({ block: "start", behavior: "smooth" });
+    }; });
+    raiz.querySelectorAll("[data-cx2-dia]").forEach((b) => { b.onclick = () => {
+      const [emp, dia] = b.getAttribute("data-cx2-dia").split("|");
+      const m = est.diasAbertos[emp] = est.diasAbertos[emp] || {};
+      m[dia] = !m[dia];
+      pintar();
     }; });
     raiz.querySelectorAll("[data-cx2-apl]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-cx2-apl"); est.aplAberta = est.aplAberta === k ? "" : k; pintar(); }; });
     const at = raiz.querySelector("#cx2-apl-atualizar");

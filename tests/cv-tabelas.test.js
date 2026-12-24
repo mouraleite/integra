@@ -15,3 +15,16 @@ test("tabela em uso por empreendimento vem das reservas, a mais recente primeiro
   assert.ok(!f["901"]);
   assert.ok(!JSON.stringify(f).includes("cpf"));
 });
+
+test("descoberta das séries: só GET, grava status e nomes de campos, nunca valores", async () => {
+  const E = require("../api/_lib/cv-estoque");
+  const chamadas = []; let gravado = null;
+  const cv = async (c, q) => { chamadas.push(c); return c.includes("seriestabeladepreco") ? { status: 200, json: { dados: [{ idserie: 1, nome: "Mensal", valor: 999 }] } } : { status: 404, json: null }; };
+  await E.diagnosticoSeries({ "900": [{ id: "11", data: "2026-12-20" }], "901": [{ id: "7", data: "2026-12-01" }] }, Date.now() + 60000, { cv, gravar: async (d, v) => { gravado = { d, v }; } });
+  assert.strictEqual(gravado.d, "cv_series_diag");
+  assert.strictEqual(gravado.v.idtabela, "11");
+  const ok = gravado.v.res.find((r) => r.status === 200);
+  assert.ok(ok.campos.includes("dados[].nome"));
+  assert.ok(!JSON.stringify(gravado.v).includes("999") && !JSON.stringify(gravado.v).includes("Mensal"));
+  assert.ok(chamadas.every((c) => c.startsWith("/v1/")));
+});
