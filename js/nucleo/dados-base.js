@@ -339,6 +339,19 @@
   }
 
   // Lê tudo de uma consulta do Supabase em páginas (o padrão da API é devolver no máximo 1000 linhas).
+  // 24/12/2026: leituras iguais feitas AO MESMO TEMPO (várias partes da tela pedindo a mesma lista) dividem uma só
+  // ida ao banco. Nada fica guardado: terminou a leitura, a próxima busca de novo. O primeiro recebe a resposta e
+  // quem entrou junto recebe uma cópia, para ninguém mexer na lista do outro.
+  const emAndamento = new Map();
+  function juntarPedidos(chave, ler) {
+    const atual = emAndamento.get(chave);
+    if (atual) return atual.then((r) => { try { return structuredClone(r); } catch (e) { return JSON.parse(JSON.stringify(r)); } });
+    const p = Promise.resolve().then(ler);
+    emAndamento.set(chave, p);
+    p.then(() => emAndamento.delete(chave), () => emAndamento.delete(chave));
+    return p;
+  }
+
   async function lerTudo(montar, pagina) {
     const tam = pagina || 1000;
     const todas = [];
@@ -353,6 +366,6 @@
   }
 
   return { paraLinha: paraLinha, paraObjeto: paraObjeto, paraBanco: paraBanco, doBanco: doBanco, paraMs: paraMs,
-           snapDoc: snapDoc, snapLista: snapLista, lerTudo: lerTudo, novoId: novoId, numeroSePuder: numeroSePuder,
+           snapDoc: snapDoc, snapLista: snapLista, lerTudo: lerTudo, juntarPedidos: juntarPedidos, novoId: novoId, numeroSePuder: numeroSePuder,
            caminhoStorage: caminhoStorage, urlStorage: urlStorage, chaveStorage: chaveStorage, configurarStorage: configurarStorage };
 });

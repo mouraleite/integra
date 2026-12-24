@@ -44725,6 +44725,14 @@ window.deleteNexFollowupSelected = async function() {
 window.viewNexPdf = async function(id) {
   let ctx = window.nexFindItem(id);
   if (!ctx.item) ctx = await window.nexResolveItem(id);
+  // A lista geral vem sem o texto: busca as cartas do cliente (com o texto) antes de dizer que não há PDF.
+  if (ctx.item && !ctx.item.html && ctx.customerId) {
+    try {
+      const items = await window.loadNexHistory(ctx.customerId, ctx.saleId);
+      const cheio = (items || []).find(x => String(x.id) === String(id) && x.html);
+      if (cheio) ctx = { ...ctx, items: items, item: cheio };
+    } catch (e) { console.warn("[NEX] texto da carta", e); }
+  }
   if (!ctx.item || !ctx.item.html) {
     alert("Não há PDF armazenado desta NEX. Gere novamente se precisar do documento.");
     return;
@@ -44809,8 +44817,10 @@ window.hydrateNexHistoryBag = async function() {
   if (!window.DadosCobranca) return;
   window._nexBagHydratePromise = (async () => {
   try {
-    // Supabase: todas as cartas, remontadas em docs "<cliente>_<título>" (d.id) com items[] (com html, que fica só na memória).
-    const docsNex = await window.DadosCobranca.listarNex();
+    // Supabase: todas as cartas, remontadas em docs "<cliente>_<título>" (d.id) com items[]. 24/12/2026: sem o texto
+    // (html, cerca de 100 MB no total). Quem precisa do texto busca as cartas do cliente (loadNexHistory / viewNexPdf),
+    // e a gravação (DadosCobranca.salvarNex) mantém o texto já salvo das cartas que chegam sem ele.
+    const docsNex = await window.DadosCobranca.listarNex({ semHtml: true });
     let bag = {};
     try { bag = JSON.parse(localStorage.getItem("crm_nex_history") || "{}") || {}; } catch (e) { bag = {}; }
     window._nexHistory = window._nexHistory || {};

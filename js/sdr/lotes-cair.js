@@ -113,7 +113,7 @@
     if (!Array.isArray(clientes) || !clientes.length) return { grupos: [], semDados: true };
     const nex = {};
     try {
-      const docs = w.DadosCobranca && typeof w.DadosCobranca.listarNex === "function" ? await w.DadosCobranca.listarNex() : [];
+      const docs = w.DadosCobranca && typeof w.DadosCobranca.listarNex === "function" ? await w.DadosCobranca.listarNex({ semHtml: true }) : []; // sem o texto das cartas (pesado; a fila não usa)
       (docs || []).forEach((d) => {
         (Array.isArray(d && d.items) ? d.items : []).forEach((it) => {
           const t = tituloDe(it.titulo || d.titulo || d.saleId || String(d.id || "").split("_")[1]);

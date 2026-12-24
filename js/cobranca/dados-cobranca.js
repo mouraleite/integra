@@ -70,7 +70,10 @@
   }
 
   // { <customerId>: [notas] } de todos os clientes (substitui o getDocs dos shards na carga inicial).
-  async function lerTodasNotas(tipo) {
+  function lerTodasNotas(tipo) {
+    return B.juntarPedidos("notas-todas|" + tipo, () => lerTodasNotasAgora(tipo));
+  }
+  async function lerTodasNotasAgora(tipo) {
     const cfg = NOTAS[tipo];
     const linhas = await B.lerTudo(() => sb().from(cfg.mapa.tabela).select("*")
       .order("customer_id", { ascending: true }).order("date", { ascending: true }).order("id", { ascending: true }));
@@ -197,6 +200,14 @@
       if (!l.titulo) l.titulo = tit;
       return l;
     });
+    // 24/12/2026: as telas podem ter a carta sem o texto (a lista geral vem sem o html, que é pesado). A gravação
+    // troca as cartas do doc inteiras, então carta sem texto recebe aqui o texto que já está no banco: nunca se perde.
+    const semTexto = itens.filter((l) => !l.html).map((l) => String(l.item_id));
+    if (semTexto.length) {
+      const atuais = checar(await sb().from(M.nex_letters.tabela).select("item_id, html").eq("doc_id", docId).in("item_id", semTexto)) || [];
+      const textoDe = new Map(atuais.filter((a) => a.html).map((a) => [String(a.item_id), a.html]));
+      itens.forEach((l) => { if (!l.html && textoDe.has(String(l.item_id))) l.html = textoDe.get(String(l.item_id)); });
+    }
     const r = await sb().rpc("salvar_nex_letters", { p_doc_id: docId, p_customer_id: cid, p_titulo: tit, p_itens: itens });
     return (checar(r) || []).map(cartaParaItem);
   }

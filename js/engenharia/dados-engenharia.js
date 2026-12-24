@@ -208,8 +208,11 @@
 
   // Unidades no formato units[] (camelCase). opcoes.enterpriseId: só um empreendimento;
   // opcoes.colunas: select reduzido (ex.: "id, enterprise_id, pmp3m, extra").
-  async function listarUnidadesEstoque(opcoes) {
+  function listarUnidadesEstoque(opcoes) {
     const o = opcoes || {};
+    return B.juntarPedidos("estoque|" + (o.colunas || "*") + "|" + (o.enterpriseId == null ? "" : o.enterpriseId), () => listarUnidadesEstoqueAgora(o));
+  }
+  async function listarUnidadesEstoqueAgora(o) {
     const linhas = await B.lerTudo(() => {
       let q = sb().from(M.estoque_comercial.tabela).select(o.colunas || "*");
       if (o.enterpriseId != null) q = q.eq("enterprise_id", String(o.enterpriseId));

@@ -142,7 +142,11 @@ const UsuariosOnline = {
     const emailPessoa = String(pessoa.email || u.email || "").toLowerCase();
     const conta = String(u._emailConta || u.email || "").toLowerCase();
     const ref = this.presenceId(u);
-    const remotas = await this.sessoesGravadas(ref);
+    // 24/12/2026: o histórico de sessões é lido do banco no 1º sinal e a cada 10 sinais (para juntar o de outras
+    // abas da mesma pessoa); nos demais a aba usa a lista que ela mesma gravou por último (sem ler antes de gravar).
+    this._sinais = (this._sinais || 0) + 1;
+    let remotas = this._sessoesMem && this._sessoesRef === ref && this._sinais % 10 !== 1 ? this._sessoesMem : null;
+    if (!remotas) remotas = await this.sessoesGravadas(ref);
     const payload = {
       email: emailPessoa,
       name: pessoa.name || u.name || "",
@@ -161,7 +165,9 @@ const UsuariosOnline = {
     if (remotas) payload.sessoes = this.montarSessoes(remotas, stamp, false);
     try {
       await fb.t.gravar(ref, payload, { merge: true });
+      if (payload.sessoes) { this._sessoesMem = payload.sessoes; this._sessoesRef = ref; }
     } catch (e) {
+      this._sessoesMem = null;
       console.warn("[usuarios-online] sinal não gravado:", e);
     }
   },
@@ -194,6 +200,8 @@ const UsuariosOnline = {
     const u = this.user;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this._sessoesMem = null;
+    this._sinais = 0;
     if (!u || !u.email) return;
     let since = 0;
     try { since = Number(localStorage.getItem(this.storeKey("since"))) || 0; } catch (e) {}
