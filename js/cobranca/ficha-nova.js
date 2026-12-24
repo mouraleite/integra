@@ -147,6 +147,9 @@
   .fn-perfil b{display:block;font-size:13px;color:var(--fn-ve);margin-top:2px;}
   .fn-perfil small{color:var(--fn-tm);font-size:11px;}
   .fn-gv-box{padding:12px 14px 14px;}
+  .fn-card-h .fn-ver-calc{opacity:1;display:inline-flex;align-items:center;gap:4px;border:1px solid #cfe3d8;border-radius:999px;padding:3px 10px;font-weight:800;color:var(--fn-ve);background:#f3f8f5;}
+  .fn-card-h .fn-ver-calc:hover{background:var(--fn-ve);color:#fff;}
+  .fn-card-h .fn-ver-calc svg{width:13px;height:13px;margin:0;vertical-align:0;}
   .fn-gv{text-align:center;}
   .fn-gv-arco{position:relative;width:100%;max-width:200px;margin:0 auto;}
   .fn-gv svg{width:100%;display:block;}
@@ -368,9 +371,12 @@
       const FX = [[299, "#c0392b", "Risco alto"], [449, "#e08e0b", "Atenção"], [649, "#1d4ed8", "Regular"], [799, "#0f9488", "Bom"], [Infinity, "#2f855a", "Excelente"]];
       const fx = pts == null ? null : FX.find((f) => pts <= f[0]);
       const rot = d.scoreRot || (fx ? fx[2] : "");
+      // O botão segue a mesma regra da aba Score Interno (advogado e terceirizado não veem).
+      const bScore = document.querySelector('button[data-target="ficha-score"]');
+      const podeCalc = !!document.getElementById("ficha-score") && !(bScore && bScore.style.display === "none");
       const c = d.cad || {};
       return `<div class="fn-card">
-        <div class="fn-card-h is-cl"><span>${ic("gauge")} Score</span></div>
+        <div class="fn-card-h is-cl"><span>${ic("gauge")} Score</span>${podeCalc ? `<button type="button" class="fn-ver-calc" onclick="FichaNova.ir('score')" title="Abre o Score Interno com o racional do cálculo">${ic("calculator")} Ver cálculo</button>` : ""}</div>
         <div class="fn-gv-box">${velocimetro(pts == null ? null : pts / 10, { cor: fx ? fx[1] : "#94a3b8", texto: pts == null ? "sem score" : pts + " pts", rotulo: rot, extremos: ["0", "1000"] })}
           ${c.perfil ? `<div class="fn-gv-perfil"><span>PERFIL</span><b>${esc(c.perfil)}</b>${c.perfilSub ? `<small>${esc(c.perfilSub)}</small>` : ""}</div>` : ""}
         </div>
@@ -604,10 +610,11 @@
       const cad = (id) => { if (typeof window.switchFichaTab === "function") window.switchFichaTab(id); const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
       if (window.FichaModelo) window.FichaModelo._forcarAte = 0;
       const view = document.getElementById("view-customer-details");
-      if (onde === "cadastro" || onde === "anexos") {
+      if (onde === "cadastro" || onde === "anexos" || onde === "score") {
         // Modelo novo: o bloco de cadastro antigo fica escondido; aqui ele aparece até "‹ Voltar à ficha nova".
+        // "score" abre a aba Score Interno, com o racional completo do cálculo.
         if (view) view.classList.add("fn-ver-cadastro");
-        cad(onde === "anexos" ? "ficha-anexos" : "ficha-cadastro");
+        cad(onde === "anexos" ? "ficha-anexos" : onde === "score" ? "ficha-score" : "ficha-cadastro");
         if (window.FichaModelo) window.FichaModelo.aplicar(false);
         return;
       }
