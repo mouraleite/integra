@@ -346,7 +346,7 @@
       const parc = ((t && t.installments) || []).slice();
       parc.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')) || (Number(a.installmentId) || 0) - (Number(b.installmentId) || 0));
       const hoje = this.detHoje();
-      const R = { bill, achou: !!t, parc, valor: 0, recebido: 0, saldo: 0, nPaga: 0, nAberto: 0, nVenc: 0, saldoVenc: 0, linhas: [] };
+      const R = { bill, achou: !!t, falhaSienge: !!(ext && ext.falhou), parc, valor: 0, recebido: 0, saldo: 0, nPaga: 0, nAberto: 0, nVenc: 0, saldoVenc: 0, linhas: [] };
       parc.forEach((p) => {
         const orig = Number(p.originalValue) || 0;
         const sal = Number(p.currentBalance != null ? p.currentBalance : p.balanceDue) || 0;
@@ -416,7 +416,7 @@
             linhas: R.linhas,
             total: R.parc.length ? ['Total', '', '', this.detRs2(R.valor), this.detRs2(R.recebido), '', this.detRs2(R.saldo), ''] : null,
             compacto: true,
-            vazio: R.achou ? 'Título sem parcelas.' : 'O Sienge não trouxe as parcelas deste título no extrato do cliente.'
+            vazio: R.achou ? 'Título sem parcelas.' : (R.falhaSienge ? 'O Sienge não respondeu a tempo. Feche e abra o detalhe de novo para tentar.' : 'O Sienge não trouxe as parcelas deste título no extrato do cliente.')
           };
         }
       };

@@ -373,6 +373,8 @@
           S ? S.getReceivableBills(id).catch(() => ({ results: [] })) : { results: [] },
           S ? S.getCustomerFinancialStatements(id).catch(() => ({ results: [] })) : { results: [] }
         ]);
+        // 24/12/2026: o Sienge não respondeu: não monta o score com contratos vazios (daria "sem histórico" ou "pode vender").
+        if ((bills && bills.falhou) || (fin && fin.falhou)) { const x = new Error("O Sienge não respondeu a tempo. Tente de novo."); x.sienge = true; throw x; }
         const rbs = Array.isArray(bills) ? bills : (bills && bills.results) || [];
         const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
         clearInterval(tick); passo("Lendo o estoque e o jurídico…", 40);
@@ -398,7 +400,7 @@
       } catch (e) {
         clearInterval(tick);
         console.warn("[Black list] diagnóstico", e);
-        return { cli, erro: e.message || String(e) };
+        return { cli, erro: e.message || String(e), tentarDeNovo: !!e.sienge };
       }
     },
 
@@ -423,6 +425,7 @@
           <div class="bl-pop-corpo" id="bl-root">${corpo}</div></div>`;
         ov.querySelectorAll("[data-blaba]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this._popAba = b.getAttribute("data-blaba"); pintar(A); }; });
         ov.querySelectorAll("[data-blpopfechar]").forEach((b) => { b.onclick = () => this.fecharPopup(); });
+        ov.querySelectorAll("[data-bltentar]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.abrirPopup(cli); }; });
         ov.querySelectorAll("[data-blficha]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.viewCustomerCard(b.getAttribute("data-blficha")); }; });
         ov.querySelectorAll("[data-blfila]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.SdrFilaApp.incluirCliente({ id: cli.id, name: cli.name, cpf: cli.cpf, cnpj: cli.cnpj }); }; });
       };
@@ -535,6 +538,8 @@
       const S = typeof SiengeApiService !== "undefined" ? SiengeApiService : null;
       if (!S) throw new Error("Sienge indisponível");
       const [bills, fin] = await Promise.all([S.getReceivableBills(id), S.getCustomerFinancialStatements(id)]);
+      // 24/12/2026: sem resposta do Sienge o cliente fica sem nota (não entra no cache) e é lido de novo na próxima carga.
+      if ((bills && bills.falhou) || (fin && fin.falhou)) throw new Error("O Sienge não respondeu a tempo. Tente de novo.");
       const rbs = Array.isArray(bills) ? bills : (bills && bills.results) || [];
       const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
       const contratos = ScoreCliente.contratosDoSienge(deb, rbs);
@@ -1038,6 +1043,7 @@
           ${podeEditar() && !popup ? (this.naLista(c.id) ? `<button class="bl-bt rem" data-blsair="${esc(c.id)}">Retirar da black list</button>` : `<button class="bl-bt rem" data-blentrar="${esc(c.id)}">⛔ Incluir na black list</button>`) : ""}
         </div></div>`;
       if (A.carregando) return `<div class="bl-card">${cab}${carregando("bl-dload", "Consultando contratos e parcelas no Sienge…", 12, "Montando o diagnóstico: Sienge, estoque, jurídico e score")}</div>`;
+      if (A.erro && A.tentarDeNovo) return `<div class="bl-card">${cab}<div class="ficha-sienge-aviso" role="alert"><span><strong>O Sienge não respondeu a tempo.</strong> O diagnóstico não foi montado para não mostrar um score errado.</span><button type="button" class="btn btn-primary btn-sm" data-bltentar="${esc(c.id)}">Tentar de novo</button></div></div>`;
       if (A.erro) return `<div class="bl-card">${cab}<div class="bl-vazio">Não foi possível montar o diagnóstico: ${esc(A.erro)}</div></div>`;
       const { res, ver, jur, contratos } = A;
       const [cor, fundo, ic] = COR[ver.nivel];
@@ -1162,6 +1168,7 @@
       on("[data-blabrir]", (b) => { const c = (Array.isArray(this.resultados) ? this.resultados : []).find((x) => String(x.id) === b.getAttribute("data-blabrir")); if (c) this.abrir(c); });
       on("[data-blver]", (b) => { const x = this.naLista(b.getAttribute("data-blver")); if (x) { this.abrir({ id: x.customerId, name: x.nome, cpf: x.doc || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
       on("[data-blficha]", (b) => window.viewCustomerCard(b.getAttribute("data-blficha")));
+      on("[data-bltentar]", () => { if (this.atual && this.atual.cli) this.abrir(this.atual.cli); });
       on("[data-blentrar]", () => this.incluir());
       on("[data-blcload]", () => this.carregarCidades());
       on("[data-blccancel]", () => { this.cid.cancelar = true; });

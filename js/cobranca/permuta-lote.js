@@ -121,7 +121,7 @@ const PermutaApp = {
     } catch (e) {
       console.error("[Permuta]", e);
       this.fechar();
-      alert("Não foi possível carregar o contrato no Sienge.");
+      alert(e && e.sienge ? e.message : "Não foi possível carregar o contrato no Sienge.");
       return;
     }
     PermutaState.loading = false;
@@ -137,7 +137,11 @@ const PermutaApp = {
       try {
         const bill = await CessaoPopup.billFinanceiro(ctx.customerId, billId);
         lista = (bill && bill.installments) || [];
-      } catch (e) { lista = []; }
+      } catch (e) {
+        // 24/12/2026: sem resposta do Sienge não dá para dizer que o cliente está adimplente: a permuta para.
+        if (e && e.sienge) throw e;
+        lista = [];
+      }
     }
     return (lista || []).some((p) => {
       const due = String(p.dueDate || p.originalDueDate || "").slice(0, 10);

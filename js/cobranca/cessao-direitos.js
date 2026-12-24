@@ -1168,7 +1168,7 @@ const CessaoPopup = {
       await this.carregar(ctx);
     } catch (e) {
       console.error("[Cessão] popup", e);
-      alert("Não foi possível carregar o contrato no Sienge.");
+      alert(e && e.sienge ? e.message : "Não foi possível carregar o contrato no Sienge.");
       this.fechar();
       return;
     }
@@ -1866,6 +1866,8 @@ const CessaoPopup = {
     if (!customerId || !billId || !svc || typeof svc.getCustomerFinancialStatements !== "function") return null;
     let fs = null;
     try { fs = await svc.getCustomerFinancialStatements(customerId); } catch (e) { fs = null; }
+    // 24/12/2026: sem resposta do Sienge o documento sairia com o valor recebido zerado: para e pede para tentar de novo.
+    if (fs && fs.falhou) { const x = new Error("O Sienge não respondeu a tempo. Tente de novo em instantes."); x.sienge = true; throw x; }
     const bills = ((fs && fs.results) || []).flatMap((item) => item.billsReceivable || item.billReceivable || []);
     const alvo = String(billId).replace(/^B-/, "").split("-")[0];
     return bills.find((db) => String(db.billReceivableId || db.receivableBillId || "").replace(/^B-/, "").split("-")[0] === alvo) || null;

@@ -49,6 +49,8 @@
       const S = typeof window.SiengeApiService !== "undefined" ? window.SiengeApiService : null;
       if (!SC || !S) return { nivel: "?", erro: "score indisponível" };
       const [bills, fin] = await Promise.all([S.getReceivableBills(id), S.getCustomerFinancialStatements(id)]);
+      // 24/12/2026: o Sienge não respondeu: sem score (em vez de um score montado com contratos vazios).
+      if ((bills && bills.falhou) || (fin && fin.falhou)) return { nivel: "?", erro: "o Sienge não respondeu a tempo; abra de novo para tentar", semCache: true };
       const rbs = Array.isArray(bills) ? bills : (bills && bills.results) || [];
       const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
       const contratos = SC.contratosDoSienge(deb, rbs);
@@ -94,8 +96,9 @@
         while (i < fila.length) {
           const x = fila[i++];
           const id = String(x.cliente_id);
-          if (!cache[id]) cache[id] = this.analisarCliente(id, bl).catch((e) => ({ nivel: "?", erro: (e && e.message) || String(e) }));
+          if (!cache[id]) cache[id] = this.analisarCliente(id, bl).catch((e) => ({ nivel: "?", erro: (e && e.message) || String(e), semCache: true }));
           x.analise = await cache[id];
+          if (x.analise && x.analise.semCache) delete cache[id]; // falha não fica guardada: a próxima abertura tenta de novo
         }
       };
       await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
