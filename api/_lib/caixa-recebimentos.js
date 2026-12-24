@@ -355,13 +355,7 @@ async function handler(req, res) {
     if (!cronAutorizado(req)) return responder(res, 401, { error: "Rotina não autorizada." });
     // 23/12/2026: vigia da rotina de avisos (se ela parar, os alertas das outras rotinas não chegam).
     try { await require("../../lib/rotinas-saude").alertarVigia(); } catch (e) { console.warn("[caixa-recebimentos] vigia: " + e.message); }
-    let resumo; const t0 = Date.now();
-    try { resumo = await sincronizar(); } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 300) }); }
-    // 24/12/2026: amostra diária dos últimos reparcelamentos do Sienge (só leitura) para conferir as regras do Integra.
-    let remade = null;
-    const resta = 48000 - (Date.now() - t0);
-    if (resta > 12000) try { remade = await require("../../lib/remade-amostra").rodar({ orcamentoMs: resta - 6000 }); } catch (e) { remade = { erro: String(e.message || e).slice(0, 200) }; console.warn("[caixa-recebimentos] remade-amostra: " + e.message); }
-    return responder(res, 200, { ok: true, resumo, remade });
+    try { return responder(res, 200, { ok: true, resumo: await sincronizar() }); } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 300) }); }
   }
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
   let corpo;

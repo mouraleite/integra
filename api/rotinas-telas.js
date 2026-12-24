@@ -184,6 +184,11 @@ async function handler(req, res) {
     const continuacao = Number(q.continuacao) || 0;
     const r = await rodarCaixa({ force, continuacao, por });
     if (r.parou && r.faltam && continuacao < MAX_CONTINUACOES) await continuar(req, continuacao + 1);
+    // 24/12/2026: amostra diária dos últimos reparcelamentos do Sienge (só leitura), aqui no servidor de 5 min e com
+    // limite rígido de 60 s (na rotina de 60 s da caixa de recebimentos ela estourava o tempo).
+    else if (!r.parou) {
+      try { r.remade = await require("../lib/remade-amostra").comLimite({ orcamentoMs: 45000 }, 60000); } catch (e) { r.remade = { erro: String(e.message || e).slice(0, 200) }; }
+    }
     return res.status(200).json(r);
   } catch (e) {
     console.error("[rotinas-telas]", e);
