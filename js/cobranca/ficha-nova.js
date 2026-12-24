@@ -123,7 +123,15 @@
   .fn-campo b.is-q{font-weight:600;font-size:12px;}
   .fn-alerta{display:inline-flex;align-items:center;gap:4px;margin:6px 6px 0 0;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff1e7;color:#c2410c;border:1px solid #fdba74;}
   .fn-mini{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff;color:var(--fn-ve);border:1px solid #b6c8bd;cursor:pointer;}
-  .fn-cards4{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .fn-cards4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+  /* 24/12/2026: 4 cards lado a lado e, embaixo, a barra de quanto já foi pago (sem os cartões de datas). */
+  .fn-meio.is-pago{display:flex;flex-direction:column;gap:10px;}
+  .fn-pago{padding:2px 2px 0;}
+  .fn-pago-t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11px;font-weight:800;color:var(--fn-tm);letter-spacing:.04em;}
+  .fn-pago-t em{font-style:normal;font-size:13px;color:var(--fn-ve);letter-spacing:0;}
+  .fn-pago .fn-barra{margin-top:6px;}
+  .fn-pago small{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:11px;color:var(--fn-tm);}
+  @media (max-width:700px){.fn-cards4{grid-template-columns:1fr 1fr;}}
   .fn-c4{border:1px solid #e3ece6;border-radius:10px;padding:8px 12px;border-bottom:3px solid var(--fn-ve);}
   .fn-c4 span{display:block;font-size:10px;font-weight:800;color:var(--fn-ve);letter-spacing:.04em;}
   .fn-c4 strong{display:block;font-size:22px;line-height:1.15;color:var(--fn-ve);}
@@ -349,23 +357,20 @@
       const parcVenc = d.vencidas.map((i) => i.installmentNumber).filter(Boolean).slice(0, 4).join(", ");
       const valAV = d.aVencer.reduce((t, i) => t + (Number(i.currentBalance || i.value) || 0), 0);
       const prox = d.aVencer.map((i) => i.installmentNumber).filter((n) => n != null && n !== "")[0];
-      const hoje = new Date().toISOString().slice(0, 10);
+      // Percentual pago pelo valor do contrato; sem valor total, pelo número de parcelas.
+      const pctValor = Number(d.valorTotal) > 0 ? (Number(d.valorPago) || 0) / Number(d.valorTotal) * 100 : pct;
       return `<div class="fn-card">
-        <div class="fn-meio">
+        <div class="fn-meio is-pago">
           <div class="fn-cards4">
             <div class="fn-c4"><span>PAGAS</span><strong>${d.pagas.length}</strong><small>R$ ${esc(num(d.valorPago))}</small></div>
             <div class="fn-c4${d.vencidas.length ? " is-rd" : ""}"><span>VENCIDAS</span><strong>${d.vencidas.length}</strong><small>${d.vencidas.length ? "R$ " + esc(num(d.valorVencido)) + (parcVenc ? " · parcela " + esc(parcVenc) : "") + " · " + d.atrasoMax + " dias" : "em dia"}</small></div>
             <div class="fn-c4 is-la"><span>A VENCER</span><strong>${d.aVencer.length}</strong><small>R$ ${esc(num(valAV))}${prox != null ? " · a partir da parcela " + esc(prox) : ""}</small></div>
             <div class="fn-c4 is-cz"><span>TOTAL</span><strong>${total}</strong><small>contrato R$ ${esc(num(d.valorTotal))}</small></div>
           </div>
-          <div class="fn-relogio"><b class="fn-relogio-t"><span>RELÓGIO DO CONTRATO</span><em>${Math.round(pct)}% decorrido</em></b>
-            <div class="fn-barra"><i style="width:${pct.toFixed(1)}%"></i></div>
-            <div class="fn-caixas">
-              <div class="fn-caixa"><span>1º PAGAMENTO</span><b>${d.primeiro ? esc(br(d.primeiro.data)) : "—"}</b></div>
-              <div class="fn-caixa is-hj"><span>HOJE</span><b>${esc(br(hoje))}</b></div>
-              <div class="fn-caixa"><span>ÚLTIMO PREVISTO</span><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>
-            </div>
-            <small>${d.pagas.length} pagas de ${total} parcelas</small>
+          <div class="fn-pago">
+            <div class="fn-pago-t"><span>JÁ PAGO</span><em>${Math.round(pctValor)}%</em></div>
+            <div class="fn-barra" title="${esc(num(d.valorPago))} de ${esc(num(d.valorTotal))}"><i style="width:${Math.min(100, pctValor).toFixed(1)}%"></i></div>
+            <small><span>${d.pagas.length} de ${total} parcelas · R$ ${esc(num(d.valorPago))} de R$ ${esc(num(d.valorTotal))}</span><span>1º pagamento ${d.primeiro ? esc(br(d.primeiro.data)) : "—"} · último previsto ${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</span></small>
           </div>
         </div>
       </div>`;
