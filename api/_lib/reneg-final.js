@@ -148,7 +148,8 @@ async function corpoEquipe(D, corpo, p, conf, hoje) {
     numero = (props || []).filter((x) => x && x.siengeRenegEm).length + 1;
   } catch (e) {}
   const qtd = String(corpo.installments || "").split(/[,/]/).filter(Boolean).length;
-  return Remade.montarRemade(corpo, k, retro, { hoje, numeroAcordo: numero, valorAtraso: conf && conf.soma, qtdParcelas: qtd, codigo: p.codigoAuth });
+  // 24/12/2026: a modalidade (diluir, somar, deslocar) define A1/PM (regras do Israel).
+  return Remade.montarRemade(corpo, k, retro, { hoje, numeroAcordo: numero, valorAtraso: conf && conf.soma, qtdParcelas: qtd, codigo: p.codigoAuth, modalidade: p.cenario });
 }
 
 /* Só leitura: o que o título tem no Sienge que possa travar o reparcelamento (sem dados pessoais). */
@@ -270,6 +271,10 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
       try {
         env = await corpoEquipe(D, corpo, p, conf, hoje);
         if (!env.paymentConditions.length) return { ok: false, etapa: 8, motivo: "O acordo não tem parcelas depois do sinal para reparcelar." };
+        // 24/12/2026: sem vencimento na mesma data de outra parcela em aberto do título (intermediárias depois).
+        const abertas = (await parcelasDoTitulo(D, env.billReceivableId).catch(() => [])).filter((i) => saldoDe(i) > 0.005).map((i) => ({ id: idDe(i), vencimento: vencDe(i) }));
+        const choque = Remade.vencimentosColidem(env.paymentConditions, abertas, String(env.installments || "").split("/"));
+        if (choque.length) return { ok: false, etapa: 8, motivo: "Vencimento em " + choque.map((d) => d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4)).join(", ") + " coincide com outra parcela do título. Mude o dia do acordo." };
         await D.bol.sienge("/remade-installments", { method: "POST", body: Remade.paraEnvio(env) });
       } catch (e) {
         const diag = await diagnosticoRemade(D, corpo).catch((x) => "diagnóstico falhou: " + ((x && x.message) || x));
