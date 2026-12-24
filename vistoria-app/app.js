@@ -284,14 +284,132 @@
       const v = r && r.data && r.data.valor;
       const n = Number(v && v.interno && v.interno.sessaoInativaMin);
       if (n >= 5 && n <= 480) { inativoMin = n; try { localStorage.setItem(CHAVE_INAT_G, String(n)); } catch (e) {} }
+      if (v && v.interno && typeof v.interno.digital === "boolean") { digitalLigada = v.interno.digital; try { localStorage.setItem(CHAVE_DIGON_G, digitalLigada ? "1" : "0"); } catch (e) {} }
     } catch (e) { /* fica o último valor lido ou o padrão */ }
   }
   async function sairPorInatividade() {
+    // 24/12/2026: com a digital ativada neste celular, o app só trava (a conta Microsoft continua) e destrava com ela.
+    if (podeTravar()) { travar(); return; }
     await sair();
     telaEntrar("Sua sessão terminou depois de " + inativoMin + " min sem uso, por segurança. Entre de novo.");
   }
-  ["pointerdown", "keydown", "touchstart", "scroll", "input"].forEach((ev) => window.addEventListener(ev, () => { if (estado.usuario) marcarUsoG(); }, { passive: true, capture: true }));
-  setInterval(() => { if (estado.usuario && sessaoParadaG()) sairPorInatividade(); }, 15000);
+  ["pointerdown", "keydown", "touchstart", "scroll", "input"].forEach((ev) => window.addEventListener(ev, () => { if (estado.usuario && !travado) marcarUsoG(); }, { passive: true, capture: true }));
+  setInterval(() => { if (estado.usuario && !travado && sessaoParadaG()) sairPorInatividade(); }, 15000);
+
+  /* ---------------- 24/12/2026: destravar com a digital (ou o rosto) ----------------
+     Chave de acesso (WebAuthn) criada no próprio celular, ligada ao e-mail do funcionário. A digital nunca sai do
+     aparelho e o Integra não guarda nada no servidor: o app só pede ao celular que confirme quem está com ele.
+     Depois do tempo sem uso, quem ativou destrava com a digital em vez de refazer o login da Microsoft.
+     Passadas 12 h paradas, ou em "Entrar com outra conta", volta o login da Microsoft. Desligável em Integra ›
+     Configurações › App › Assistente interno › Segurança do app de gestão. */
+  const CHAVE_DIG_G = "integra-gestao-digital-v1", CHAVE_DIGON_G = "integra-gestao-digital-on", CHAVE_DIGNAO_G = "integra-gestao-digital-nao";
+  const TRAVA_MAX_MS = 12 * 3600000;
+  let digitalLigada = true, travado = false;
+  try { if (localStorage.getItem(CHAVE_DIGON_G) === "0") digitalLigada = false; } catch (e) {}
+  const webauthnG = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+  const b64u = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const deB64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((String(s).length + 3) % 4)), (c) => c.charCodeAt(0));
+  const aleatorio = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; };
+  const emailConta = () => String((estado.conta && estado.conta.username) || "").trim().toLowerCase();
+  function chaveDigital() {
+    try { const d = JSON.parse(localStorage.getItem(CHAVE_DIG_G) || "null"); return d && d.id && d.email === emailConta() ? d : null; } catch (e) { return null; }
+  }
+  function usoAntigo() { let u = 0; try { u = Number(localStorage.getItem(CHAVE_USO_G)) || 0; } catch (e) {} return u; }
+  function podeTravar() { return digitalLigada && webauthnG() && !!chaveDigital() && !estado.simulando && Date.now() - usoAntigo() < TRAVA_MAX_MS; }
+  async function ativarDigital() {
+    const email = emailConta();
+    if (!email) throw new Error("Entre primeiro com a conta Microsoft.");
+    let c;
+    try {
+      c = await navigator.credentials.create({ publicKey: {
+        challenge: aleatorio(32), rp: { name: "Integra Moura Leite", id: location.hostname },
+        user: { id: new TextEncoder().encode(("gestao:" + email).slice(0, 64)), name: email, displayName: (estado.usuario && estado.usuario.nome) || email },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" },
+        timeout: 60000, attestation: "none"
+      } });
+    } catch (e) { throw new Error(e && e.name === "InvalidStateError" ? "Este celular já tem a digital ativada." : "A digital não foi confirmada."); }
+    if (!c || !c.rawId) throw new Error("A digital não foi confirmada.");
+    try { localStorage.setItem(CHAVE_DIG_G, JSON.stringify({ email, id: b64u(c.rawId), em: new Date().toISOString() })); localStorage.removeItem(CHAVE_DIGNAO_G); } catch (e) {}
+  }
+  async function confirmarDigital() {
+    const d = chaveDigital();
+    if (!d) throw new Error("A digital não está ativada neste celular.");
+    let c;
+    try {
+      c = await navigator.credentials.get({ publicKey: { challenge: aleatorio(32), rpId: location.hostname, allowCredentials: [{ type: "public-key", id: deB64u(d.id), transports: ["internal"] }], userVerification: "required", timeout: 60000 } });
+    } catch (e) { c = null; }
+    // userVerification "required": o celular só devolve a assinatura depois de conferir a digital ou o rosto.
+    if (!c || !c.response || !(new Uint8Array(c.response.authenticatorData)[32] & 4)) throw new Error("A digital não foi confirmada. Tente de novo ou entre com a conta Microsoft.");
+  }
+  function desativarDigital() { try { localStorage.removeItem(CHAVE_DIG_G); localStorage.setItem(CHAVE_DIGNAO_G, String(Date.now())); } catch (e) {} }
+  function travar() {
+    if (travado) return;
+    travado = true;
+    const t = document.createElement("div");
+    t.id = "trava-digital"; t.className = "trava-digital";
+    t.innerHTML = `<div class="trava-box">
+        <img src="/vistoria-app/logo-ml.png?v=1" alt="Moura Leite">
+        <b>App travado</b>
+        <p>Ficou ${inativoMin} min sem uso. Confirme que é você para continuar.</p>
+        <span class="trava-email">${esc(emailConta())}</span>
+        <button type="button" class="btn grande" id="trava-dig">👆 Destravar com a digital</button>
+        <div class="trava-erro" id="trava-erro" hidden></div>
+        <button type="button" class="trava-outra" id="trava-outra">Entrar com outra conta</button>
+      </div>`;
+    document.body.appendChild(t);
+    const erroEl = t.querySelector("#trava-erro");
+    const tentar = async () => {
+      const b = t.querySelector("#trava-dig"); b.disabled = true; erroEl.hidden = true;
+      try { await confirmarDigital(); destravar(); }
+      catch (e) { erroEl.textContent = e.message; erroEl.hidden = false; b.disabled = false; }
+    };
+    t.querySelector("#trava-dig").onclick = tentar;
+    t.querySelector("#trava-outra").onclick = async () => { t.remove(); travado = false; await sair(); };
+    setTimeout(tentar, 300);
+  }
+  function destravar() {
+    const t = document.getElementById("trava-digital");
+    if (t) t.remove();
+    travado = false;
+    marcarUsoG(true);
+  }
+  /** Depois do login: oferece ativar a digital uma vez (o "Agora não" volta a perguntar em 30 dias). */
+  async function oferecerDigital() {
+    if (!digitalLigada || estado.simulando || estado.parceiro || !webauthnG() || chaveDigital()) return;
+    let nao = 0; try { nao = Number(localStorage.getItem(CHAVE_DIGNAO_G)) || 0; } catch (e) {}
+    if (nao && Date.now() - nao < 30 * 864e5) return;
+    try { if (!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) return; } catch (e) { return; }
+    if (document.getElementById("oferta-digital")) return;
+    const o = document.createElement("div");
+    o.id = "oferta-digital"; o.className = "oferta-digital";
+    o.innerHTML = `<b>👆 Destravar com a digital?</b>
+      <p>Depois de ${inativoMin} min sem uso, o app trava e você volta com a digital ou o rosto, sem refazer o login da Microsoft. A biometria fica só no celular.</p>
+      <div class="oferta-acoes"><button type="button" class="btn" id="oferta-sim">Ativar</button><button type="button" class="oferta-nao" id="oferta-nao">Agora não</button></div>
+      <div class="trava-erro" id="oferta-erro" hidden></div>`;
+    document.body.appendChild(o);
+    o.querySelector("#oferta-nao").onclick = () => { try { localStorage.setItem(CHAVE_DIGNAO_G, String(Date.now())); } catch (e) {} o.remove(); };
+    o.querySelector("#oferta-sim").onclick = async () => {
+      const er = o.querySelector("#oferta-erro");
+      try { await ativarDigital(); o.innerHTML = "<b>✅ Digital ativada neste celular.</b>"; setTimeout(() => o.remove(), 2500); pintarBotaoDigital(); }
+      catch (e) { er.textContent = e.message; er.hidden = false; }
+    };
+  }
+  /** Botão no menu: ativar ou desativar a digital neste celular. */
+  function htmlBotaoDigital() {
+    if (!digitalLigada || estado.simulando || !webauthnG()) return "";
+    return `<button type="button" class="gav-integra" id="gav-digital">${chaveDigital() ? "👆 Desativar a digital neste celular" : "👆 Destravar com a digital"}</button>`;
+  }
+  function pintarBotaoDigital() {
+    const b = document.getElementById("gav-digital");
+    if (!b) return;
+    b.textContent = chaveDigital() ? "👆 Desativar a digital neste celular" : "👆 Destravar com a digital";
+    b.onclick = async () => {
+      if (chaveDigital()) { if (confirm("Desativar a digital neste celular? Depois do tempo sem uso, o app volta a pedir o login da Microsoft.")) { desativarDigital(); pintarBotaoDigital(); } return; }
+      try { await ativarDigital(); alert("Digital ativada neste celular."); } catch (e) { alert(e.message); }
+      pintarBotaoDigital();
+    };
+  }
 
   /** Cadastro de usuários do Integra (tabela usuarios no Supabase; antes config/crm_users).
       null = sem token do banco (não cadastrado/inativo); undefined = token ok, mas linha não encontrada. */
@@ -1211,6 +1329,7 @@
         </div>
         <div class="gav-lista" id="gav-lista">${htmlGaveta()}</div>
         ${estado.admin && !estado.simulando ? `<button type="button" class="gav-integra" id="gav-integra">🖥️ Ver o Integra como no computador</button>` : ""}
+        ${htmlBotaoDigital()}
         <button type="button" class="gav-sair" id="sair">Sair</button>
       </aside>
       ${estado.simulando ? `<div class="sim-func">👁 Vendo como <b>${esc(estado.usuario.nome)}</b> (${esc(estado.simulando.perfil || "sem perfil")}). Os dados vêm com o seu acesso de administrador. <button type="button" id="sim-func-sair">Sair da simulação</button></div>` : ""}
@@ -1218,6 +1337,7 @@
       <nav class="nav-inf">${htmlNav()}</nav>
       <button type="button" class="pg-fab" id="pg-fab" aria-label="Pergunte ao Integra">✨<span>Pergunte</span></button>`;
     document.getElementById("sair").onclick = sair;
+    pintarBotaoDigital();
     // 17/12/2026: abre o Integra no navegador (fora do app), desenhado como no computador.
     const gavIntegra = document.getElementById("gav-integra");
     if (gavIntegra) gavIntegra.onclick = () => { window.open(location.origin + "/?tela=computador", "_blank", "noopener"); };
@@ -1352,7 +1472,10 @@
       estado.conta = (resp && resp.account) || msalApp.getAllAccounts()[0] || null;
       // Voltou agora do login: começa a contar a inatividade do zero. Reabriu o app depois do tempo: entra de novo.
       if (resp && resp.account) marcarUsoG(true);
-      else if (estado.conta && sessaoParadaG()) { await sairPorInatividade(); return; }
+      else if (estado.conta && sessaoParadaG()) {
+        // 24/12/2026: com a digital ativada, o app abre travado e destrava com ela; sem, volta ao login.
+        if (podeTravar()) travar(); else { await sairPorInatividade(); return; }
+      }
       else if (estado.conta) marcarUsoG(true);
       mostrarGestao();
     } catch (e) {
@@ -1401,7 +1524,7 @@
           try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
         } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
       }
-      lerInatividade();
+      lerInatividade().then(() => setTimeout(oferecerDigital, 4000));
       try { await Promise.race([carregarPrefServidor(), new Promise((r) => setTimeout(r, 2500))]); } catch (e) {}
       const mods = liberados();
       if (!mods.length) {

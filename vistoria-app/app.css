@@ -2572,3 +2572,20 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .mt-proj small { color: #64748b; }
 .mt-falta { color: #c2410c; }
 .mt-ok { color: #1b8253; font-weight: 700; }
+
+/* 24/12/2026: destravar com a digital */
+.trava-digital { position: fixed; inset: 0; z-index: 9999; background: #f1f5f9; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.trava-box { width: 100%; max-width: 360px; background: #fff; border-radius: 16px; padding: 24px 20px; text-align: center; box-shadow: 0 10px 30px rgba(15,23,42,.12); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.trava-box img { width: 72px; }
+.trava-box b { font-size: 1.15rem; color: #105436; }
+.trava-box p { margin: 0; color: #475569; font-size: .92rem; }
+.trava-email { font-size: .8rem; color: #64748b; }
+.trava-box .btn { width: 100%; }
+.trava-outra { border: 0; background: transparent; color: #64748b; text-decoration: underline; font-size: .88rem; padding: 6px; }
+.trava-erro { color: #b91c1c; font-size: .85rem; }
+.oferta-digital { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 60; background: #fff; border: 1px solid #a7f3d0; border-radius: 14px; padding: 14px; box-shadow: 0 8px 24px rgba(15,23,42,.18); }
+.oferta-digital b { color: #105436; }
+.oferta-digital p { margin: 6px 0 10px; font-size: .86rem; color: #475569; }
+.oferta-acoes { display: flex; gap: 10px; align-items: center; }
+.oferta-acoes .btn { flex: 1; }
+.oferta-nao { border: 0; background: transparent; color: #64748b; font-size: .9rem; padding: 8px; }

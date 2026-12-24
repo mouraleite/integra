@@ -28,7 +28,9 @@ const PADRAO = {
     saudacao: "Oi, {nome}! Em que posso te ajudar?",
     voz: "pt-BR-AntonioNeural", velocidade: 5, respostaEmAudio: true,
     // 23/12/2026: app de gestão sai sozinho depois desse tempo sem uso (vistoria-app/app.js).
-    sessaoInativaMin: 30
+    sessaoInativaMin: 30,
+    // 24/12/2026: depois do tempo sem uso, quem cadastrou a digital neste celular destrava com ela (sem novo login).
+    digital: true
   },
   tempos: {
     chatInativoMin: 10,

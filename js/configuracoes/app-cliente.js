@@ -156,8 +156,9 @@
       { t: "Áudio", ic: "🎙️", resumo: (r) => r.interno.respostaEmAudio ? "Responde em áudio" : "Só texto", itens: [
         { g: "interno", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando a pessoa fala no microfone, a resposta também vem falada." }
       ] },
-      { t: "Segurança do app de gestão", ic: "🔐", resumo: (r) => "sai após " + r.interno.sessaoInativaMin + " min sem uso", d: "Vale para todo o app de gestão (funcionários e parceiros), não só para o Pergunte.", itens: [
-        { g: "interno", k: "sessaoInativaMin", rot: "Encerrar a sessão sem uso depois de", tipo: "num", un: "min", ajuda: "Sem tocar no app por esse tempo, ele volta para a tela de entrada e pede o login de novo. Entre 5 e 480 minutos." }
+      { t: "Segurança do app de gestão", ic: "🔐", resumo: (r) => "trava após " + r.interno.sessaoInativaMin + " min sem uso · " + (r.interno.digital !== false ? "digital ligada" : "digital desligada"), d: "Vale para todo o app de gestão (funcionários e parceiros), não só para o Pergunte.", itens: [
+        { g: "interno", k: "sessaoInativaMin", rot: "Encerrar a sessão sem uso depois de", tipo: "num", un: "min", ajuda: "Sem tocar no app por esse tempo, ele volta para a tela de entrada e pede o login de novo. Entre 5 e 480 minutos." },
+        { g: "interno", k: "digital", rot: "Destravar com a digital (ou o rosto)", tipo: "bool", ajuda: "Quem ativou a digital no celular destrava o app com ela depois do tempo sem uso, sem fazer o login da Microsoft de novo. A digital fica só no celular: o Integra não recebe nem guarda a biometria. Passadas 12 horas, o login da Microsoft volta a ser pedido." }
       ] }
     ],
     // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
