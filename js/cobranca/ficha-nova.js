@@ -8,6 +8,30 @@
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (n) => (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Velocímetro igual ao do app (vistoria-app/graficos.js): meia-lua 0–100 com ponteiro, trilho em zonas suaves.
+  const velocimetro = (function () {
+    const CX = 110, CY = 104, R = 86, ESP = 16; let seq = 0;
+    const ponto = (f, r) => { const a = Math.PI * (1 - f); return [CX + r * Math.cos(a), CY - r * Math.sin(a)]; };
+    const arco = (f0, f1, r) => { const [x0, y0] = ponto(f0, r), [x1, y1] = ponto(f1, r); return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+    const e = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return function (pct, o) {
+      o = o || {}; seq++;
+      const v = pct == null ? null : Math.max(0, Number(pct) || 0), fp = Math.max(0, Math.min(1, (v || 0) / 100));
+      const zonas = [[0, 0.85, "#e3f1e8"], [0.85, 1, "#fde8c8"]].map((z) => `<path d="${arco(z[0], z[1], R)}" fill="none" stroke="${z[2]}" stroke-width="${ESP}"/>`).join("");
+      const trecho = v && fp > 0.002 ? `<path d="${arco(0, fp, R)}" fill="none" stroke="${o.cor || "#1b8253"}" stroke-width="${ESP}"/>` : "";
+      let marcas = "";
+      for (let i = 0; i <= 10; i++) {
+        const longa = i % 5 === 0, [a1, b1] = ponto(i / 10, R - ESP / 2 - 4), [a2, b2] = ponto(i / 10, R - ESP / 2 - (longa ? 12 : 8));
+        marcas += `<line x1="${a1.toFixed(1)}" y1="${b1.toFixed(1)}" x2="${a2.toFixed(1)}" y2="${b2.toFixed(1)}" stroke="#94a3b8" stroke-width="${longa ? 1.6 : 1}" stroke-linecap="round"/>`;
+      }
+      const [px, py] = ponto(fp, R - ESP / 2 - 5), ang = Math.PI * (1 - fp), nx = Math.sin(ang) * 4.2, ny = Math.cos(ang) * 4.2;
+      const ponteiro = v == null ? "" : `<path d="M ${(CX - nx).toFixed(2)} ${(CY - ny).toFixed(2)} L ${px.toFixed(2)} ${py.toFixed(2)} L ${(CX + nx).toFixed(2)} ${(CY + ny).toFixed(2)} Z" fill="#0f172a"/><circle cx="${CX}" cy="${CY}" r="8" fill="#0f172a"/><circle cx="${CX}" cy="${CY}" r="3.2" fill="#fff"/>`;
+      return `<div class="fn-gv"><div class="fn-gv-arco"><svg viewBox="0 0 220 114" role="img" aria-label="${e(o.rotulo)} ${e(o.texto)}">
+        <path d="${arco(0, 1, R)}" fill="none" stroke="#eef2f6" stroke-width="${ESP + 5}" stroke-linecap="round"/>${zonas}${trecho}${marcas}${ponteiro}</svg>
+        ${o.extremos ? `<div class="fn-gv-ext"><span>${e(o.extremos[0])}</span><span>${e(o.extremos[1])}</span></div>` : ""}</div>
+        <div class="fn-gv-num">${e(o.texto)}</div>${o.rotulo ? `<div class="fn-gv-rot" style="color:${o.cor || "inherit"}">${e(o.rotulo)}</div>` : ""}</div>`;
+    };
+  })();
   const txt = (id) => { const el = document.getElementById(id); const t = el ? String(el.textContent || "").trim() : ""; return t && t !== "---" && t !== "Carregando..." ? t : ""; };
   const dia = (s) => { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
   const br = (s) => { const d = dia(s); return d ? String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear() : "—"; };
@@ -122,6 +146,17 @@
   .fn-perfil span{display:block;font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;}
   .fn-perfil b{display:block;font-size:13px;color:var(--fn-ve);margin-top:2px;}
   .fn-perfil small{color:var(--fn-tm);font-size:11px;}
+  .fn-gv-box{padding:12px 14px 14px;}
+  .fn-gv{text-align:center;}
+  .fn-gv-arco{position:relative;width:100%;max-width:200px;margin:0 auto;}
+  .fn-gv svg{width:100%;display:block;}
+  .fn-gv-ext{display:flex;justify-content:space-between;padding:0 2px;margin-top:2px;font-size:10.5px;font-weight:700;color:var(--fn-tm);}
+  .fn-gv-num{font-size:20px;font-weight:800;color:var(--fn-tx,#1c2e24);line-height:1.1;margin-top:4px;}
+  .fn-gv-rot{font-size:12px;font-weight:700;margin-top:2px;}
+  .fn-gv-perfil{margin-top:10px;background:#ecfdf3;border-radius:10px;padding:8px 12px;}
+  .fn-gv-perfil span{display:block;font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;}
+  .fn-gv-perfil b{display:block;font-size:12.5px;line-height:1.25;color:var(--fn-ve);margin-top:2px;}
+  .fn-gv-perfil small{color:var(--fn-tm);font-size:11px;}
   .fn-faixas.is-5{grid-template-columns:3fr 1.5fr 2fr 1.5fr 2fr;}
   .fn-grade3{display:grid;grid-template-columns:clamp(290px,22vw,370px) minmax(0,1fr) clamp(290px,22vw,370px);gap:12px;align-items:start;}
   .fn-lado{display:flex;flex-direction:column;gap:12px;min-width:0;}
@@ -309,16 +344,30 @@
       const d = this.dados();
       this._d = d;
       pane.innerHTML = `<div class="fn-wrap">
-        ${this.htmlTopo(d)}
         <div class="fn-grade3">
           <div class="fn-lado">${this.htmlDados(d)}</div>
           <div class="fn-col">${this.htmlResumo(d)}${this.htmlExtrato(d)}</div>
-          <div class="fn-lado">${this.htmlOcorrencias(d)}</div>
+          <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
         ${this.htmlBarra()}
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
+    },
+
+    /** 24/12/2026: score saiu do topo e virou velocímetro abaixo das ocorrências, com o desenho do app (vistoria-app/graficos.js). */
+    htmlScore(d) {
+      const pts = Number.isFinite(d.score) ? d.score : null;
+      const FX = [[299, "#c0392b", "Risco alto"], [449, "#e08e0b", "Atenção"], [649, "#1d4ed8", "Regular"], [799, "#0f9488", "Bom"], [Infinity, "#2f855a", "Excelente"]];
+      const fx = pts == null ? null : FX.find((f) => pts <= f[0]);
+      const rot = d.scoreRot || (fx ? fx[2] : "");
+      const c = d.cad || {};
+      return `<div class="fn-card">
+        <div class="fn-card-h is-cl"><span>${ic("gauge")} Score</span></div>
+        <div class="fn-gv-box">${velocimetro(pts == null ? null : pts / 10, { cor: fx ? fx[1] : "#94a3b8", texto: pts == null ? "sem score" : pts + " pts", rotulo: rot, extremos: ["0", "1000"] })}
+          ${c.perfil ? `<div class="fn-gv-perfil"><span>PERFIL</span><b>${esc(c.perfil)}</b>${c.perfilSub ? `<small>${esc(c.perfilSub)}</small>` : ""}</div>` : ""}
+        </div>
+      </div>`;
     },
 
     htmlTopo(d) {
