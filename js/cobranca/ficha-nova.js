@@ -169,6 +169,7 @@
   .fn-sec>summary:after{content:"▾";font-size:12px;color:var(--fn-tm);}
   .fn-sec:not([open])>summary:after{content:"▸";}
   .fn-sec .fn-campos{padding:8px 14px 10px;}
+  .fn-sec>summary svg{width:14px;height:14px;vertical-align:-2px;margin-right:4px;}
   .fn-campo b.is-q{font-weight:600;font-size:12px;}
   .fn-alerta{display:inline-flex;align-items:center;gap:4px;margin:6px 6px 0 0;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff1e7;color:#c2410c;border:1px solid #fdba74;}
   .fn-mini{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff;color:var(--fn-ve);border:1px solid #b6c8bd;cursor:pointer;}
@@ -252,6 +253,32 @@
   @media (max-width:1100px){.fn-grade3{grid-template-columns:1fr;}.fn-meio{grid-template-columns:1fr;}.fn-grade3>.fn-col{height:auto;min-height:0;}.fn-col .fn-ext{max-height:420px;}.fn-lado>.fn-card:first-child{flex:none;}}
   @media (max-width:900px){.fn-grade{grid-template-columns:1fr;}.fn-grupos{grid-template-columns:1fr;}.fn-top{grid-template-columns:1fr 1fr;}.fn-campos{grid-template-columns:1fr 1fr;}}
   @media (max-width:640px){.fn-score{flex-wrap:wrap;}.fn-faixa small{display:none;}.fn-menu{bottom:58px;}}
+  /* 24/12/2026: barra inferior com ícones em destaque (círculo colorido por grupo + contador). */
+  .fn-bar{gap:4px;padding:7px 10px;}
+  .fn-bar-div{width:1px;align-self:stretch;background:#e2e8e4;margin:2px 4px;flex:none;}
+  .fn-at{--c:#1b8253;--f:#e8f5ee;display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:var(--fn-tx);border-radius:10px;padding:4px 9px 4px 4px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background .15s;}
+  .fn-at .fn-at-i{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--f);color:var(--c);flex:none;transition:background .15s,color .15s;}
+  .fn-at .fn-at-i svg{width:18px;height:18px;}
+  .fn-at .fn-at-n{position:absolute;top:-5px;right:-7px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--c);color:#fff;font-size:9.5px;font-weight:800;line-height:16px;text-align:center;border:2px solid #fff;}
+  .fn-at:hover{background:var(--f);}
+  .fn-at:hover .fn-at-i{background:var(--c);color:#fff;}
+  .fn-at:hover .fn-at-n{background:#fff;color:var(--c);border-color:var(--c);}
+  .fn-at:focus-visible{outline:2px solid var(--c);outline-offset:1px;}
+  .fn-at.g-ve{--c:#1b8253;--f:#e8f5ee;} .fn-at.g-az{--c:#2563eb;--f:#eaf1fe;} .fn-at.g-la{--c:#ea6a12;--f:#fff1e6;} .fn-at.g-rd{--c:#c0392b;--f:#fdecea;}
+  .fn-at .fn-at-c{display:none;}
+  @media (max-width:1366px){.fn-at .fn-at-l{display:none;}.fn-at .fn-at-c{display:inline;}}
+  @media (max-width:1100px){.fn-at .fn-at-c{display:none;}.fn-at{padding:4px;}}
+  /* Pendências (no lugar do vazio das ocorrências). */
+  .fn-pend{display:flex;flex-direction:column;gap:6px;}
+  .fn-pend button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid #f1d4cf;background:#fff8f6;color:var(--fn-tx);border-radius:8px;padding:7px 10px;font-size:12px;cursor:pointer;}
+  .fn-pend button.is-am{border-color:#fde2bf;background:#fffaf2;}
+  .fn-pend button svg{width:15px;height:15px;flex:none;color:var(--fn-rd);}
+  .fn-pend button.is-am svg{color:#d97706;}
+  .fn-pend button:hover{filter:brightness(.97);}
+  .fn-pend-ok{border:1px dashed #b6c8bd;border-radius:8px;padding:8px 10px;color:var(--fn-ve);font-size:12px;}
+  /* Extrato: linha atual. */
+  .fn-ext tr.is-atual td{box-shadow:inset 0 1px 0 #f37021,inset 0 -1px 0 #f37021;background:#fff7ed;}
+  .fn-ext tr.is-atual.is-venc td{background:#ffeceb;}
   `;
 
   const ICON = {
@@ -301,7 +328,7 @@
         contractId: String(A.selectedContractId || A.currentSalesContractId || ""), contractNumber: String(A.currentContractNumber || txt("det-contract-num") || ""),
         nome: txt("det-name"), cc: String(A.currentCostCenterId || ""), empresa: String(A.currentCompanyId || ""),
         empreendimento: txt("det-project-name"), unidade: txt("det-block-lot").replace(/\s*Ver mapas?\s*/gi, " ").replace(/\s+/g, " ").trim(), area: txt("det-area"), matricula: txt("det-matricula"),
-        registro: txt("det-municipal-reg"), venda: txt("det-sale-date"),
+        registro: txt("det-municipal-reg"), venda: txt("det-sale-date"), emissao: this.emissao(A),
         score: parseInt(txt("score-points"), 10), scoreRot: txt("score-label"),
         insts, pagas, abertas, vencidas, status, quitado, distr, atrasoMax, pmp, ult, primeiro: recibos[0] || null,
         anoIni: venctos.length ? +venctos[0].slice(0, 4) : null, anoFim: venctos.length ? +venctos[venctos.length - 1].slice(0, 4) : null,
@@ -312,6 +339,15 @@
         ultimoPrevisto: venctos.length ? venctos[venctos.length - 1] : "",
         cad: this.cadastro()
       };
+    },
+
+    /** 24/12/2026: data de emissão do próprio título (Sienge); sem ela, a data da venda. */
+    emissao(A) {
+      const sid = String(A.selectedSaleId || A.selectedTitulo || "");
+      const t = (A.sales || []).find((x) => x && sid && (String(x.receivableBillId) === sid || String(x.id) === sid));
+      const v = t && (t.issueDate || t.contractDate);
+      const m = v && String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? m[3] + "/" + m[2] + "/" + m[1] : txt("det-sale-date");
     },
 
     /** Dados do cadastro que a ficha atual já mostrou (aba Cadastro, Cônjuge, Representante e o perfil analítico). */
@@ -360,9 +396,12 @@
           <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
-        ${this.htmlBarra()}
+        ${this.htmlBarra(d)}
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
+      // Extrato abre na parcela atual (rola só a caixa do extrato, não a página).
+      const box = pane.querySelector(".fn-ext"), alvo = box && box.querySelector("tr[data-fn-atual]");
+      if (box && alvo) { const th = box.querySelector("thead"); box.scrollTop = Math.max(0, alvo.offsetTop - (th ? th.offsetHeight : 0) - 4); }
     },
 
     /** 24/12/2026: score saiu do topo e virou velocímetro abaixo das ocorrências, com o desenho do app (vistoria-app/graficos.js). */
@@ -415,7 +454,7 @@
       const q = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b class="is-q">${val ? esc(val) : "—"}</b></div>`;
       const ult = d.ult ? br(d.ult.data) + " (parc. " + d.ult.parc + ")" : "—";
       const k = d.cad || {};
-      const sec = (icone, tit, corpo) => `<details class="fn-sec" open><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
+      const sec = (icone, tit, corpo, id) => `<details class="fn-sec"${this.secAberta(id) ? " open" : ""} ontoggle="FichaNova.secGravar('${id}', this.open)"><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
       return `<div class="fn-card">
         <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
         ${sec("building-2", "Unidade", `
@@ -425,12 +464,12 @@
           ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
           ${c("Data da venda", d.venda)}${c("Data da quitação", d.quitado && d.ult ? br(d.ult.data) : "—")}
           ${c("Data do distrato", d.distr && d.ult ? br(d.ult.data) : "—")}${c("Último pagamento", ult)}
-          ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`)}
-        ${sec("phone", "Contato", `${q("Telefone", (k.telefones || []).slice(0, 2).join(" · "), true)}${q("E-mail", k.email, true)}`)}
-        ${sec("user", "Pessoal", `${q("CPF/CNPJ", k.cpf)}${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`)}
+          ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`, "unidade")}
+        ${sec("phone", "Contato", `${q("Telefone", (k.telefones || []).slice(0, 2).join(" · "), true)}${q("E-mail", k.email, true)}`, "contato")}
+        ${sec("user", "Pessoal", `${q("CPF/CNPJ", k.cpf)}${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
         ${sec("home", "Endereço", `<div class="fn-campo is-larga"><span>Endereço completo</span><b class="is-q">${k.endereco ? esc(k.endereco) : "—"}</b>
-          <div>${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`)}
-        ${sec("users", "Cônjuge e representante legal", `${q("Cônjuge", k.conjuge, true)}${q("Representante legal", k.representante, true)}`)}
+          <div>${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`, "endereco")}
+        ${sec("users", "Cônjuge e representante legal", `${q("Cônjuge", k.conjuge, true)}${q("Representante legal", k.representante, true)}`, "conjuge")}
       </div>`;
     },
 
@@ -457,7 +496,7 @@
           <div class="fn-pago">
             <div class="fn-pago-t"><span>JÁ PAGO</span></div>
             <div class="fn-pago-l">
-              <div class="fn-pago-d"><small>Emissão do contrato</small><b>${d.venda ? esc(d.venda) : "—"}</b></div>
+              <div class="fn-pago-d"><small>Emissão do contrato</small><b>${d.emissao ? esc(d.emissao) : "—"}</b></div>
               <div class="fn-barra is-grossa" title="R$ ${esc(num(d.valorPago))} de R$ ${esc(num(d.valorTotal))}"><i style="width:${Math.min(100, pctValor).toFixed(1)}%"></i><em class="${pctValor >= 12 ? "dentro" : "fora"}" style="${pctValor >= 12 ? "right:calc(" + (100 - Math.min(100, pctValor)).toFixed(1) + "% + 8px)" : "left:calc(" + Math.max(0, pctValor).toFixed(1) + "% + 6px)"}">${Math.round(pctValor)}%</em></div>
               <div class="fn-pago-d is-dir"><small>Última parcela</small><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>
             </div>
@@ -487,18 +526,43 @@
         if (pago) evs.push({ data: rec, rd: false, t: "Pagamento", txt: rec > venc ? `Parcela ${i.installmentNumber} saiu da carteira vencida (paga).` : `Parcela ${i.installmentNumber} paga em dia.` });
       });
       evs.sort((a, b) => b.data.localeCompare(a.data));
+      this._nOcs = ocs.length;
       const ultimos = evs.slice(0, 5);
       const resto = Math.max(0, evs.length - 5) + Math.max(0, ocs.length - 3);
       return `<div class="fn-card">
         <div class="fn-card-h is-la"><span>${ic("message-square")} Ocorrências</span><button type="button" class="fn-add" onclick="FichaNova.ir('ocorrencias')">+ Ocorrência</button></div>
         <div class="fn-oc-b">
           ${ocs.length ? ocs.slice(0, 3).map((o) => `<div class="fn-ev is-oc"><b>${esc(dataOc(o))}${o.canal ? " · " + esc(o.canal) : ""}</b><p>${esc(String(o.text || "").slice(0, 180))}</p></div>`).join("")
-            : `<div class="fn-oc-vazio">Nenhuma ocorrência de operador, promessa ou NEX/CEC registrada para este contrato.</div>`}
+            : this.htmlPendencias(d)}
           <div class="fn-oc-t">ÚLTIMOS 5 EVENTOS</div>
           ${ultimos.length ? ultimos.map((e) => `<div class="fn-ev${e.rd ? " is-rd" : ""}"><b>${esc(br(e.data))} · ${e.t}</b><p>${esc(e.txt)}</p></div>`).join("") : `<div class="fn-oc-vazio">Sem pagamentos neste título.</div>`}
           ${resto ? `<button type="button" class="fn-ver" onclick="FichaNova.ir('ocorrencias')">Ver anteriores (${resto})</button>` : ""}
         </div>
       </div>`;
+    },
+
+    /** 24/12/2026: sem ocorrência, o espaço mostra o que está pendente no contrato (só dados já em tela). */
+    htmlPendencias(d) {
+      const p = [];
+      if (d.vencidas.length) {
+        const mais = d.vencidas.map((i) => String(i.dueDate || "").slice(0, 10)).filter(Boolean).sort()[0];
+        p.push(["alert-triangle", `${d.vencidas.length} parcela${d.vencidas.length > 1 ? "s" : ""} vencida${d.vencidas.length > 1 ? "s" : ""}${mais ? " · a mais antiga em " + br(mais) : ""} · ${d.atrasoMax} dia${d.atrasoMax === 1 ? "" : "s"} de atraso`, "FichaNova.filtrar('vencidas')", ""]);
+      }
+      if (!d.whatsOn && !d.quitado && !d.distr) p.push(["bell-off", "Alerta do WhatsApp desligado", "FichaNova.acao('whats')", "is-am"]);
+      ((d.cad && d.cad.avisosEnd) || []).forEach((t) => p.push(["map-pin-off", t, "FichaNova.ir('cadastro')", "is-am"]));
+      return `<div class="fn-oc-t" style="margin-top:0">PENDÊNCIAS</div>` + (p.length
+        ? `<div class="fn-pend">${p.map((x) => `<button type="button" class="${x[3]}" onclick="${x[2]}">${ic(x[0])}<span>${esc(x[1])}</span></button>`).join("")}</div>`
+        : `<div class="fn-pend-ok">Nada pendente neste contrato. Nenhuma ocorrência registrada.</div>`);
+    },
+
+    /** Recolher/abrir seções dos Dados do cliente; a escolha vale para os próximos clientes. */
+    secAberta(id) {
+      const pad = { unidade: true, contato: true };
+      try { const m = JSON.parse(localStorage.getItem("fn-secoes") || "{}"); if (id in m) return !!m[id]; } catch (e) {}
+      return !!pad[id];
+    },
+    secGravar(id, aberta) {
+      try { const m = JSON.parse(localStorage.getItem("fn-secoes") || "{}"); m[id] = !!aberta; localStorage.setItem("fn-secoes", JSON.stringify(m)); } catch (e) {}
     },
 
     /** "Ver no mapa": usa o botão Ver Residência da aba Cadastro. */
@@ -516,6 +580,12 @@
       else if (this.filtro === "avencer") linhas = d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje);
       const pMes = window.BoletoMes && typeof BoletoMes.parcelaDoMes === "function" ? BoletoMes.parcelaDoMes() : null;
       const btnMes = `<button type="button" class="fn-boleto" onclick="window.boletoParcelaDoMes && boletoParcelaDoMes()" title="2ª via do Sienge; sem boleto, gera após confirmação">Boleto</button>`;
+      // Linha atual: 1ª vencida; sem vencida, a próxima a vencer. Acrésc./Desc. somem se vazios no filtro.
+      const atual = d.vencidas.slice().sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0]
+        || d.abertas.filter((i) => String(i.dueDate || "").slice(0, 10) >= hoje).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0];
+      const vals = linhas.map((i) => { const pago = i.installmentSituation === 2; const corr = pago ? Number(i.receiptValue || 0) - Number(i.extra || 0) + Number(i.discount || 0) : Number(i.correctedValueWithoutAdditions || i.correctedValue || i.currentBalance || i.value || 0); const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0); return { acr: pago ? Number(i.extra || 0) : Math.max(0, liq - corr), desc: pago ? Number(i.discount || 0) : 0 }; });
+      const comAcr = vals.some((v) => v.acr > 0.004), comDesc = vals.some((v) => v.desc > 0.004);
+      const nCol = 6 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
       const tr = linhas.map((i) => {
         const eMes = pMes && String(pMes.installmentId) === String(i.installmentId);
         const pago = i.installmentSituation === 2;
@@ -525,10 +595,11 @@
         const corr = pago ? Number(i.receiptValue || 0) - Number(i.extra || 0) + Number(i.discount || 0) : Number(i.correctedValueWithoutAdditions || i.correctedValue || i.currentBalance || i.value || 0);
         const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0);
         const acr = pago ? Number(i.extra || 0) : Math.max(0, liq - corr);
-        return `<tr class="${venc ? "is-venc" : ""}"><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
+        const ehAtual = atual && String(atual.installmentId) === String(i.installmentId) && String(atual.installmentNumber) === String(i.installmentNumber);
+        return `<tr class="${venc ? "is-venc" : ""}${ehAtual ? " is-atual" : ""}"${ehAtual ? ' data-fn-atual="1"' : ""}><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
           <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? "vencida" : eMes ? btnMes : "—"}</td>
           <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
-          <td class="is-r">${acr ? esc(num(acr)) : "—"}</td><td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>
+          ${comAcr ? `<td class="is-r">${acr ? esc(num(acr)) : "—"}</td>` : ""}${comDesc ? `<td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>` : ""}
           <td class="is-r"><b>${esc(num(liq))}</b></td></tr>`;
       }).join("");
       const chip = (id, rot, cls) => `<button type="button" class="fn-chip${cls ? " " + cls : ""}${this.filtro === id ? " is-on" : ""}" onclick="FichaNova.filtrar('${id}')">${rot}</button>`;
@@ -541,8 +612,8 @@
           <button type="button" class="fn-chip" onclick="FichaNova.acao('extrato')">Extrato completo</button>
         </div>
         <div class="fn-ext"><table class="cc-table">
-          <thead><tr><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th><th class="is-r">Acrésc.</th><th class="is-r">Desc.</th><th class="is-r">Líquido</th></tr></thead>
-          <tbody>${tr || `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
+          <thead><tr><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th></tr></thead>
+          <tbody>${tr || `<tr><td colspan="${nCol}" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
         </table></div>
       </div>`;
     },
@@ -589,15 +660,21 @@
       </div>`;
     },
 
-    htmlBarra() {
-      const a = (id, icone, rot) => `<button type="button" class="fn-atalho" onclick="FichaNova.ir('${id}')">${ic(icone)} ${rot}</button>`;
+    htmlBarra(d) {
+      const A = window.AppState || {};
+      const cid = String(A.selectedCustomerId || "");
+      const outros = (A.sales || []).filter((x) => x && String(x.customerId) === cid && String(x.receivableBillId || x.id) !== String(d.saleId)).length;
+      let nJur = 0;
+      try { nJur = A.judNotes ? (typeof window.getCustomerNotesList === "function" ? window.getCustomerNotesList(A.judNotes, cid) : (A.judNotes[cid] || [])).length : 0; } catch (e) { nJur = 0; }
+      const a = (id, icone, rot, curto, g, n) => `<button type="button" class="fn-at g-${g}" title="${esc(rot)}" aria-label="${esc(rot)}" onclick="FichaNova.ir('${id}')"><span class="fn-at-i">${ic(icone)}${n ? `<b class="fn-at-n">${n > 99 ? "99+" : n}</b>` : ""}</span><span class="fn-at-l">${rot}</span><span class="fn-at-c">${curto}</span></button>`;
       return `<div class="fn-bar">
         <button type="button" class="fn-gestao" onclick="FichaNova.menu(!FichaNova.menuAberto)">${ic("briefcase")} Gestão de contrato ${this.menuAberto ? "▴" : "▾"}</button>
-        <span class="fn-bar-sep">INFORMAÇÕES</span>
-        ${a("cadastro", "user", "Cadastro")}${a("lote", "map-pin", "Localização do lote")}${a("repactuacoes", "repeat", "Repactuações")}
-        ${a("anexos", "folder-open", "Anexos")}${a("ocorrencias", "message-square", "Ocorrências")}${a("construcao", "hard-hat", "Construção")}${a("outros", "files", "Outros contratos")}
-        <span class="fn-bar-sep is-jd">JURÍDICO</span>
-        ${a("nexcec", "mail", "Notificações NEX/CEC").replace('class="fn-atalho"', 'class="fn-atalho is-jd"')}${a("judicial", "gavel", "Judicial").replace('class="fn-atalho"', 'class="fn-atalho is-jd"')}
+        <span class="fn-bar-div"></span>
+        ${a("cadastro", "user", "Cadastro", "Cadastro", "ve")}${a("lote", "map-pin", "Localização do lote", "Lote", "ve")}${a("anexos", "folder-open", "Anexos", "Anexos", "ve")}
+        ${a("ocorrencias", "message-square", "Ocorrências", "Ocorrências", "az", this._nOcs || 0)}${a("repactuacoes", "repeat", "Repactuações", "Repactuações", "az")}
+        ${a("construcao", "hard-hat", "Construção", "Construção", "la")}${a("outros", "files", "Outros contratos", "Outros", "la", outros)}
+        <span class="fn-bar-div"></span>
+        ${a("nexcec", "mail", "Notificações NEX/CEC", "NEX/CEC", "rd", nJur)}${a("judicial", "gavel", "Judicial", "Judicial", "rd")}
       </div>`;
     },
 
