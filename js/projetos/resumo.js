@@ -148,7 +148,7 @@
     if (pedidoAtual !== pedido) return;
     if (cn?.total?.orcado > 0) {
       const t = cn.total;
-      const quando = String(cn.baixadoEm).slice(0, 10).split('-').reverse().join('/');
+      const quando = String(cn.conferidoEm || cn.baixadoEm).slice(0, 10).split('-').reverse().join('/');
       const nota = 'Custo por Nível do Sienge baixado em ' + quando + '.';
       const fin = { I: t.orcado, Y: t.tendencia, T: t.comprometido };
       desenharFinanceiro(t.orcado, nota, fin);

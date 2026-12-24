@@ -28,6 +28,20 @@
     const d = await window.DadosNucleo.lerConfig(String(id), col);
     return d.exists() ? d.data() : null;
   };
+  // 24/12/2026: a atualização diária regravava todas as obras (cerca de 1.600 registros) mesmo sem mudança.
+  // Agora só grava quando o conteúdo mudou, sem contar a data/autor do download (a data da última conferência
+  // fica no _status de projetos_atualizacao, como já era). Comparação com as chaves em ordem (o banco reordena).
+  const canonico = (v) => Array.isArray(v) ? '[' + v.map(canonico).join(',') + ']'
+    : v && typeof v === 'object' ? '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canonico(v[k])).join(',') + '}'
+    : JSON.stringify(v === undefined ? null : v);
+  const semCampos = (o, campos) => { const c = { ...(o || {}) }; for (const k of campos) delete c[k]; return c; };
+  // Grava só se mudou (ignorando "campos"). Devolve true quando gravou.
+  async function gravarSeMudou(id, doc, col, campos = []) {
+    const atual = await ler(id, col).catch(() => null);
+    if (atual && canonico(semCampos(atual, campos)) === canonico(semCampos(JSON.parse(JSON.stringify(doc)), campos))) return false;
+    await window.DadosNucleo.gravarConfig(id, doc, {}, col);
+    return true;
+  }
   const usuario = () => window.MouraAuth?.usuarioAtual?.()?.email || window.auth?.currentUser?.email || '';
   const hojeISO = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
@@ -66,11 +80,11 @@
     for (const m of validas) {
       if (tinha.has(m.numero) && !refazer.has(m.numero)) { m.gravada = true; continue; }
       const itens = await paginas('/building-projects/' + obra + '/progress-logs/' + m.numero + '/items/' + u);
-      await window.DadosNucleo.gravarConfig(u + '_' + obra + '_m' + m.numero, { obra: String(obra), unidade: Number(u), ...m, itens: itens.map(enxuto) }, {}, COL_MED);
+      await gravarSeMudou(u + '_' + obra + '_m' + m.numero, { obra: String(obra), unidade: Number(u), ...m, itens: itens.map(enxuto) }, COL_MED);
       m.gravada = true;
       lidas++;
     }
-    await window.DadosNucleo.gravarConfig(u + '_' + obra, { obra: String(obra), unidade: Number(u), atualizadoEm: new Date().toISOString(), medicoes: lista }, {}, COL_MED);
+    await gravarSeMudou(u + '_' + obra, { obra: String(obra), unidade: Number(u), atualizadoEm: new Date().toISOString(), medicoes: lista }, COL_MED, ['atualizadoEm']);
     for (const k of [...guardadas.keys()]) if (k.includes('|' + u + '_' + obra)) guardadas.delete(k);
     return lidas;
   }
@@ -111,6 +125,12 @@
     const u = String(Number(unidade));
     return guardar('cn|' + u + '_' + obra + '|' + (mes || ''), async () => {
       const ultimo = await ler(u + '_' + obra, COL_CN);
+      // Sem mudança no relatório, o registro guarda a data da última mudança; a da última conferência vem do _status.
+      if (ultimo) {
+        const st = await status().catch(() => null);
+        const conferido = st?.obras?.[u + '_' + obra]?.custoNivel;
+        ultimo.conferidoEm = conferido && String(conferido) > String(ultimo.baixadoEm || '') ? conferido : ultimo.baixadoEm;
+      }
       if (!mes || !ultimo || String(ultimo.baixadoEm).slice(0, 7) <= mes) return ultimo;
       return (await ler(u + '_' + obra + '_' + mes, COL_CN)) || null;
     });
@@ -134,8 +154,8 @@
       }
       const doc = { obra: String(o.obra), unidade: Number(u), baixadoEm: pacote.baixadoEm, baixadoPor: usuario(),
         mesReferencia: mes, periodoFim: o.periodoFim || '', campos: CAMPOS_CN, total, itens: o.itens || [] };
-      if (!historico) await window.DadosNucleo.gravarConfig(u + '_' + o.obra, doc, {}, COL_CN);
-      await window.DadosNucleo.gravarConfig(u + '_' + o.obra + '_' + mes, doc, {}, COL_CN);
+      if (!historico) await gravarSeMudou(u + '_' + o.obra, doc, COL_CN, ['baixadoEm', 'baixadoPor']);
+      await gravarSeMudou(u + '_' + o.obra + '_' + mes, doc, COL_CN, ['baixadoEm', 'baixadoPor']);
       feitas.push(historico ? String(o.obra) + ' ' + mes : String(o.obra));
     }
     for (const k of [...guardadas.keys()]) if (k.startsWith('cn|')) guardadas.delete(k);
