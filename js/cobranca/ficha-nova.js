@@ -239,7 +239,14 @@
   .fn-card-h>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .fm-piloto{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:11px;font-weight:700;cursor:help;}
   @media (max-width:900px){.fn-topo.is-45{grid-template-columns:1fr;}.fn-topo.is-45>div+div{border-left:0;border-top:1px solid #eef2ef;}}
-  @media (max-width:1100px){.fn-grade3{grid-template-columns:1fr;}.fn-meio{grid-template-columns:1fr;}}
+  /* 24/12/2026: as três colunas terminam na mesma altura. A altura vem dos Dados do cliente (ou das ocorrências, se
+     forem mais altas); o extrato não empurra a linha: ocupa o que sobra e rola por dentro. */
+  .fn-grade3{align-items:stretch;}
+  .fn-grade3>.fn-col{height:0;min-height:100%;}
+  .fn-col>.fn-card:last-child{flex:1;min-height:0;display:flex;flex-direction:column;}
+  .fn-col .fn-ext{flex:1;max-height:none;min-height:220px;}
+  .fn-lado>.fn-card:first-child{flex:1;}
+  @media (max-width:1100px){.fn-grade3{grid-template-columns:1fr;}.fn-meio{grid-template-columns:1fr;}.fn-grade3>.fn-col{height:auto;min-height:0;}.fn-col .fn-ext{max-height:420px;}.fn-lado>.fn-card:first-child{flex:none;}}
   @media (max-width:900px){.fn-grade{grid-template-columns:1fr;}.fn-grupos{grid-template-columns:1fr;}.fn-top{grid-template-columns:1fr 1fr;}.fn-campos{grid-template-columns:1fr 1fr;}}
   @media (max-width:640px){.fn-score{flex-wrap:wrap;}.fn-faixa small{display:none;}.fn-menu{bottom:58px;}}
   `;
