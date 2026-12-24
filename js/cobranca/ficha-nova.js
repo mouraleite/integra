@@ -155,7 +155,8 @@
   .fn-c4{border:1px solid #e3ece6;border-radius:10px;padding:8px 12px;border-bottom:3px solid var(--fn-ve);}
   .fn-c4 span{display:block;font-size:10px;font-weight:800;color:var(--fn-ve);letter-spacing:.04em;}
   .fn-c4 strong{display:block;font-size:22px;line-height:1.15;color:var(--fn-ve);}
-  .fn-c4 small{display:block;font-size:11px;color:var(--fn-tm);}
+  .fn-c4 small{display:block;font-size:10.5px;line-height:1.35;color:var(--fn-tm);margin-top:2px;}
+  .fn-c4 b{display:block;font-size:14px;color:var(--fn-tx,#1c2e24);white-space:nowrap;}
   .fn-c4.is-rd{border-bottom-color:var(--fn-rd);} .fn-c4.is-rd span,.fn-c4.is-rd strong{color:var(--fn-rd);}
   .fn-c4.is-la{border-bottom-color:var(--fn-la);} .fn-c4.is-la span,.fn-c4.is-la strong{color:#c2410c;}
   .fn-c4.is-cz{border-bottom-color:#334155;} .fn-c4.is-cz span,.fn-c4.is-cz strong{color:#334155;}
@@ -374,18 +375,22 @@
     htmlResumo(d) {
       const total = d.insts.length;
       const pct = total ? d.pagas.length / total * 100 : 0;
-      const parcVenc = d.vencidas.map((i) => i.installmentNumber).filter(Boolean).slice(0, 4).join(", ");
       const valAV = d.aVencer.reduce((t, i) => t + (Number(i.currentBalance || i.value) || 0), 0);
-      const prox = d.aVencer.map((i) => i.installmentNumber).filter((n) => n != null && n !== "")[0];
       // Percentual pago pelo valor do contrato; sem valor total, pelo número de parcelas.
+      // Cartões com o mesmo texto e os mesmos números dos cartões da ficha atual (AppState.currentContractKpis).
+      const K = (window.AppState || {}).currentContractKpis || {};
+      const brl = (v) => "R$ " + esc(num(Number(v) || 0));
+      const qtd = (n) => (n === 1 ? "1 parc." : (n || 0) + " parc.");
+      const kq = { pagas: K.kpiQtdPagas != null ? K.kpiQtdPagas : d.pagas.length, vencidas: K.kpiQtdVencidas != null ? K.kpiQtdVencidas : d.vencidas.length,
+        aVencer: K.kpiQtdAVencer != null ? K.kpiQtdAVencer : d.aVencer.length, total: K.kpiTotalQtd != null ? K.kpiTotalQtd : total };
       const pctValor = Number(d.valorTotal) > 0 ? (Number(d.valorPago) || 0) / Number(d.valorTotal) * 100 : pct;
       return `<div class="fn-card">
         <div class="fn-meio is-pago">
           <div class="fn-cards4">
-            <div class="fn-c4"><span>PAGAS</span><strong>${d.pagas.length}</strong><small>R$ ${esc(num(d.valorPago))}</small></div>
-            <div class="fn-c4${d.vencidas.length ? " is-rd" : ""}"><span>VENCIDAS</span><strong>${d.vencidas.length}</strong><small>${d.vencidas.length ? "R$ " + esc(num(d.valorVencido)) + (parcVenc ? " · parcela " + esc(parcVenc) : "") + " · " + d.atrasoMax + " dias" : "em dia"}</small></div>
-            <div class="fn-c4 is-la"><span>A VENCER</span><strong>${d.aVencer.length}</strong><small>R$ ${esc(num(valAV))}${prox != null ? " · a partir da parcela " + esc(prox) : ""}</small></div>
-            <div class="fn-c4 is-cz"><span>TOTAL</span><strong>${total}</strong><small>contrato R$ ${esc(num(d.valorTotal))}</small></div>
+            <div class="fn-c4"><span>VALORES PAGOS</span><strong>${qtd(kq.pagas)}</strong><b>${brl(K.kpiLiquido)}</b><small>Orig. ${brl(K.kpiPago)} + Acrésc. ${brl(K.kpiAcrescimo)} − Desc. ${brl(K.kpiDesconto)}</small></div>
+            <div class="fn-c4${kq.vencidas ? " is-rd" : ""}"><span>VALORES VENCIDOS</span><strong>${qtd(kq.vencidas)}</strong><b>${brl(K.kpiVencidas)}</b><small>Orig. ${brl(K.kpiVencidasOriginal)} + Acrésc. ${brl(Math.max(0, (Number(K.kpiVencidas) || 0) - (Number(K.kpiVencidasOriginal) || 0)))}</small></div>
+            <div class="fn-c4 is-la"><span>VALORES A VENCER</span><strong>${qtd(kq.aVencer)}</strong><b>${brl(K.kpiAVencer != null ? K.kpiAVencer : valAV)}</b></div>
+            <div class="fn-c4 is-cz"><span>TOTAL CONTRATO</span><strong>${qtd(kq.total)}</strong><b>${brl(K.kpiTotalContrato != null ? K.kpiTotalContrato : d.valorTotal)}</b><small>Líq. recebido ${brl((Number(K.kpiPago) || 0) - (Number(K.kpiDesconto) || 0))} + vencido atualiz. ${brl(K.kpiVencidas)} + a vencer ${brl(K.kpiAVencer != null ? K.kpiAVencer : valAV)}</small></div>
           </div>
           <div class="fn-pago">
             <div class="fn-pago-t"><span>JÁ PAGO</span></div>
@@ -685,7 +690,7 @@
     /** A ficha carrega parcelas e números aos poucos: redesenha o modelo novo quando chegam (até 40 s). */
     vigiar() {
       clearInterval(this._t);
-      const marca = () => { const A = window.AppState || {}; const i = A.currentContractInstallments; return [A.selectedCustomerId, A.selectedSaleId, Array.isArray(i) ? i.length : -1, i && i[0] && i[0].installmentSituation, (window.AppState || {}).currentContractKpis ? 1 : 0, txt("det-name"), txt("score-points")].join("|"); };
+      const marca = () => { const A = window.AppState || {}; const i = A.currentContractInstallments; return [A.selectedCustomerId, A.selectedSaleId, Array.isArray(i) ? i.length : -1, i && i[0] && i[0].installmentSituation, ((window.AppState || {}).currentContractKpis || {}).kpiTotalContrato, txt("det-name"), txt("score-points")].join("|"); };
       let antes = marca(), n = 0;
       this._t = setInterval(() => {
         n++;
