@@ -38,7 +38,8 @@ function toApiPath(pathname) {
   return "/api" + path;
 }
 
-function cvRequest(pathname, query) {
+// 24/12/2026: opcoes.timeoutMs (opcional) desiste da consulta parada; sem ele, o comportamento é o de antes.
+function cvRequest(pathname, query, opcoes) {
   const qs = query && Object.keys(query).length
     ? "?" + Object.keys(query).filter((k) => query[k] != null && String(query[k]) !== "")
       .map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(query[k]))
@@ -69,6 +70,8 @@ function cvRequest(pathname, query) {
       });
     });
     req.on("error", reject);
+    const lim = Number(opcoes && opcoes.timeoutMs) || 0;
+    if (lim > 0) req.setTimeout(lim, () => req.destroy(new Error("O CV não respondeu em " + Math.round(lim / 1000) + " s.")));
     req.end();
   });
 }

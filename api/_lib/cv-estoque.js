@@ -28,7 +28,7 @@ const { adminDoPedido, cadastrosAtivos } = require("../../lib/integra-auth");
 const COL = "comercial";
 const LEITURA_UNIDADES_V = 2;
 const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas", DOC_DISP = "cv_disponiveis";
-const ORCAMENTO_MS = 45000;
+const ORCAMENTO_MS = 40000; // 24/12/2026: era 45 s; a leitura das reservas já usava quase tudo.
 const RESERVAS_CADA_MS = 2 * 3600 * 1000;
 const POR_PAGINA = 500;
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -56,13 +56,20 @@ async function lerDoc(doc) {
 const gravarDoc = (doc, v) => dados().DadosNucleo.gravarConfig(doc, v, {}, COL);
 
 /** Uma página do CVDW, esperando quando o CV pede (429). */
+// 24/12/2026: com o.fim (prazo da rodada), cada consulta e cada espera respeitam o prazo: antes, uma consulta parada
+// ou as esperas do limite do CV (até 63 s) passavam do minuto da Vercel e a rodada morria sem gravar onde parou.
 async function pagina(caminho, n, o) {
   const req = (o && o.cv) || cvRequest;
+  const fim = Number(o && o.fim) || 0;
   for (let t = 0; t < 6; t++) {
-    const r = await req(caminho, { pagina: n, registros_por_pagina: POR_PAGINA });
+    const resta = fim ? fim - Date.now() : 0;
+    if (fim && resta < 2000) throw new Error("Sem tempo nesta rodada; continua na próxima.");
+    const r = await req(caminho, { pagina: n, registros_por_pagina: POR_PAGINA }, fim ? { timeoutMs: Math.min(20000, resta + 5000) } : undefined);
     if (r.status >= 200 && r.status < 300 && r.json) return r.json;
     if (r.status !== 429 && r.status < 500) throw new Error("CV respondeu " + r.status + " em " + caminho);
-    await esperar((o && o.espera) != null ? o.espera : 3000 * (t + 1));
+    const espera = (o && o.espera) != null ? o.espera : 3000 * (t + 1);
+    if (fim && Date.now() + espera > fim) throw new Error("O CV pediu para esperar e não há tempo nesta rodada; continua na próxima.");
+    await esperar(espera);
   }
   throw new Error("O CV não respondeu (limite de consultas).");
 }
@@ -87,7 +94,7 @@ async function admins() {
 async function lerPaginas(caminho, est, aoPagina, fim, o) {
   while (Date.now() < fim) {
     const n = (est.pagina || 0) + 1;
-    const j = await pagina(caminho, n, o);
+    const j = await pagina(caminho, n, Object.assign({}, o, { fim }));
     aoPagina(j.dados || []);
     est.pagina = n;
     est.total = Number(j.total_de_paginas) || n;
@@ -128,7 +135,8 @@ async function rodar(opcoes) {
     log.reservas = R.pagina + " de " + (R.total || "?");
     log.pagina = R.pagina; log.total = R.total; log.feito = !!R.feito;
     if (R.feito) {
-      if (!L.workflow || L.workflow.dia !== hoje) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
+      // 24/12/2026: as situações do workflow só são lidas se sobrar tempo; senão ficam para a próxima rodada.
+      if ((!L.workflow || L.workflow.dia !== hoje) && Date.now() < fim - 8000) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
       await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
       log.emAndamento = R.l.length; log.em = agora.toISOString();
       R.l = []; R.v = [];

@@ -247,7 +247,9 @@ module.exports = async function handler(req, res) {
   }
   // 16/12/2026: Saúde das rotinas: cada cron da Vercel registra início e fim (lib/rotinas-saude.js).
   const RS = require("../lib/rotinas-saude");
-  if (RS.ehCron(req)) return RS.rodarComRegistro(RS.chaveDe(nome, busca), fn, req, res);
+  // 24/12/2026: as rotinas disparadas pela rotina da manhã (senha interna, sem o agendador) também ficam registradas.
+  const chaveRS = RS.chaveDe(nome, busca);
+  if (RS.ehCron(req) || (RS.INTERNAS[chaveRS] && bearerCron(req))) return RS.rodarComRegistro(chaveRS, fn, req, res);
   return fn(req, res);
 };
 

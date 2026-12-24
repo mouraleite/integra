@@ -2588,12 +2588,19 @@ async function handler(req, res) {
 
     if (state.step === "customers") {
       const base = originFromReq(req);
+      // 24/12/2026: espera a sincronização de clientes no máximo até sobrar tempo para gravar o estado. Desde 18/12 ela
+      // passava do minuto e esta rotina morria esperando, sem gravar: a fila do servidor não andava. Se o tempo acabar,
+      // a sincronização segue na função dela e esta etapa continua.
+      const ctrlSync = new AbortController();
+      const tSync = setTimeout(() => ctrlSync.abort(), Math.max(5000, BUDGET_MS - 15000 - (Date.now() - started)));
       try {
-        const syncRes = await fetch(`${base}/api/sync-customers`, { headers: { Authorization: req.headers.authorization || "" } });
+        const syncRes = await fetch(`${base}/api/sync-customers`, { headers: { Authorization: req.headers.authorization || "" }, signal: ctrlSync.signal });
         const body = await syncRes.text();
         log.push("sync-customers: " + body.slice(0, 180));
       } catch (e) {
-        log.push("sync-customers falhou: " + e.message);
+        log.push(ctrlSync.signal.aborted ? "sync-customers segue sozinha (passou do tempo de espera)" : "sync-customers falhou: " + e.message);
+      } finally {
+        clearTimeout(tSync);
       }
       state.step = "defaulters";
       await saveState(state);

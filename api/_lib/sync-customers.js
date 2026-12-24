@@ -72,9 +72,10 @@ async function buscarTodos(filtro) {
     return todos;
 }
 
-async function gravarClientes(customers) {
+async function gravarClientes(customers, ate) {
     let gravados = 0;
     for (let i = 0; i < customers.length; i++) {
+        if (ate && Date.now() > ate) break; // 24/12/2026: prazo da função (a Vercel corta em 60 s)
         const customer = customers[i];
         if (!customer || customer.id == null || customer.id === "") continue;
         try {
@@ -134,22 +135,42 @@ async function varrerFaltantes(prazoMs) {
     return { de: inicio, ate: offset, lidos, gravados, completouVolta: voltas > 0 };
 }
 
+/* 24/12/2026: só grava os cadastros dos últimos 60 dias que ainda não estão na base (antes regravava todos, um a um,
+   todo dia, e a função passava de 60 s sem chegar às alterações). Mudanças em cadastros já gravados vêm pela janela
+   de alterações logo abaixo. */
+async function soFaltantes(lista) {
+    const { supabaseAdmin } = require('../../lib/supabase-admin');
+    const sb = supabaseAdmin();
+    const ids = lista.map((c) => c && c.id).filter((id) => id != null && id !== '').map(String);
+    const existe = new Set();
+    for (let i = 0; i < ids.length; i += 500) {
+        const r = await sb.from('sienge_customers').select('id').in('id', ids.slice(i, i + 500));
+        if (r.error) throw new Error(r.error.message);
+        (r.data || []).forEach((x) => existe.add(String(x.id)));
+    }
+    return lista.filter((c) => c && c.id != null && !existe.has(String(c.id)));
+}
+
 module.exports = async function handler(req, res) {
+    const ate = Date.now() + 50000;
     try {
         const cadastros = janelaCadastros();
         const alteracoes = janelaAlteracoes();
 
         console.log(`[SYNC] Cadastros de ${cadastros.startDate} a ${cadastros.endDate}.`);
         const novos = await buscarTodos(`/customers?createdAfter=${cadastros.startDate}&createdBefore=${cadastros.endDate}`);
-        const clientesNovos = await gravarClientes(novos);
+        let paraGravar = novos;
+        try { paraGravar = await soFaltantes(novos); } catch (e) { console.warn('[SYNC] não conferi quem já existe; grava todos:', e.message); }
+        const clientesNovos = await gravarClientes(paraGravar, ate);
 
         console.log(`[SYNC] Alterações de ${alteracoes.startDate} a ${alteracoes.endDate}.`);
         const mudancas = await buscarTodos(`/customers?modifiedAfter=${alteracoes.startDate}&modifiedBefore=${alteracoes.endDate}`);
-        const clientesAtualizados = await gravarClientes(mudancas);
+        const clientesAtualizados = await gravarClientes(mudancas, ate);
 
         let varredura = null;
         try {
-            varredura = await varrerFaltantes(25000);
+            const sobra = Math.min(25000, ate - Date.now() - 5000);
+            if (sobra > 3000) varredura = await varrerFaltantes(sobra);
         } catch (e) {
             console.warn('[SYNC] varredura de faltantes falhou:', e.message);
         }
