@@ -321,6 +321,10 @@ const FinanciamentoApp = {
     const valores = processos.map((proc) => this.valorComercialFicha(proc))
       .filter((v) => v != null && Number.isFinite(v) && v > 0);
     const valorTotal = valores.reduce((total, item) => total + item, 0);
+    // 24/12/2026: soma dos financiamentos em aberto (carteira em andamento), pedido do Israel.
+    const valoresAbertos = abertos.map((proc) => this.valorComercialFicha(proc))
+      .filter((v) => v != null && Number.isFinite(v) && v > 0);
+    const valorAberto = valoresAbertos.reduce((total, item) => total + item, 0);
     const porCidade = this.agruparDashboard(abertosRows, (proc) => {
       const cidade = String(this.cidadeDoProc(proc) || "").trim();
       if (!cidade || /^sem cidade$/i.test(cidade) || cidade === "—") return "Sem cidade";
@@ -357,6 +361,8 @@ const FinanciamentoApp = {
       valoresInformados: valores.length,
       valoresPendentes: processos.length - valores.length,
       valorTotal: valorTotal,
+      valorAberto: valorAberto,
+      valoresAbertosInformados: valoresAbertos.length,
       porCidade: porCidade,
       cidadesComNome: cidadesComNome,
       semCidadeQtd: semCidade ? semCidade.quantidade : 0,
@@ -401,15 +407,30 @@ const FinanciamentoApp = {
     const detalhe = FinanciamentoState.dashboardDetalhe;
     const lista = (itens || []).slice(0, 8);
     if (!lista.length) return '<p class="fin-dash-vazio">Nenhum empreendimento no período.</p>';
+    // 24/12/2026: lista com barra da participação, valor em aberto de cada empreendimento e total no rodapé.
+    const valorDe = (item) => (item.itens || []).reduce((t, row) => {
+      const v = this.valorComercialFicha(row && row.proc);
+      return t + (v != null && Number.isFinite(v) && v > 0 ? v : 0);
+    }, 0);
+    const todos = itens || [];
+    const totalQtd = todos.reduce((t, it) => t + (it.quantidade || 0), 0);
+    const totalValor = todos.reduce((t, it) => t + valorDe(it), 0);
+    const maxQtd = Math.max.apply(null, [1].concat(lista.map((it) => it.quantidade || 0)));
     return `<div class="fin-dash-emp-lista">${lista.map((item) => {
       const id = String(item.nome || "");
       const ativo = detalhe && detalhe.tipo === "empreendimento" && String(detalhe.id) === id;
       const enc = encodeURIComponent(id);
+      const qtd = item.quantidade || 0;
+      const valor = valorDe(item);
+      const largura = Math.max(qtd ? 6 : 0, Math.round(qtd / maxQtd * 100));
       return `<button type="button" class="fin-dash-emp-item${ativo ? " is-aberto" : ""}" onclick="FinanciamentoApp.abrirDetalheDashboard('empreendimento','${enc}')" title="Ver clientes">
-        <span title="${this.esc((item.centroCusto ? item.centroCusto + " - " : "") + item.nome)}">${item.centroCusto ? '<i class="fin-cc-id">' + this.esc(item.centroCusto) + "</i> " : ""}${this.esc(item.nome)}</span>
-        <b>${item.quantidade || 0}</b>
+        <span class="fin-dash-emp-nome" title="${this.esc((item.centroCusto ? item.centroCusto + " - " : "") + item.nome)}">${item.centroCusto ? '<i class="fin-cc-id">' + this.esc(item.centroCusto) + "</i> " : ""}${this.esc(item.nome)}</span>
+        <span class="fin-dash-emp-num"><b>${qtd}</b><small>${valor > 0 ? this.esc(this.fmtMoney(valor)) : "—"}</small></span>
+        <span class="fin-dash-emp-barra" aria-hidden="true"><i style="width:${largura}%"></i></span>
       </button>`;
-    }).join("")}</div>`;
+    }).join("")}
+      <div class="fin-dash-emp-total"><span>Total em aberto</span><span class="fin-dash-emp-num"><b>${totalQtd}</b><small>${totalValor > 0 ? this.esc(this.fmtMoney(totalValor)) : "—"}</small></span></div>
+    </div>`;
   },
 
   detalheDashboardHtml(dados) {
@@ -497,10 +518,11 @@ const FinanciamentoApp = {
       mostrarPercentual: true
     });
     const empreendimentos = this.listaEmpreendimentosDashHtml(dados.porEmpreendimento);
-    const valorTxt = dados.valoresInformados > 0 ? this.fmtMoney(dados.valorTotal) : "Não informado";
-    const valorSub = dados.valoresInformados > 0
-      ? (dados.valoresInformados + " com valor comercial · " + dados.valoresPendentes + " pendente" + (dados.valoresPendentes === 1 ? "" : "s"))
-      : (dados.processos.length + " contrato" + (dados.processos.length === 1 ? "" : "s") + " sem valor comercial registrado");
+    const semValorAberto = totalAbertos - dados.valoresAbertosInformados;
+    const valorTxt = dados.valoresAbertosInformados > 0 ? this.fmtMoney(dados.valorAberto) : "Não informado";
+    const valorSub = dados.valoresAbertosInformados > 0
+      ? (dados.valoresAbertosInformados + " com valor · " + semValorAberto + " sem valor")
+      : (totalAbertos + " contrato" + (totalAbertos === 1 ? "" : "s") + " sem valor comercial registrado");
     const avisoCidade = dados.semCidadeQtd > 0
       ? `<p class="fin-dash-aviso">${dados.semCidadeQtd} contrato${dados.semCidadeQtd === 1 ? "" : "s"} precisam de cidade cadastrada.</p>`
       : "";
@@ -527,17 +549,12 @@ const FinanciamentoApp = {
             <small>Contratos ativos</small>
           </article>
           <article class="fin-dash-kpi">
-            <span>Concluídos</span>
-            <strong>${dados.concluidos.length}</strong>
-            <small>No período selecionado</small>
-          </article>
-          <article class="fin-dash-kpi">
             <span>Cidades atendidas</span>
             <strong>${dados.cidadesComNome.length}</strong>
             <small>${dados.semCidadeQtd ? (dados.semCidadeQtd + " contrato" + (dados.semCidadeQtd === 1 ? "" : "s") + " sem cidade") : "Com cidade identificada"}</small>
           </article>
           <article class="fin-dash-kpi">
-            <span>Valor de financiamento</span>
+            <span>Total em aberto</span>
             <strong>${this.esc(valorTxt)}</strong>
             <small>${this.esc(valorSub)}</small>
           </article>
@@ -581,12 +598,15 @@ const FinanciamentoApp = {
         #financiamento-root .fin-dash-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
         #financiamento-root .fin-dash-acoes .btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; height:40px; box-sizing:border-box; padding:0 14px; margin:0; line-height:1; white-space:nowrap; }
         #financiamento-root #fin-dashboard-pdf-status { color:#64748b; font-size:0.78rem; font-weight:700; max-width:220px; }
-        #financiamento-root .fin-dash-indicadores { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+        #financiamento-root .fin-dash-indicadores { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
         #financiamento-root .fin-dash-kpi { min-width:0; display:flex; flex-direction:column; gap:6px; padding:16px; border:1px solid #e2e8f0; border-radius:14px; background:#fff; box-shadow:0 1px 2px rgba(15,23,42,.04); }
         #financiamento-root .fin-dash-kpi > span { color:#64748b; font-size:0.74rem; font-weight:700; }
         #financiamento-root .fin-dash-kpi > strong { color:#0f172a; font-size:1.55rem; line-height:1.15; overflow-wrap:anywhere; }
         #financiamento-root .fin-dash-kpi > small { color:#94a3b8; font-size:0.7rem; line-height:1.35; }
-        #financiamento-root .fin-dash-grade { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr); gap:14px; align-items:start; }
+        #financiamento-root .fin-dash-grade { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr); gap:14px; align-items:stretch; }
+        #financiamento-root .fin-dash-bloco-etapas { display:flex; flex-direction:column; }
+        #financiamento-root .fin-dash-bloco-etapas .fin-dash-toggle { margin-top:auto; padding-top:14px; }
+        #financiamento-root .fin-dash-coluna-direita > .fin-dash-bloco:last-child { flex:1; }
         #financiamento-root .fin-dash-coluna-direita { display:flex; flex-direction:column; gap:14px; min-width:0; }
         #financiamento-root .fin-dash-bloco { padding:16px; border:1px solid #e2e8f0; border-radius:14px; background:#fff; box-shadow:0 1px 2px rgba(15,23,42,.04); }
         #financiamento-root .fin-dash-titulo { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
@@ -621,9 +641,17 @@ const FinanciamentoApp = {
         #financiamento-root .fin-dash-toggle { display:inline-flex; align-items:center; gap:8px; margin-top:14px; color:#64748b; font-size:0.76rem; cursor:pointer; user-select:none; }
         #financiamento-root .fin-dash-toggle input { accent-color:var(--fin-dash-verde); }
         #financiamento-root .fin-dash-aviso { margin:12px 0 0; padding:10px 12px; border:1px solid #fde68a; border-radius:10px; background:#fffbeb; color:#92400e; font-size:0.74rem; line-height:1.4; }
-        #financiamento-root .fin-dash-emp-lista { display:flex; flex-direction:column; gap:2px; }
-        #financiamento-root .fin-dash-emp-item { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; padding:10px 4px; border:0; border-bottom:1px solid #f1f5f9; background:transparent; text-align:left; font:inherit; cursor:pointer; }
-        #financiamento-root .fin-dash-emp-item:last-child { border-bottom:0; }
+        #financiamento-root .fin-dash-emp-lista { display:flex; flex-direction:column; gap:6px; }
+        #financiamento-root .fin-dash-emp-item { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:12px; row-gap:7px; width:100%; padding:10px 12px; border:1px solid transparent; border-radius:10px; background:#f8fafc; text-align:left; font:inherit; cursor:pointer; transition:transform .15s, box-shadow .15s, border-color .15s, background .15s; }
+        #financiamento-root .fin-dash-emp-item:hover { transform:translateY(-1px); border-color:#bbf7d0; background:#f0fdf4; box-shadow:0 4px 12px rgba(16,84,54,.10); }
+        #financiamento-root .fin-dash-emp-item.is-aberto { border-color:#86efac; background:#ecfdf5; box-shadow:inset 3px 0 0 #16a34a; }
+        #financiamento-root .fin-dash-emp-barra { grid-column:1 / -1; height:6px; border-radius:99px; background:#e2e8f0; overflow:hidden; }
+        #financiamento-root .fin-dash-emp-barra i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--fin-dash-verde),var(--fin-dash-verde-2)); transition:width .4s ease; }
+        #financiamento-root .fin-dash-emp-num { display:flex; flex-direction:column; align-items:flex-end; gap:1px; }
+        #financiamento-root .fin-dash-emp-num small { color:#64748b; font-size:0.7rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+        #financiamento-root .fin-dash-emp-total { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:4px; padding:10px 12px; border-radius:10px; background:#105436; color:#fff; font-size:0.8rem; font-weight:800; }
+        #financiamento-root .fin-dash-emp-total b { color:#fff; font-size:0.9rem; font-variant-numeric:tabular-nums; }
+        #financiamento-root .fin-dash-emp-total small { color:#d1fae5; font-size:0.74rem; font-weight:800; }
   #financiamento-root .fin-req { margin:10px 0; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; }
   #financiamento-root .fin-req strong { display:block; font-size:0.72rem; font-weight:800; color:#105436; text-transform:uppercase; letter-spacing:.04em; }
   #financiamento-root .fin-req ul { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
@@ -634,8 +662,7 @@ const FinanciamentoApp = {
   #financiamento-root .fin-req-msg { margin:6px 0 0; font-size:0.8rem; font-weight:700; color:#b45309; }
   #financiamento-root .fin-req-msg:empty { display:none; }
   #financiamento-root .fin-cc-id { font-style:normal; font-weight:800; color:#105436; font-variant-numeric:tabular-nums; }
-        #financiamento-root .fin-dash-emp-item:hover, #financiamento-root .fin-dash-emp-item.is-aberto { background:#f8fafc; }
-        #financiamento-root .fin-dash-emp-item span { color:#334155; font-size:0.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        #financiamento-root .fin-dash-emp-item .fin-dash-emp-nome { color:#334155; font-size:0.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         #financiamento-root .fin-dash-emp-item b { color:#0f172a; font-size:0.82rem; font-variant-numeric:tabular-nums; }
         #financiamento-root .fin-dash-vazio { margin:6px 0; color:#64748b; font-size:0.8rem; }
         #financiamento-root .fin-dash-rodape { margin:0; color:#94a3b8; font-size:0.74rem; }
@@ -649,7 +676,7 @@ const FinanciamentoApp = {
         #financiamento-root .fin-dash-cliente strong { color:#0f172a; font-size:0.82rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         #financiamento-root .fin-dash-cliente span { color:#64748b; font-size:0.72rem; line-height:1.35; overflow-wrap:anywhere; }
         @media (max-width:1100px) {
-          #financiamento-root .fin-dash-indicadores { grid-template-columns:repeat(2,minmax(0,1fr)); }
+          #financiamento-root .fin-dash-indicadores { grid-template-columns:repeat(3,minmax(0,1fr)); }
           #financiamento-root .fin-dash-grade { grid-template-columns:1fr; }
         }
         @media (max-width:700px) {
