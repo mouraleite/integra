@@ -269,24 +269,34 @@ const UsuariosOnline = {
 
   listen() {
     const fb = this.fb();
-    if (!fb || !fb.t.ouvir) {
+    if (!fb || !fb.t.listar) {
       this.error = "Banco de dados indisponível. Atualize a página.";
       this.render();
       return;
     }
     if (this.unsub) return;
-    this.unsub = fb.t.ouvir((snap) => {
-      this.rows = snap.docs.map((d) => Object.assign({}, d));
-      this.loaded = true;
-      this.error = "";
-      this.render();
-    }, {
-      aoErro: (err) => {
+    // 24/12/2026: a tabela usuarios_online saiu do tempo real do Supabase (cada aba grava um sinal por minuto e
+    // isso pesava no banco). A tela relê a lista a cada 30 s, o mesmo ritmo em que já se redesenhava.
+    let vivo = true, lendo = false;
+    const ler = () => {
+      if (!vivo || lendo) return;
+      lendo = true;
+      fb.t.listar().then((docs) => {
+        if (!vivo) return;
+        this.rows = (docs || []).map((d) => Object.assign({}, d));
+        this.loaded = true;
+        this.error = "";
+        this.render();
+      }).catch((err) => {
         console.warn("[usuarios-online] leitura:", err);
+        if (!vivo) return;
         this.error = "Não foi possível ler os usuários online.";
         this.render();
-      },
-    });
+      }).then(() => { lendo = false; });
+    };
+    ler();
+    const relogio = setInterval(ler, 30000);
+    this.unsub = () => { vivo = false; clearInterval(relogio); };
     if (!this.clock) this.clock = setInterval(() => { if (this.aba !== "acessos") this.render(); }, 30000);
   },
 

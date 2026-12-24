@@ -1535,6 +1535,9 @@ function siengeRateLimitWaitMs(attempt, retryAfter) {
   return Math.min(4000 * Math.pow(2, attempt), 30000);
 }
 
+// Extratos sendo buscados agora (customerId -> promessa); a entrada sai assim que a chamada termina.
+const extratoEmAndamento = new Map();
+
 async function siengeFetchWithRetry(endpoint, retries = 6) {
   let lastError;
   for (let attempt = 0; attempt < retries; attempt++) {
@@ -4078,6 +4081,20 @@ const SiengeApiService = {
       return { results: [] };
     }
     if (!customerId) return { results: [] };
+    // 24/12/2026: pedidos do mesmo extrato feitos AO MESMO TEMPO (várias partes da ficha abrindo juntas) dividem uma
+    // única chamada ao Sienge. Nada fica guardado: terminou a chamada, o próximo pedido busca de novo (tempo real).
+    const chave = String(customerId);
+    // Cada um recebe a própria cópia, para uma parte da tela não mexer na resposta que outra está usando.
+    const copia = (r) => { try { return structuredClone(r); } catch (e) { return JSON.parse(JSON.stringify(r)); } };
+    let pedido = extratoEmAndamento.get(chave);
+    if (!pedido) {
+      pedido = this._lerExtrato(customerId);
+      extratoEmAndamento.set(chave, pedido);
+      pedido.then(() => extratoEmAndamento.delete(chave), () => extratoEmAndamento.delete(chave));
+    }
+    return pedido.then(copia);
+  },
+  async _lerExtrato(customerId) {
     try {
       const res = await siengeFetchWithRetry(`/customer-financial-statements?customerId=${customerId}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
       return res;
