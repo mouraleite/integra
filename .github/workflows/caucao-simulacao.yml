@@ -1,0 +1,25 @@
+name: Caução (simulação)
+
+# Só manual. Pede ao servidor de 5 min uma SIMULAÇÃO do batimento da caução: lê o Sienge e calcula o que seria
+# prorrogado, sem alterar nada no Sienge nem no banco. Mostra só totais (sem credores nem títulos).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Simular
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          URL="https://integra-mouraleite.vercel.app/api/rotinas-telas?rotina=caucao&simular=1"
+          T0=$(date +%s)
+          BODY=$(curl -sS --max-time 320 "$URL" -H "Authorization: Bearer $CRON_SECRET" || true)
+          echo "segundos: $(( $(date +%s) - T0 ))"
+          echo "$BODY" | jq -c '{simulado, date, caucoes, planejadas: ((.plano // []) | length), vencidasRetidas, leituraMs, error: ((.error // "") | tostring | .[0:200])}' 2>/dev/null || echo "resposta não é JSON (${#BODY} bytes)"

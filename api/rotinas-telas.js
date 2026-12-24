@@ -162,7 +162,7 @@ async function handler(req, res) {
   const q = req.query || {};
   try {
     const rotina = String(q.rotina || "caixa");
-    if (rotina !== "caixa" && rotina !== "pagamento") return res.status(400).json({ error: "Rotina desconhecida." });
+    if (rotina !== "caixa" && rotina !== "pagamento" && rotina !== "caucao") return res.status(400).json({ error: "Rotina desconhecida." });
     let por = "Rotina automática";
     if (!cronAutorizado(req)) {
       if (req.method !== "POST") return res.status(401).json({ error: "unauthorized" });
@@ -170,6 +170,14 @@ async function handler(req, res) {
       const email = acesso.ok ? String(acesso.email || "").trim().toLowerCase() : "";
       if (!email) return res.status(401).json({ error: "Faça login no Integra." });
       if (!(await ehAdministrador(email))) return res.status(403).json({ error: "Só o administrador roda esta rotina." });
+      req.integraEmail = email;
+    }
+    // 24/12/2026: batimento da caução neste servidor de 5 min: a leitura em massa do Sienge passou de 60 s (78 s em
+    // 18/12) e a rodada morria antes de prorrogar. Mesmo código (lib/caucao-batimento.js), mesma trava, mesmas regras;
+    // só o prazo para as prorrogações sobe de 50 s para 4 min. Forçar ou simular continua exigindo a senha da rotina.
+    if (rotina === "caucao") {
+      req.caucaoLimiteMs = 240000;
+      return require("../lib/caucao-batimento")(req, res);
     }
     if (rotina === "pagamento") return res.status(200).json(await rodarPagamento());
     const force = q.force === "1" || q.force === "true";
@@ -186,7 +194,13 @@ async function handler(req, res) {
 module.exports = function (req, res) {
   const RS = require("../lib/rotinas-saude");
   const rotina = String((req.query && req.query.rotina) || "caixa");
-  return RS.ehCron(req) ? RS.rodarComRegistro("rotinas-telas?rotina=" + rotina, handler, req, res) : handler(req, res);
+  if (RS.ehCron(req)) return RS.rodarComRegistro("rotinas-telas?rotina=" + rotina, handler, req, res);
+  // A caução disparada pela rotina da manhã (senha interna) fica registrada na Saúde das rotinas; a simulação não.
+  const q = req.query || {};
+  if (rotina === "caucao" && cronAutorizado(req) && q.simular !== "1" && q.simular !== "true") {
+    return RS.rodarComRegistro("caucao-batimento", handler, req, res);
+  }
+  return handler(req, res);
 };
 module.exports.config = { maxDuration: 300 };
 module.exports._interno = { rodarCaixa, rodarPagamento, turnoAgora };
