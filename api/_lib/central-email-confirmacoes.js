@@ -294,7 +294,19 @@ module.exports = async function handler(req, res) {
 
   // WeSend: entrega, abertura e devolução vêm da própria CTD (com carimbo do tempo), pelo id do envio.
   // Só os que ainda não têm situação final (aberto ou não entregue) e no máximo 150 por rodada.
-  const daWesend = emRodizio(envios.filter((x) => !x._ra && x.canal === "wesend" && !x.primeiraAbertura && !x.naoEntregueEm)).slice(0, 150);
+  // 24/12/2026: com o aviso automático da WeSend chegando (api/_lib/wesend-webhook.js, último há menos de 24 h), a
+  // consulta dos e-mails WeSend vira rede de segurança: só nas rodadas das 7h e das 19h. Se o aviso parar, volta a
+  // consultar a cada 30 min sozinha.
+  let consultarWesend = true;
+  try {
+    const u = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", "wesend/webhook_ultimo").maybeSingle();
+    const em = Date.parse((u && u.data && u.data.valor && u.data.valor.em) || "");
+    const horaSP = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false })) % 24;
+    const minuto = new Date().getUTCMinutes();
+    if (em && Date.now() - em < 86400000 && !((horaSP === 7 || horaSP === 19) && minuto < 30)) consultarWesend = false;
+  } catch (e) {}
+  if (!consultarWesend) resumo.wesendPeloAviso = true;
+  const daWesend = !consultarWesend ? [] : emRodizio(envios.filter((x) => !x._ra && x.canal === "wesend" && !x.primeiraAbertura && !x.naoEntregueEm)).slice(0, 150);
   // Deixa 15 s para o WhatsApp quando há WhatsApp a conferir (senão a WeSend usaria o prazo todo).
   const temWhats = envios.some((x) => !x._ra && x.whats && x.whats.emitidoEm && !x.whats.lidoEm && x.whats.status === "enviado");
   const fimWesend = fimPrazo - (temWhats ? 15000 : 0);

@@ -32,6 +32,7 @@ const rotas = {
   "clicksign": require("./_lib/clicksign"),
   // Notificações da Clicksign: fora do ROTAS_COM_LOGIN, protegidas pela assinatura HMAC (CLICKSIGN_WEBHOOK_SECRET).
   "clicksign-webhook": require("./_lib/clicksign-webhook"),
+  "wesend-webhook": require("./_lib/wesend-webhook"),
   "clicksign-rotina": require("./_lib/clicksign-rotina"),
   "proxy-download": require("./_lib/proxy-download"),
   "bcb-sgs": require("./_lib/bcb-sgs"),
