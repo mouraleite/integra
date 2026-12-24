@@ -83,7 +83,7 @@ async function gravarEventosSdr(foto, nextUnits, hoje) {
 
 function authorized(req) {
   const secret = process.env.CRON_SECRET || process.env.WARMUP_SECRET;
-  if (!secret) return true;
+  if (!secret) return false; // 24/12/2026: sem a senha configurada, recusa (antes liberava).
   const auth = String((req.headers && req.headers.authorization) || "");
   const q = flag(req, "secret") || flag(req, "token");
   return auth === `Bearer ${secret}` || q === secret;
@@ -533,7 +533,8 @@ async function handler(req, res) {
   const force = flag(req, "force") === "1" || flag(req, "force") === "true";
   if (!authorized(req)) {
     const querPedido = flag(req, "pedido") === "1";
-    if (!querPedido || !(await pedidoRecente(force))) {
+    // 24/12/2026: o pedido da tela exige o login do Integra (conferido no gateway), além da janela de 4 horas.
+    if (!querPedido || !req.integraEmail || !(await pedidoRecente(force))) {
       return res.status(401).json({ error: "unauthorized" });
     }
   }

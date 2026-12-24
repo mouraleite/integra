@@ -21,7 +21,7 @@ const ROT = { sem_construcao: "Sem construção", quente: "Terraplanagem", confi
 
 function authorized(req) {
   const secret = process.env.CRON_SECRET || process.env.WARMUP_SECRET;
-  if (!secret) return true;
+  if (!secret) return false; // 24/12/2026: sem a senha configurada, recusa (antes liberava).
   const auth = String((req.headers && req.headers.authorization) || "");
   const q = req.query && (req.query.secret || req.query.token);
   return auth === "Bearer " + secret || String(q || "") === secret;

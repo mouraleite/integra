@@ -151,6 +151,18 @@ const rotas = {
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
+const crypto = require("crypto");
+
+// 24/12/2026: rotinas que também têm botão nas telas. Com a senha interna (Bearer CRON_SECRET: agendador da Vercel,
+// chamada encadeada do morning-warmup, workflow do GitHub) passam direto; sem ela, exigem o login do Integra.
+const ROTAS_LOGIN_OU_CRON = new Set(["caucao-batimento", "estoque-batimento"]);
+function bearerCron(req) {
+  const seg = String(process.env.CRON_SECRET || process.env.WARMUP_SECRET || "");
+  if (!seg) return false;
+  const a = Buffer.from(String((req.headers && req.headers.authorization) || ""));
+  const b = Buffer.from("Bearer " + seg);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 // Rotas usadas pelas telas do Integra que acessam sistemas com senha (Sienge, SCOD, CV, Clicksign...).
 // As rotinas automáticas (morning-warmup, estoque-batimento...) seguem protegidas pelo CRON_SECRET.
@@ -199,7 +211,8 @@ module.exports = async function handler(req, res) {
   const sub = pedacos.slice(1).join("/");
   req.url = "/api/" + nome + (sub ? "/" + sub : "") + busca;
 
-  if (ROTAS_COM_LOGIN.has(nome) && String(req.method || "").toUpperCase() !== "OPTIONS") {
+  const precisaLogin = ROTAS_COM_LOGIN.has(nome) || (ROTAS_LOGIN_OU_CRON.has(nome) && !bearerCron(req));
+  if (precisaLogin && String(req.method || "").toUpperCase() !== "OPTIONS") {
     const acesso = await conferirAcesso(req);
     // Com o bloqueio ligado, não basta ser conta Microsoft da empresa: precisa estar cadastrado e ativo no Integra.
     if (acesso.ok && acesso.motivo === "ok" && modoBloqueio()) {
