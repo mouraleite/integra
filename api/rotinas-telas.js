@@ -189,6 +189,11 @@ async function handler(req, res) {
     else if (!r.parou) {
       try { r.remade = await require("../lib/remade-amostra").comLimite({ orcamentoMs: 45000 }, 60000); } catch (e) { r.remade = { erro: String(e.message || e).slice(0, 200) }; }
     }
+    // 26/12/2026: registra o resultado da amostra (ou por que não rodou) para o diagnóstico diário.
+    if (r && !(r.parou && r.faltam && continuacao < MAX_CONTINUACOES)) {
+      await require("../lib/remade-amostra").registrar(r.remade || { naoRodou: true, parou: r.parou, faltam: r.faltam, continuacao });
+      console.log("[remade] " + JSON.stringify(r.remade || { naoRodou: true, parou: r.parou }).slice(0, 500));
+    }
     return res.status(200).json(r);
   } catch (e) {
     console.error("[rotinas-telas]", e);
