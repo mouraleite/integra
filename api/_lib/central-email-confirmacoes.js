@@ -152,8 +152,11 @@ function emRodizio(lista) {
 }
 
 module.exports = async function handler(req, res) {
-  const fimPrazo = Date.now() + PRAZO_MS;
-  const pelaRotina = /^\/api\/central-email-respostas/.test(String(req.url || ""));
+  // 26/12/2026: a rotina passou para o servidor de 5 min (api/rotinas-telas.js?rotina=central-email), que entrega
+  // aqui req.prazoCentralEmailMs (4 min): a conferência inteira cabe numa rodada, sem parar aos 45 s.
+  const prazoMs = Number(req.prazoCentralEmailMs) > 0 ? Number(req.prazoCentralEmailMs) : PRAZO_MS;
+  const fimPrazo = Date.now() + prazoMs;
+  const pelaRotina = !!req.prazoCentralEmailMs || /^\/api\/central-email-respostas/.test(String(req.url || ""));
   if (pelaRotina) {
     if (!cronAutorizado(req)) return responder(res, 401, { error: "Rotina não autorizada." });
   } else if (String(req.method || "").toUpperCase() !== "POST") {
@@ -309,7 +312,7 @@ module.exports = async function handler(req, res) {
   const daWesend = !consultarWesend ? [] : emRodizio(envios.filter((x) => !x._ra && x.canal === "wesend" && !x.primeiraAbertura && !x.naoEntregueEm)).slice(0, 150);
   // Deixa 15 s para o WhatsApp quando há WhatsApp a conferir (senão a WeSend usaria o prazo todo).
   const temWhats = envios.some((x) => !x._ra && x.whats && x.whats.emitidoEm && !x.whats.lidoEm && x.whats.status === "enviado");
-  const fimWesend = fimPrazo - (temWhats ? 15000 : 0);
+  const fimWesend = fimPrazo - (temWhats ? Math.round(prazoMs / 3) : 0);
   if (daWesend.length) {
     const wesend = require("../../lib/wesend");
     resumo.wesend = 0;
@@ -370,5 +373,6 @@ module.exports = async function handler(req, res) {
       }
     }
   }
+  resumo.ms = Date.now() - (fimPrazo - prazoMs);
   return responder(res, 200, { ok: !erros.length, dias, resumo, erros });
 };

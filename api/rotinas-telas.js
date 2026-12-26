@@ -162,7 +162,15 @@ async function handler(req, res) {
   const q = req.query || {};
   try {
     const rotina = String(q.rotina || "caixa");
-    if (rotina !== "caixa" && rotina !== "pagamento" && rotina !== "caucao") return res.status(400).json({ error: "Rotina desconhecida." });
+    if (rotina !== "caixa" && rotina !== "pagamento" && rotina !== "caucao" && rotina !== "central-email") return res.status(400).json({ error: "Rotina desconhecida." });
+    // 26/12/2026: respostas da Central de comunicados neste servidor de 5 min. No de 60 s ela parava aos 45 s em toda
+    // rodada e deixava conferência para a seguinte. Mesmo código (api/_lib/central-email-confirmacoes.js), prazo de 4 min.
+    // Só pela senha da rotina (a conferência manual continua pelo botão da Central).
+    if (rotina === "central-email") {
+      if (!cronAutorizado(req)) return res.status(401).json({ error: "unauthorized" });
+      req.prazoCentralEmailMs = 240000;
+      return require("./_lib/central-email-confirmacoes")(req, res);
+    }
     let por = "Rotina automática";
     if (!cronAutorizado(req)) {
       if (req.method !== "POST") return res.status(401).json({ error: "unauthorized" });
