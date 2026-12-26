@@ -195,7 +195,12 @@ async function handler(req, res) {
     // 24/12/2026: amostra diária dos últimos reparcelamentos do Sienge (só leitura), aqui no servidor de 5 min e com
     // limite rígido de 60 s (na rotina de 60 s da caixa de recebimentos ela estourava o tempo).
     else if (!r.parou) {
-      try { r.remade = await require("../lib/remade-amostra").comLimite({ orcamentoMs: 45000 }, 60000); } catch (e) { r.remade = { erro: String(e.message || e).slice(0, 200) }; }
+      // 26/12/2026: 60 s não bastavam (leu 8 de 13 empresas e esgotou). Usa o que sobra dos 5 min do servidor,
+      // com folga de 25 s, até 2 min; com menos de 30 s livres, fica para a próxima rodada.
+      const livre = Math.min(120000, 275000 - (Number(r.ms) || 0));
+      if (livre >= 30000) {
+        try { r.remade = await require("../lib/remade-amostra").comLimite({ orcamentoMs: livre - 15000 }, livre); } catch (e) { r.remade = { erro: String(e.message || e).slice(0, 200) }; }
+      } else r.remade = { naoRodou: true, motivo: "sem tempo livre na rodada", livreMs: livre };
     }
     // 26/12/2026: registra o resultado da amostra (ou por que não rodou) para o diagnóstico diário.
     if (r && !(r.parou && r.faltam && continuacao < MAX_CONTINUACOES)) {
