@@ -47,23 +47,38 @@ function json(res, status, body) {
   res.status(status).json(body);
 }
 
-async function siengeGet(path) {
+// 27/12/2026: às 7h (pico das rotinas) uma página lenta do Sienge, somada às novas tentativas, passava dos 60 s da
+// Vercel e a sincronização do dia morria no meio. Agora cada consulta respeita um prazo ("ate"): sem tempo, desiste
+// com erro marcado (prazo) e a rodada para onde está; a continuação (?cont=1) segue do mesmo offset.
+function erroPrazo() { const e = new Error("Sem tempo nesta rodada"); e.prazo = true; return e; }
+async function siengeGet(path, ate) {
   let last;
   for (let i = 0; i < 4; i++) {
+    const resta = ate ? ate - Date.now() : 30000;
+    if (resta < 3000) throw erroPrazo();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.min(25000, resta - 1000));
     try {
       const res = await fetch(SIENGE_API_BASE + path, {
-        headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }
+        headers: { Authorization: SIENGE_AUTH, Accept: "application/json" },
+        signal: ctrl.signal
       });
       if (res.status === 429 || res.status >= 500) {
         last = new Error(`Sienge ${res.status}`);
-        await new Promise((r) => setTimeout(r, Math.min(3000 * 2 ** i, 12000)));
+        const espera = Math.min(3000 * 2 ** i, 12000);
+        if (ate && Date.now() + espera > ate - 3000) throw erroPrazo();
+        await new Promise((r) => setTimeout(r, espera));
         continue;
       }
       if (!res.ok) throw new Error(`Sienge ${res.status}: ${await res.text()}`);
       return await res.json();
     } catch (e) {
+      if (e && e.prazo) throw e;
       last = e;
+      if (ate && Date.now() + 1000 * (i + 1) > ate - 3000) throw erroPrazo();
       if (i < 3) await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    } finally {
+      clearTimeout(timer);
     }
   }
   throw last;
@@ -103,7 +118,13 @@ async function limparForaDoDia(today) {
 async function avancar(state, today, started) {
   if (state.phase !== "limpar") {
     while (Date.now() - started < BUDGET_MS) {
-      const data = await siengeGet(`/creditors?limit=${PAGE}&offset=${state.offset || 0}`);
+      let data;
+      try {
+        data = await siengeGet(`/creditors?limit=${PAGE}&offset=${state.offset || 0}`, started + BUDGET_MS + 7000);
+      } catch (e) {
+        if (e && e.prazo) break; // a continuação segue do mesmo offset
+        throw e;
+      }
       const rows = data.results || [];
       const total = data.resultSetMetadata && data.resultSetMetadata.count != null
         ? Number(data.resultSetMetadata.count)
