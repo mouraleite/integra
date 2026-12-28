@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=7b44761564">
+  <link rel="stylesheet" href="css/style.css?v=3a5b9a72c0">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1649,10 +1649,10 @@
           </a>
           <ul class="nav-submenu" id="submenu-projetos" style="display: none;">
             <li data-tab="projetos-aprovacao" data-module="mod_projetos">
-              <a onclick="switchTab('projetos-aprovacao', 'Aprovação')">Aprovação</a>
+              <a onclick="switchTab('projetos-aprovacao', 'Gerenciamento de Projetos · Aprovação')">Aprovação</a>
             </li>
             <li data-tab="projetos-doacao" data-module="mod_projetos">
-              <a onclick="switchTab('projetos-doacao', 'Doação'); if (window.hasCrmPerm('mod_projetos')) window.iniciarPlanejamentoDoacao();">Doação</a>
+              <a onclick="switchTab('projetos-doacao', 'Gerenciamento de Projetos · Doação'); if (window.hasCrmPerm('mod_projetos')) window.iniciarPlanejamentoDoacao();">Doação</a>
             </li>
             <li data-tab="projetos-landbank" data-module="mod_projetos">
               <a onclick="switchTab('projetos-landbank', 'Landbank')">Landbank</a>
@@ -4694,7 +4694,6 @@ Promitente comprador(a)</textarea>
 
       <section id="tab-projetos-aprovacao" class="tab-pane" style="display: none;">
         <header class="aprov-painel-topo">
-          <h2 class="aprov-painel-titulo">Gerenciamento de Projetos</h2>
           <div class="ml-tabs aprov-painel-abas" role="tablist" aria-label="Painéis de Aprovação">
             <button id="projetos-aprovacao-abrir-consolidado" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-aprovacao-consolidado" data-painel="consolidado">Consolidado</button>
             <button id="projetos-aprovacao-abrir-resumo" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-aprovacao-resumo" data-painel="resumo">Resumo do projeto</button>
@@ -4709,7 +4708,7 @@ Promitente comprador(a)</textarea>
               </select>
             </div>
             <div class="aprov-pesos">
-              <button id="projetos-aprovacao-carregar-pesos" type="button" class="btn btn-secondary btn-sm" title="Subir a planilha PESO_ATIVIDADES_APROVACAO de uma obra (Excel com as colunas ID e PESO)">Carregar pesos</button>
+              <button id="projetos-aprovacao-carregar-pesos" type="button" class="btn btn-outline proj-btn" title="Subir a planilha PESO_ATIVIDADES_APROVACAO de uma obra (Excel com as colunas ID e PESO)"><i data-lucide="upload" style="width:14px;height:14px;"></i> Carregar pesos</button>
               <input id="projetos-aprovacao-arquivo-pesos" type="file" accept=".xlsx,.xls" hidden>
               <span id="projetos-aprovacao-pesos-info" class="aprov-pesos-info" aria-live="polite"></span>
             </div>
@@ -4719,7 +4718,7 @@ Promitente comprador(a)</textarea>
         <section id="projetos-aprovacao-consolidado" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-consolidado" hidden>
           <div class="consol-barra">
             <p id="projetos-consolidado-status" class="consol-status" role="status" aria-live="polite"></p>
-            <button id="projetos-consolidado-atualizar" class="btn btn-secondary btn-sm" type="button">Atualizar</button>
+            <button id="projetos-consolidado-atualizar" class="btn btn-primary cc-atualizar" type="button"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar</button>
           </div>
           <div class="consol-topo">
             <div class="consol-cartoes">
@@ -4737,7 +4736,7 @@ Promitente comprador(a)</textarea>
           </div>
           <section class="resumo-card">
             <div class="resumo-scroll consol-scroll consol-inteira" tabindex="0" role="region" aria-label="Projetos por status">
-              <table id="projetos-consolidado-tabela" class="resumo-tabela consol-tabela">
+              <table id="projetos-consolidado-tabela" class="cc-table resumo-tabela consol-tabela">
                 <thead><tr>
                   <th scope="col">Status</th><th scope="col">ID</th><th scope="col">Projeto</th><th scope="col" class="is-center">Tipologia</th>
                   <th scope="col" class="is-center">Aprov. prévia</th><th scope="col" class="is-center">Graprohab</th><th scope="col" class="is-center">Aprov. final</th>
@@ -4788,7 +4787,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
               <section class="resumo-card">
                 <h3>Atividades realizadas</h3>
                 <div class="resumo-scroll" tabindex="0" role="region" aria-label="Atividades realizadas">
-                  <table id="projetos-resumo-realizadas" class="resumo-tabela">
+                  <table id="projetos-resumo-realizadas" class="cc-table resumo-tabela">
                     <thead><tr><th scope="col">Atividades</th><th scope="col" class="is-num">Mensal</th><th scope="col" class="is-num">Acum.</th></tr></thead>
                     <tbody></tbody>
                   </table>
@@ -4810,7 +4809,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                 <h3>Previsto x medido</h3>
                 <p class="resumo-nota">*A data do marco corresponde à formalização junto aos órgãos competentes, incluindo aprovações prévia e final, Graprohab, registro em cartório e formalização com as concessionárias.</p>
                 <div class="resumo-scroll" tabindex="0" role="region" aria-label="Previsto x medido por etapa">
-                  <table id="projetos-resumo-etapas" class="resumo-tabela">
+                  <table id="projetos-resumo-etapas" class="cc-table resumo-tabela">
                     <thead><tr><th scope="col">Etapa</th><th scope="col" class="is-center">Data marco*</th><th scope="col" class="is-center">Última data da etapa</th><th scope="col">Previsto</th><th scope="col">Medido</th></tr></thead>
                     <tbody></tbody>
                   </table>
@@ -4819,7 +4818,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
               <section class="resumo-card">
                 <h3>Próximas atividades</h3>
                 <div class="resumo-scroll resumo-scroll-prox" tabindex="0" role="region" aria-label="Próximas atividades">
-                  <table id="projetos-resumo-proximas" class="resumo-tabela">
+                  <table id="projetos-resumo-proximas" class="cc-table resumo-tabela">
                     <thead><tr><th scope="col">Atividade</th><th scope="col" class="is-num" title="Dias até o término planejado (negativo = já passou do término).">Dif.</th><th scope="col" class="is-center">Concl.</th><th scope="col" class="is-num">Med.</th></tr></thead>
                     <tbody></tbody>
                   </table>
@@ -4867,8 +4866,8 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
           </div>
           <div id="projetos-planejamento-lista" class="table-container" hidden>
             <h3 class="planejamento-tabela-titulo">Tarefas planejadas</h3>
-            <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Tarefas planejadas">
-              <table class="custom-table" aria-label="Cronograma de planejamento">
+            <div class="cc-scroll planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Tarefas planejadas">
+              <table class="cc-table proj-tabela" aria-label="Cronograma de planejamento">
                 <thead>
                   <tr>
                     <th scope="col">Nível 2</th>
@@ -4927,7 +4926,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                 <option value="">Selecione a planilha</option>
               </select>
             </label>
-            <button id="projetos-orcamento-atualizar-comprometidos" class="btn btn-secondary" type="button" title="Lê de novo os títulos no Sienge (leva alguns minutos)">Atualizar agora</button>
+            <button id="projetos-orcamento-atualizar-comprometidos" class="btn btn-primary cc-atualizar" type="button" title="Lê de novo os títulos no Sienge (leva alguns minutos)"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar agora</button>
             <span id="projetos-orcamento-comprometidos-info" class="aprov-pesos-info"></span>
           </div>
           <p id="projetos-orcamento-status" class="tvig-empty" role="status"></p>
@@ -4954,8 +4953,8 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
           <div id="projetos-orcamento-tabela" hidden>
             <div class="table-container orcamento-matriz">
               <h3 class="planejamento-tabela-titulo">Estrutura orçamentária</h3>
-              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Estrutura orçamentária">
-                <table class="custom-table" aria-label="Itens do orçamento">
+              <div class="cc-scroll planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Estrutura orçamentária">
+                <table class="cc-table proj-tabela" aria-label="Itens do orçamento">
                   <thead><tr>
                     <th scope="col">Estrutura orçamentária</th>
                     <th scope="col">Avanço financeiro</th>
@@ -4978,8 +4977,8 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
             </div>
             <section class="table-container orcamento-documentos">
               <h3 class="planejamento-tabela-titulo">Lançamentos</h3>
-              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
-                <table class="resumo-tabela" aria-label="Lançamentos do orçamento">
+              <div class="cc-scroll planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
+                <table class="cc-table resumo-tabela" aria-label="Lançamentos do orçamento">
                   <thead><tr><th scope="col">Data</th><th scope="col">OR</th><th scope="col">Título</th><th scope="col">Parcela</th><th scope="col">Documento</th><th scope="col">Número documento</th><th scope="col">Fornecedor</th><th scope="col" class="is-num">Valor</th><th scope="col">Categoria</th><th scope="col">Item orçamentário</th></tr></thead>
                   <tbody><tr><td colspan="10">Clique num item da estrutura orçamentária para ver os comprometidos dele.</td></tr></tbody>
                   <tfoot><tr><th scope="row" colspan="7">Total</th><td class="is-num">—</td><td colspan="2"></td></tr></tfoot>
@@ -4991,7 +4990,6 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
       </section>
       <section id="tab-projetos-doacao" class="tab-pane" style="display: none;">
         <header class="aprov-painel-topo">
-          <h2 class="aprov-painel-titulo">Gerenciamento de Doações</h2>
           <div class="ml-tabs aprov-painel-abas" role="tablist" aria-label="Painéis de Doação">
             <button id="projetos-doacao-abrir-consolidado" type="button" role="tab" class="ml-tab is-active" aria-selected="true" aria-controls="projetos-doacao-consolidado" data-painel="consolidado">Consolidado</button>
             <button id="projetos-doacao-abrir-resumo" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-doacao-resumo" data-painel="resumo">Resumo do projeto</button>
@@ -5006,7 +5004,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
               </select>
             </div>
             <div class="aprov-pesos">
-              <button id="projetos-doacao-carregar-pesos" type="button" class="btn btn-secondary btn-sm" title="Subir a planilha PESO_ATIVIDADES_DOACAO de uma obra (Excel com as colunas ID e PESO)">Carregar pesos</button>
+              <button id="projetos-doacao-carregar-pesos" type="button" class="btn btn-outline proj-btn" title="Subir a planilha PESO_ATIVIDADES_DOACAO de uma obra (Excel com as colunas ID e PESO)"><i data-lucide="upload" style="width:14px;height:14px;"></i> Carregar pesos</button>
               <input id="projetos-doacao-arquivo-pesos" type="file" accept=".xlsx,.xls" hidden>
               <span id="projetos-doacao-pesos-info" class="aprov-pesos-info" aria-live="polite"></span>
             </div>
@@ -5016,7 +5014,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
         <section id="projetos-doacao-consolidado" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-doacao-abrir-consolidado" hidden>
           <div class="consol-barra">
             <p id="projetos-doacao-consolidado-status" class="consol-status" role="status" aria-live="polite"></p>
-            <button id="projetos-doacao-consolidado-atualizar" class="btn btn-secondary btn-sm" type="button">Atualizar</button>
+            <button id="projetos-doacao-consolidado-atualizar" class="btn btn-primary cc-atualizar" type="button"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar</button>
           </div>
           <div class="consol-topo">
             <div class="consol-cartoes">
@@ -5034,7 +5032,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
           </div>
           <section class="resumo-card">
             <div class="resumo-scroll consol-scroll" tabindex="0" role="region" aria-label="Projetos por status">
-              <table id="projetos-doacao-consolidado-tabela" class="resumo-tabela consol-tabela">
+              <table id="projetos-doacao-consolidado-tabela" class="cc-table resumo-tabela consol-tabela">
                 <thead><tr>
                   <th scope="col">Status</th><th scope="col">ID</th><th scope="col">Projeto</th><th scope="col" class="is-center">Tipologia</th>
                   <th scope="col" class="is-center">TVO</th><th scope="col" class="is-center">LO</th><th scope="col" class="is-center">Energia</th>
@@ -5087,7 +5085,7 @@ FINANCEIRO = NOTAS PAGAS</p>
               <section class="resumo-card">
                 <h3>Atividades realizadas</h3>
                 <div class="resumo-scroll" tabindex="0" role="region" aria-label="Atividades realizadas">
-                  <table id="projetos-doacao-resumo-realizadas" class="resumo-tabela">
+                  <table id="projetos-doacao-resumo-realizadas" class="cc-table resumo-tabela">
                     <thead><tr><th scope="col">Atividades</th><th scope="col" class="is-num">Mensal</th><th scope="col" class="is-num">Acum.</th></tr></thead>
                     <tbody></tbody>
                   </table>
@@ -5109,7 +5107,7 @@ FINANCEIRO = NOTAS PAGAS</p>
                 <h3>Previsto x medido</h3>
                 <p class="resumo-nota">*A data do marco corresponde à formalização junto aos órgãos competentes, incluindo aprovações prévia e final, Graprohab, registro em cartório e formalização com as concessionárias.</p>
                 <div class="resumo-scroll" tabindex="0" role="region" aria-label="Previsto x medido por etapa">
-                  <table id="projetos-doacao-resumo-etapas" class="resumo-tabela">
+                  <table id="projetos-doacao-resumo-etapas" class="cc-table resumo-tabela">
                     <thead><tr><th scope="col">Etapa</th><th scope="col" class="is-center">Data marco*</th><th scope="col" class="is-center">Última data da etapa</th><th scope="col">Previsto</th><th scope="col">Medido</th></tr></thead>
                     <tbody></tbody>
                   </table>
@@ -5118,7 +5116,7 @@ FINANCEIRO = NOTAS PAGAS</p>
               <section class="resumo-card">
                 <h3>Próximas atividades</h3>
                 <div class="resumo-scroll" tabindex="0" role="region" aria-label="Próximas atividades">
-                  <table id="projetos-doacao-resumo-proximas" class="resumo-tabela">
+                  <table id="projetos-doacao-resumo-proximas" class="cc-table resumo-tabela">
                     <thead><tr><th scope="col">Atividade</th><th scope="col" class="is-num" title="Dias até o término planejado (negativo = já passou do término).">Dif.</th><th scope="col" class="is-center">Concl.</th><th scope="col" class="is-num">Med.</th></tr></thead>
                     <tbody></tbody>
                   </table>
@@ -5166,8 +5164,8 @@ FINANCEIRO = NOTAS PAGAS</p>
           </div>
           <div id="projetos-doacao-planejamento-lista" class="table-container" hidden>
             <h3 class="planejamento-tabela-titulo">Tarefas planejadas</h3>
-            <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Tarefas planejadas">
-              <table class="custom-table" aria-label="Cronograma de planejamento">
+            <div class="cc-scroll planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Tarefas planejadas">
+              <table class="cc-table proj-tabela" aria-label="Cronograma de planejamento">
                 <thead>
                   <tr>
                     <th scope="col">Nível 2</th>
@@ -5226,7 +5224,7 @@ FINANCEIRO = NOTAS PAGAS</p>
                 <option value="">Selecione a planilha</option>
               </select>
             </label>
-            <button id="projetos-doacao-orcamento-atualizar-comprometidos" class="btn btn-secondary" type="button" title="Lê de novo os títulos no Sienge (leva alguns minutos)">Atualizar agora</button>
+            <button id="projetos-doacao-orcamento-atualizar-comprometidos" class="btn btn-primary cc-atualizar" type="button" title="Lê de novo os títulos no Sienge (leva alguns minutos)"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar agora</button>
             <span id="projetos-doacao-orcamento-comprometidos-info" class="aprov-pesos-info"></span>
           </div>
           <p id="projetos-doacao-orcamento-status" class="tvig-empty" role="status"></p>
@@ -5253,8 +5251,8 @@ FINANCEIRO = NOTAS PAGAS</p>
           <div id="projetos-doacao-orcamento-tabela" hidden>
             <div class="table-container orcamento-matriz">
               <h3 class="planejamento-tabela-titulo">Estrutura orçamentária</h3>
-              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Estrutura orçamentária">
-                <table class="custom-table" aria-label="Itens do orçamento">
+              <div class="cc-scroll planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Estrutura orçamentária">
+                <table class="cc-table proj-tabela" aria-label="Itens do orçamento">
                   <thead><tr>
                     <th scope="col">Estrutura orçamentária</th>
                     <th scope="col">Avanço financeiro</th>
@@ -5277,8 +5275,8 @@ FINANCEIRO = NOTAS PAGAS</p>
             </div>
             <section class="table-container orcamento-documentos">
               <h3 class="planejamento-tabela-titulo">Lançamentos</h3>
-              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
-                <table class="resumo-tabela" aria-label="Lançamentos do orçamento">
+              <div class="cc-scroll planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
+                <table class="cc-table resumo-tabela" aria-label="Lançamentos do orçamento">
                   <thead><tr><th scope="col">Data</th><th scope="col">OR</th><th scope="col">Título</th><th scope="col">Parcela</th><th scope="col">Documento</th><th scope="col">Número documento</th><th scope="col">Fornecedor</th><th scope="col" class="is-num">Valor</th><th scope="col">Categoria</th><th scope="col">Item orçamentário</th></tr></thead>
                   <tbody><tr><td colspan="10">Clique num item da estrutura orçamentária para ver os comprometidos dele.</td></tr></tbody>
                   <tfoot><tr><th scope="row" colspan="7">Total</th><td class="is-num">—</td><td colspan="2"></td></tr></tfoot>
@@ -10599,6 +10597,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/suporte.js?v=3a0e577fb1"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
+  <script defer src="js/projetos/projetos-seletor.js?v=9d0c062b78"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=658ee17e23"></script>
   <script defer src="js/nucleo/ml-janela.js?v=5e8b77cbb5"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=c56fe28fc0"></script>

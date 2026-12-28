@@ -13461,7 +13461,6 @@ div.cem-previa { white-space: normal; }
 .planejamento-gantt-barra span { display: block; block-size: 100%; background: #19784d; }
 
 .planejamento-tabela-scroll { max-height: min(36rem, 70vh); overflow: auto; }
-.planejamento-tabela-scroll th { position: sticky; inset-block-start: 0; z-index: 1; background: #eff6f1; }
 
 .planejamento-filtros-tarefas:not([hidden]) {
   display: flex;
@@ -13604,20 +13603,8 @@ div.cem-previa { white-space: normal; }
 .resumo-anotacoes li.resumo-anotacao-vazia { display: block; color: #64748b; font-style: italic; border-top: 0; }
 .resumo-imprimindo .resumo-scroll { overflow: hidden; } /* no PDF, as listas longas mostram as primeiras linhas, como no Power BI */
 .resumo-imprimindo .resumo-gantt-grade, .resumo-imprimindo .planejamento-gantt-faixa { overflow: visible; }
-.resumo-tabela { width: 100%; border-collapse: collapse; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
-.resumo-tabela th {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
-  padding: 0.4rem 0.5rem;
-  background: #1f6b45;
-  color: #fff;
-  font-weight: 700;
-  text-align: start;
-}
-.resumo-tabela td { padding: 0.3rem 0.5rem; border-bottom: 1px solid #edf2ee; }
-.resumo-tabela tbody tr:nth-child(even) { background: #f7faf8; }
-.resumo-tabela tbody tr:hover { background: #e7f6ee; }
+/* Tabelas do Resumo: visual da .cc-table (cabeçalho verde, linhas alternadas e destaque); aqui só os ajustes. */
+.resumo-tabela { width: 100%; }
 .resumo-tabela td:first-child { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resumo-tabela .is-num { text-align: end; white-space: nowrap; }
 .resumo-tabela .is-center { text-align: center; white-space: nowrap; }
@@ -13687,33 +13674,37 @@ div.cem-previa { white-space: normal; }
   .orcamento-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* Aprovação: cabeçalho do painel Gerenciamento de Projetos, no layout do Power BI. */
-.aprov-painel-topo {
-  margin-bottom: 1rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 2px solid var(--color-primary, #105436);
+/* Painéis Gerenciamento de Projetos (Aprovação e Doação), no padrão dos outros painéis do Integra
+   (28/12/2026): título na barra de cima, abas à esquerda, filtros com rótulo pequeno e campos de 40px. */
+.aprov-painel-topo { margin-bottom: 12px; }
+.aprov-painel-abas { justify-content: flex-start; margin-bottom: 12px; }
+.aprov-painel-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.aprov-painel-filtros .form-group { margin: 0; }
+.aprov-painel-filtros .proj-seletor-nativo { display: none; }
+.aprov-painel-filtros .proj-seletor { flex: 0 1 34rem; min-width: min(20rem, 100%); }
+.proj-seletor.is-desligado { opacity: .55; pointer-events: none; }
+.aprov-painel-atualizado { margin: 0 0 0 auto; align-self: center; font-size: 0.75rem; color: #64748b; }
+/* Rótulos e campos das barras de cada aba, como o padrão (.ml-sel). */
+#tab-projetos-aprovacao label, #tab-projetos-doacao label { font-size: .72rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .02em; }
+#tab-projetos-aprovacao .resumo-relatorio-barra input, #tab-projetos-aprovacao .resumo-relatorio-barra select,
+#tab-projetos-doacao .resumo-relatorio-barra input, #tab-projetos-doacao .resumo-relatorio-barra select,
+#tab-projetos-aprovacao .planejamento-filtros-tarefas select, #tab-projetos-doacao .planejamento-filtros-tarefas select,
+#tab-projetos-aprovacao .orcamento-filtro select, #tab-projetos-doacao .orcamento-filtro select {
+  height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px;
+  font-size: .88rem; color: #0f172a; background: #fff; text-transform: none; letter-spacing: 0; font-weight: 400;
 }
-.aprov-painel-titulo {
-  margin: 0 0 0.6rem;
-  text-align: center;
-  font-size: 1.5rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: #0f2a1d;
+#tab-projetos-aprovacao .btn, #tab-projetos-doacao .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; box-sizing: border-box;
+  padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap;
 }
-.aprov-painel-abas { justify-content: center; margin-bottom: 0.9rem; }
-.aprov-painel-abas .ml-tab { text-transform: uppercase; letter-spacing: 0.03em; }
-.aprov-painel-filtros {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-}
-.aprov-painel-filtros .form-group { margin: 0; flex: 0 1 30rem; min-width: min(20rem, 100%); }
-.aprov-painel-filtros select { width: 100%; background: #fffbea; }
-.aprov-painel-atualizado { margin: 0; font-size: 0.78rem; font-style: italic; color: #52655a; }
+#tab-projetos-aprovacao .btn svg, #tab-projetos-doacao .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+#tab-projetos-aprovacao .cc-atualizar, #tab-projetos-doacao .cc-atualizar { font-weight: 600; }
+/* Tabelas no padrão Centros de Custo (.cc-table): largura das colunas pelo conteúdo, porque têm barras e datas. */
+#tab-projetos-aprovacao .cc-table, #tab-projetos-doacao .cc-table { table-layout: auto; font-variant-numeric: tabular-nums; }
+#tab-projetos-aprovacao .cc-table th, #tab-projetos-doacao .cc-table th { white-space: nowrap; }
+#tab-projetos-aprovacao .cc-table .is-num, #tab-projetos-doacao .cc-table .is-num { text-align: right; white-space: nowrap; }
+#tab-projetos-aprovacao .cc-scroll.planejamento-tabela-scroll, #tab-projetos-doacao .cc-scroll.planejamento-tabela-scroll { max-height: min(36rem, 70vh); }
+#tab-projetos-aprovacao .resumo-card .cc-scroll, #tab-projetos-doacao .resumo-card .cc-scroll { border: 0; border-radius: 0; }
 .aprov-painel-vazio {
   padding: 2rem 1.25rem;
   text-align: center;
