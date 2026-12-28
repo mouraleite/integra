@@ -104,6 +104,7 @@
   .fn-ext td{padding:5px 8px;border-bottom:1px solid #eef2ef;}
   .fn-card-h svg,.fn-menu-h svg{width:16px;height:16px;display:inline-block;vertical-align:-3px;margin-right:4px;}
   .fn-ext td.is-r,.fn-ext th.is-r{text-align:right;white-space:nowrap;}
+  .fn-ext td.is-c,.fn-ext th.is-c{text-align:center;white-space:nowrap;}
   /* Extrato enxuto: colunas do tamanho do conteúdo, sem quebrar linha, para sobrar largura às laterais. */
   .fn-ext table.cc-table{table-layout:auto;font-size:11.5px;}
   .fn-ext .cc-table th,.fn-ext .cc-table td{white-space:nowrap;padding:4px 7px;overflow:visible;text-overflow:clip;}
@@ -199,6 +200,10 @@
   .fn-barra.is-grossa>em{top:50%;transform:translateY(-50%);background:none;padding:0;font-size:11px;}
   .fn-barra.is-grossa>em.dentro{color:#fff;}
   .fn-barra.is-grossa>em.fora{color:var(--fn-ve);}
+  .fn-lin{display:flex;align-items:center;gap:6px;margin-top:2px;}
+  .fn-princ{font-style:normal;font-size:10px;font-weight:700;color:#166534;background:#dcfce7;border-radius:999px;padding:1px 7px;}
+  .fn-copiar{background:none;border:0;padding:2px;cursor:pointer;color:var(--color-primary,#105436);display:inline-flex;}
+  .fn-copiar svg{width:13px;height:13px;}
   .fn-pago-q{text-align:center;margin-top:6px;font-size:11.5px;font-weight:700;color:var(--fn-tm);}
   @media (max-width:700px){.fn-cards4{grid-template-columns:1fr 1fr;}}
   .fn-c4{border:1px solid #e3ece6;border-radius:10px;padding:8px 12px;border-bottom:3px solid var(--fn-ve);}
@@ -402,9 +407,20 @@
       };
       const cpf = txt("det-cpf").replace(/\s+/g, "");
       const dig = cpf.replace(/\D/g, "");
-      const cpfMasc = !dig ? "" : dig.length > 11 ? "**.***.***/****-" + dig.slice(-2) : "***.***.***-" + dig.slice(-2);
+      // 28/12/2026: CPF/CNPJ à mostra (formatado) e copiado só com os números.
+      const cpfFmt = !dig ? "" : dig.length === 11 ? dig.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")
+        : dig.length === 14 ? dig.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : cpf;
       const end = document.getElementById("det-addresses");
-      const endTxt = linhas("det-addresses");
+      // 28/12/2026: só o endereço de cada item (o texto escondido do "endereço no lote" vinha junto e com caractere quebrado).
+      const endTxt = end ? Array.from(end.children).map((it) => {
+        const sp = it.querySelector("span"); return String((sp || it).textContent || "").replace(/\s+/g, " ").trim();
+      }).filter((t) => t && t !== "Carregando..." && !/^ð/.test(t)) : [];
+      // 28/12/2026: telefones um por linha, com o principal marcado (mesma marca da ficha atual).
+      const telEl = document.getElementById("det-phones");
+      const tels = telEl ? Array.from(telEl.children).map((it) => {
+        const sp = it.querySelector("span"); const n = String((sp || it).textContent || "").replace(/\s+/g, " ").trim();
+        return { num: n, principal: /Principal/i.test(String(it.textContent || "")) };
+      }).filter((t) => t.num && t.num !== "N/D" && t.num !== "Carregando...") : [];
       const avisos = end ? Array.from(end.querySelectorAll("span,div,small")).map((e) => String(e.textContent || "").trim()).filter((t) => /Não mora no lote|Necessário Upload do KMZ/i.test(t) && t.length < 80) : [];
       const banner = document.getElementById("chronic-debtor-analysis-banner");
       const bt = banner ? String(banner.innerText || banner.textContent || "").replace(/\s+/g, " ").trim() : "";
@@ -412,7 +428,7 @@
       const mPagou = bt.match(/Pagou em dia[^·]*/i);
       const semDado = (arr) => arr.filter((x) => !/^(Nenhum|Não há|Sem )/i.test(x) || arr.length === 1);
       return {
-        telefones: linhas("det-phones"), email: txt("det-email"), cpf: cpfMasc, idade: txt("det-age"),
+        telefones: tels, email: txt("det-email"), cpf: cpfFmt, cpfDig: dig, idade: txt("det-age"),
         profissao: txt("det-profession"), civil: txt("det-civil-status"), endereco: endTxt.join(" · "),
         avisosEnd: Array.from(new Set(avisos.map((a) => a.replace(/^⚠️?\s*/, "")))),
         conjuge: semDado(linhas("det-conjuge-content")).slice(0, 3).join(" · "),
@@ -500,6 +516,7 @@
       const c = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b>${val ? esc(val) : "<i>no Sienge</i>"}</b></div>`;
       const q = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b class="is-q">${val ? esc(val) : "—"}</b></div>`;
       const k = d.cad || {};
+      const copiar = (val, tit) => val ? `<button type="button" class="fn-copiar" title="${tit}" aria-label="${tit}" onclick="window.copyToClipboard ? copyToClipboard('${esc(String(val).replace(/['\\]/g, ""))}', this) : navigator.clipboard.writeText('${esc(String(val).replace(/['\\]/g, ""))}')">${ic("copy")}</button>` : "";
       const sec = (icone, tit, corpo, id) => `<details class="fn-sec"${this.secAberta(id) ? " open" : ""} ontoggle="FichaNova.secGravar('${id}', this.open)"><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
       return `<div class="fn-card">
         <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
@@ -510,9 +527,10 @@
           ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
           ${/* 28/12/2026: venda, quitação, distrato e último pagamento foram para a barra "Já pago". */""}
           ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`, "unidade")}
-        ${sec("phone", "Contato", `${q("Telefone", (k.telefones || []).slice(0, 2).join(" · "), true)}${q("E-mail", k.email, true)}`, "contato")}
-        ${sec("user", "Pessoal", `${q("CPF/CNPJ", k.cpf)}${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
-        ${sec("home", "Endereço", `<div class="fn-campo is-larga"><span>Endereço completo</span><b class="is-q">${k.endereco ? esc(k.endereco) : "—"}</b>
+        ${sec("phone", "Contato", `<div class="fn-campo is-larga"><span>Telefone</span>${(k.telefones || []).length ? k.telefones.map((t) => `<div class="fn-lin"><b class="is-q">${esc(t.num)}</b>${t.principal ? `<em class="fn-princ">Principal</em>` : ""}${copiar(t.num.replace(/\D/g, ""), "Copiar telefone")}</div>`).join("") : `<b class="is-q">—</b>`}</div>
+          <div class="fn-campo is-larga"><span>E-mail</span>${k.email && k.email !== "N/D" ? `<div class="fn-lin"><b class="is-q">${esc(k.email)}</b>${copiar(k.email, "Copiar e-mail")}</div>` : `<b class="is-q">—</b>`}</div>`, "contato")}
+        ${sec("user", "Pessoal", `<div class="fn-campo"><span>CPF/CNPJ</span>${k.cpf ? `<div class="fn-lin"><b class="is-q">${esc(k.cpf)}</b>${copiar(k.cpfDig, "Copiar só os números")}</div>` : `<b class="is-q">—</b>`}</div>${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
+        ${sec("home", "Endereço", `<div class="fn-campo is-larga"><b class="is-q">${k.endereco ? esc(k.endereco) : "—"}</b>
           <div>${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`, "endereco")}
         ${sec("users", "Cônjuge e representante legal", `${q("Cônjuge", k.conjuge, true)}${q("Representante legal", k.representante, true)}`, "conjuge")}
       </div>`;
@@ -653,6 +671,9 @@
           if (!x || !Number.isFinite(Number(v))) return;
           if (x.installmentId != null) m[String(x.installmentId)] = Number(v);
           if (x.installmentNumber != null) m["n" + x.installmentNumber] = Number(v);
+          // 28/12/2026: o saldo devedor pode vir com outro código de parcela; casa também pelo vencimento (e valor).
+          const due = String(x.dueDate || "").slice(0, 10);
+          if (due) (m["d" + due] = m["d" + due] || []).push({ v: Number(v), orig: Number(x.originalValue != null ? x.originalValue : x.value) || 0 });
         });
         this._vp[id] = m;
       }).catch(() => { this._vp[id] = null; }).finally(() => {
@@ -708,23 +729,33 @@
       const vals = linhas.map((i) => { const pago = i.installmentSituation === 2; const corr = pago ? Number(i.receiptValue || 0) - Number(i.extra || 0) + Number(i.discount || 0) : Number(i.correctedValueWithoutAdditions || i.correctedValue || i.currentBalance || i.value || 0); const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0); return { acr: pago ? Number(i.extra || 0) : Math.max(0, liq - corr), desc: pago ? Number(i.discount || 0) : 0 }; });
       const comAcr = vals.some((v) => v.acr > 0.004), comDesc = vals.some((v) => v.desc > 0.004);
       const vpMap = (this._vp || {})[String(d.saleId)];
-      const vpDe = (m, i) => !m ? null : m[String(i.installmentId)] != null ? m[String(i.installmentId)] : m["n" + i.installmentNumber] != null ? m["n" + i.installmentNumber] : null;
+      const vpDe = (m, i) => {
+        if (!m) return null;
+        if (m[String(i.installmentId)] != null) return m[String(i.installmentId)];
+        if (m["n" + i.installmentNumber] != null) return m["n" + i.installmentNumber];
+        const l = m["d" + String(i.dueDate || "").slice(0, 10)];
+        if (!l || !l.length) return null;
+        if (l.length === 1) return l[0].v;
+        const x = l.find((y) => Math.abs(y.orig - Number(i.value || 0)) < 0.02);
+        return x ? x.v : null;
+      };
       const selVis = linhas.filter((i) => vencIds.has(String(i.installmentId)));
       const todasSel = selVis.length > 0 && selVis.every((i) => this.sel.has(String(i.installmentId)));
-      const nCol = 8 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
+      const nCol = 9 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
       const tr = linhas.map((i) => {
         const eMes = pMes && String(pMes.installmentId) === String(i.installmentId);
         const pago = i.installmentSituation === 2;
         const venc = !pago && String(i.dueDate || "").slice(0, 10) < hoje;
         const var_ = pago && i.receiptDate ? difDias(i.receiptDate, i.dueDate) : null;
-        const varTxt = var_ == null ? "" : `<span class="fn-var${var_ > 0 ? " is-rd" : ""}">${var_ > 0 ? "+" : ""}${var_} d</span>`;
+        const varTxt = var_ == null ? "—" : `<span class="fn-var${var_ > 0 ? " is-rd" : ""}">${var_ > 0 ? "+" : ""}${var_}</span>`;
         const corr = pago ? Number(i.receiptValue || 0) - Number(i.extra || 0) + Number(i.discount || 0) : Number(i.correctedValueWithoutAdditions || i.correctedValue || i.currentBalance || i.value || 0);
         const liq = pago ? Number(i.receiptValue || 0) : Number(i.currentBalanceWithAddition || i.currentBalance || i.value || 0);
         const acr = pago ? Number(i.extra || 0) : Math.max(0, liq - corr);
         const ehAtual = atual && String(atual.installmentId) === String(i.installmentId) && String(atual.installmentNumber) === String(i.installmentNumber);
         const k = String(i.installmentId), podeSel = vencIds.has(k), marcada = podeSel && this.sel.has(k);
         return `<tr class="${venc ? "is-venc" : ""}${ehAtual ? " is-atual" : ""}${marcada ? " is-sel" : ""}"${ehAtual ? ' data-fn-atual="1"' : ""}><td>${podeSel ? `<input type="checkbox" class="fn-ck" aria-label="Selecionar parcela ${esc(i.installmentNumber || "")}"${marcada ? " checked" : ""} onclick="FichaNova.marcar('${esc(k)}', this.checked)">` : ""}</td><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
-          <td>${pago ? esc(br(i.receiptDate)) + varTxt : venc ? `vencida${podeSel ? `<button type="button" class="fn-bol1" title="Gerar boleto só desta parcela" onclick="FichaNova.boleto(['${esc(k)}'])">${ic("receipt")}Boleto</button>` : ""}` : eMes ? btnMes : "—"}</td>
+          <td>${pago ? esc(br(i.receiptDate)) : venc ? `vencida${podeSel ? `<button type="button" class="fn-bol1" title="Gerar boleto só desta parcela" onclick="FichaNova.boleto(['${esc(k)}'])">${ic("receipt")}Boleto</button>` : ""}` : eMes ? btnMes : "—"}</td>
+          <td class="is-c">${varTxt}</td>
           <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
           ${comAcr ? `<td class="is-r">${acr ? esc(num(acr)) : "—"}</td>` : ""}${comDesc ? `<td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>` : ""}
           <td class="is-r"><b>${esc(num(liq))}</b></td>
@@ -741,7 +772,7 @@
         </div>
         ${this.htmlSelecao(d)}
         <div class="fn-ext"><table class="cc-table">
-          <thead><tr><th>${selVis.length ? `<input type="checkbox" class="fn-ck" title="Marcar todas as vencidas" aria-label="Marcar todas as vencidas"${todasSel ? " checked" : ""} onclick="FichaNova.marcarTodas(this.checked)">` : ""}</th><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
+          <thead><tr><th>${selVis.length ? `<input type="checkbox" class="fn-ck" title="Marcar todas as vencidas" aria-label="Marcar todas as vencidas"${todasSel ? " checked" : ""} onclick="FichaNova.marcarTodas(this.checked)">` : ""}</th><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-c" title="Dias entre o vencimento e o pagamento (+ = pagou depois do vencimento)">Dias</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
           <tbody>${tr || `<tr><td colspan="${nCol}" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
         </table></div>
       </div>`;
