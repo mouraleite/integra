@@ -629,6 +629,10 @@ const CentralEmailApp = {
         ativo: status === "pendente" ? false : ativo,
         criadoPorEmail: String((t && t.criadoPorEmail) || "").trim().toLowerCase(),
         criadoPorNome: String((t && t.criadoPorNome) || "").trim(),
+        // 28/12/2026: última alteração salva (quem e quando), mostrada abaixo do "Criado por".
+        alteradoPorEmail: String((t && t.alteradoPorEmail) || "").trim().toLowerCase(),
+        alteradoPorNome: String((t && t.alteradoPorNome) || "").trim(),
+        alteradoEm: String((t && t.alteradoEm) || ""),
         aprovadoEm: String((t && t.aprovadoEm) || ""),
         avisoCriador: !!(t && t.avisoCriador),
         semTerceirizada: !!(t && t.semTerceirizada),
@@ -2680,7 +2684,7 @@ const CentralEmailApp = {
     // 03/12/2026: tag e dias numa coluna "Quando envia"; destinatários com rótulos alinhados (Para / Cópia / De).
     const dest = (rot, valor) => `<div class="cem-dest"><span>${rot}</span><b title="${this.esc(valor)}">${this.esc(valor)}</b></div>`;
     const linhas = this.state.templates.map((t) => `<tr class="${t.status === "aprovado" && !t.ativo ? "cem-desligada" : ""}">
-      <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}</td>
+      <td title="${this.esc(t.nome)}" class="cem-quebra"><strong class="cem-nome">${this.esc(t.nome)}</strong>${t.criadoPorNome ? `<small class="cem-cc cem-criado">Criado por ${this.esc(t.criadoPorNome)}</small>` : ""}${t.alteradoEm ? `<small class="cem-cc cem-criado">Alterado por ${this.esc(t.alteradoPorNome || t.alteradoPorEmail || "—")} em ${this.esc(new Date(t.alteradoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</small>` : ""}</td>
       <td class="cem-quebra">${this.quandoHtml(t)}${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? `<div class="cem-tag">${Number(t.diasPagamento)} ${Number(t.diasPagamento) === 1 ? "dia" : "dias"} após o último pagamento</div>` : ""}${t.wesend ? `<span class="cem-chip-wesend" title="Sai pela WeSend com carimbo do tempo">WeSend</span>` : ""}${t.anexarNex ? `<span class="cem-chip-wesend nex" title="Leva a notificação extrajudicial em PDF">NEX anexa</span>` : ""}${t.wesendWhats ? `<span class="cem-chip-wesend nex" title="NEX também por WhatsApp (WeSend): ${this.esc(t.wesendWhatsTemplateNome || "")}">WhatsApp</span>` : ""}${t.dommus ? `<span class="cem-chip-wesend nex" title="WhatsApp oficial (Conecta Dommus): ${this.esc(t.dommusTemplateNome || "")}">WhatsApp Dommus</span>` : ""}${this.temBoleto(t) ? `<span class="cem-chip-wesend" title="${t.gerarBoleto ? "Gera o boleto da parcela mais antiga em " + this.boletoDiasDe(t) + " dia(s) útil(eis)" : "Anexa o boleto válido"}">Boleto</span>` : ""}</td>
       <td class="cem-para">${dest("Para", t.destino === "fixo" ? (t.para || "—") : "E-mails do contrato")}${t.cc ? dest("Cópia", t.cc) : ""}${dest("De", this.rotuloCaixa(t.remetente))}</td>
       <td class="is-center cem-regua">${aprovacao(t)}</td>
@@ -4025,6 +4029,9 @@ const CentralEmailApp = {
       diasPagamento: inad && this.ehTagComPagto(tag) ? Math.min(30, Math.max(0, Math.round(Number((document.getElementById("cem-dias-pag") || {}).value) || 0))) : 0,
       criadoPorEmail: (anterior && anterior.criadoPorEmail) || quem.email,
       criadoPorNome: (anterior && anterior.criadoPorNome) || quem.nome,
+      alteradoPorEmail: anterior ? quem.email : "",
+      alteradoPorNome: anterior ? quem.nome : "",
+      alteradoEm: anterior ? new Date().toISOString() : "",
       status: "pendente",
       ativo: false,
       aprovadoEm: "",
