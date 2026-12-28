@@ -54048,7 +54048,7 @@ window.gerarTermoSuspensaoPdf = async function(customerId, saleId, opts) {
   }
   
   const templateStr = localStorage.getItem('crm_docpadrao_suspensao');
-  let ref = 'NOTIFICAÇÃO EXTRAJUDICIAL â€“ CANCELAMENTO DE CONTRATO POR IMPLEMENTO DE CONDIÇÃO SUSPENSIVA';
+  let ref = 'COMUNICAÇÃO DE CANCELAMENTO – CONDIÇÃO SUSPENSIVA NÃO CUMPRIDA';
   let corpo = '';
   
   if (templateStr) {
