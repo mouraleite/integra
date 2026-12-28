@@ -115,7 +115,7 @@
   .fn-ext tr.is-venc td{background:#fff5f4;color:var(--fn-rd);}
   .fn-var{font-size:10px;color:var(--fn-tm);margin-left:4px;}
   .fn-var.is-rd{color:var(--fn-rd);}
-  .fn-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:8px;overflow-x:auto;padding:8px 10px;background:#fff;border-radius:12px;box-shadow:0 -2px 12px rgba(16,84,54,.12);}
+  .fn-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:8px;overflow-x:visible;padding:8px 10px;background:#fff;border-radius:12px;box-shadow:0 -2px 12px rgba(16,84,54,.12);}
   .fn-gestao{display:inline-flex;align-items:center;gap:6px;background:var(--fn-la);color:#fff;border:0;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px rgba(243,112,33,.35);}
   .fn-bar-sep{font-size:10px;font-weight:800;color:var(--fn-tm);letter-spacing:.05em;white-space:nowrap;margin-left:6px;}
   .fn-atalho{display:inline-flex;align-items:center;gap:5px;border:1px solid #d6e4dc;background:#f8fbf9;color:var(--fn-ve);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
@@ -842,7 +842,8 @@
       if (window.innerWidth <= 1100 || pane.style.display === "none") { g.style.height = ""; g.classList.remove("is-ajuste"); return; }
       const bar = pane.querySelector(".fn-bar");
       const topo = g.getBoundingClientRect().top + window.scrollY;
-      const h = Math.max(480, window.innerHeight - topo - (bar ? bar.offsetHeight : 56) - 18);
+      // 28/12/2026 (pedido do Israel): 40% mais alta que a tela; a página rola para baixo.
+      const h = Math.round(Math.max(480, window.innerHeight - topo - (bar ? bar.offsetHeight : 56) - 18) * 1.4);
       g.style.height = h + "px";
       g.classList.add("is-ajuste");
     },
@@ -977,6 +978,7 @@
       const voltar = document.getElementById("btn-back-to-list");
       if (m === "novo" && voltar && voltar.parentNode) { if (ch.parentNode !== voltar.parentNode) voltar.parentNode.appendChild(ch); ch.classList.add("is-topo"); }
       else { if (ch.nextSibling !== abas) abas.parentNode.insertBefore(ch, abas); ch.classList.remove("is-topo"); }
+      this.faixaNoTopo(m === "novo");
       const pane = document.getElementById("tab-ficha-nova");
       const foraDaNova = m === "novo" && !abrindo && ((pane && pane.style.display === "none") || view.classList.contains("fn-ver-cadastro"));
       ch.innerHTML = `<span>Modelo da ficha:</span><span class="fm-seg"><button type="button" data-fmc="antigo" class="${m === "antigo" ? "on" : ""}">Antigo</button><button type="button" data-fmc="novo" class="${m === "novo" ? "on" : ""}">Novo</button></span>
@@ -994,6 +996,38 @@
       } else {
         view.classList.remove("fn-modo-novo");
         if (pane && pane.style.display !== "none" && typeof window.switchCustomerTab === "function") window.switchCustomerTab("tab-contrato");
+      }
+    },
+
+    /** 28/12/2026 (pedido do Israel): no modelo novo, a faixa do "Pesquisar Novo Cliente" / "Modelo da ficha" sobe para o
+        cabeçalho (barra do título), para a ficha ganhar a altura dessa faixa. Volta ao lugar ao sair da ficha ou no Antigo. */
+    faixaNoTopo(subir) {
+      const voltar = document.getElementById("btn-back-to-list");
+      const grupo = voltar && voltar.parentNode;
+      const view = document.getElementById("view-customer-details");
+      if (!grupo || !view) return;
+      if (!this._faixaCasa) {
+        this._faixaCasa = { pai: grupo.parentNode, antes: grupo.nextSibling };
+        if (!document.getElementById("fm-topo-css")) {
+          const st = document.createElement("style"); st.id = "fm-topo-css";
+          st.textContent = `.fm-topo-slot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 10px 0 auto;}
+            .fm-topo-slot .btn{padding:4px 10px;font-size:12px;}
+            .fm-topo-slot .fm-chave{font-size:11.5px;}
+            #view-customer-details.fn-faixa-topo>div:first-child{margin-bottom:0 !important;}`;
+          document.head.appendChild(st);
+        }
+        new MutationObserver(() => { if (view.style.display === "none") this.faixaNoTopo(false); }).observe(view, { attributes: true, attributeFilter: ["style"] });
+      }
+      const topbar = document.querySelector(".topbar");
+      const acoes = topbar && topbar.querySelector(".topbar-actions");
+      if (subir && topbar && view.style.display !== "none") {
+        if (grupo.parentNode !== topbar) { grupo.classList.add("fm-topo-slot"); topbar.insertBefore(grupo, acoes || null); }
+        view.classList.add("fn-faixa-topo");
+      } else if (grupo.parentNode === topbar || grupo.classList.contains("fm-topo-slot")) {
+        grupo.classList.remove("fm-topo-slot");
+        const c = this._faixaCasa;
+        c.pai.insertBefore(grupo, c.antes && c.antes.parentNode === c.pai ? c.antes : c.pai.firstChild);
+        view.classList.remove("fn-faixa-topo");
       }
     },
 
