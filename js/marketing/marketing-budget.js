@@ -103,7 +103,7 @@ const MarketingBudgetApp = {
   ccTemMarketing(ccId, ccNome) {
     const cc = (this.state.costCenters || []).find((c) => String(c.id) === String(ccId));
     const nome = (cc && (cc.name || cc.nome)) || ccNome || "";
-    return this.fold(nome).includes(this.CC_NOME);
+    return !!this.CC_NOME && this.fold(nome).includes(this.CC_NOME);
   },
 
   /**
@@ -3993,12 +3993,12 @@ const MarketingConfigApp = {
           <div class="mkc-bloco">
             <div class="mkc-bloco-t">
               <strong>Gastos que entram na verba</strong>
-              <span>Marque os centros de custo desta obra. Cada linha mostra se entra o gasto inteiro ou só o grupo de ${B.ROT}.</span>
+              <span>Marque os centros de custo desta obra. ${B.CC_NOME ? `Cada linha mostra se entra o gasto inteiro ou só o grupo de ${B.ROT}.` : `De cada um entram só as contas do grupo de ${B.ROT}.`}</span>
             </div>
             <div class="mkc-campo" id="mkc-ccs-slot">${MlEmpresaFilter.html(this.filtroOpts())}</div>
               <div class="mkc-sel" id="mkc-sel">${this.selecaoHtml()}</div>
             <div class="mkc-legenda">
-              <span><em>100%</em> O nome tem ${B.CC_NOME} e todo o gasto entra.</span>
+              ${B.CC_NOME ? `<span><em>100%</em> O nome tem ${B.CC_NOME} e todo o gasto entra.</span>` : ""}
               <span><em>Grupo</em> Só as contas ${B.PREFIXO} e ${B.GRUPOS ? "dos grupos " + B.GRUPOS.map((x) => x.nome).join(" e ") : "do grupo " + B.GRUPO_NOME} da Visão DFC: pago, em aberto e previsão.</span>
             </div>
           </div>
@@ -4088,8 +4088,8 @@ const MarketingConfigApp = {
 
 window.MarketingConfigApp = MarketingConfigApp;
 
-/* 13/12/2026: Budget comercial = mesma tela e mesma conta do MKT, com o grupo 05.01 DESPESAS COMERCIAIS, centros com
-   COMERCIAL no nome (gasto integral) e o % comercial do centro de custo. Os centros que compõem cada empreendimento
+/* 13/12/2026: Budget comercial = mesma tela e mesma conta do MKT, com os grupos 05.01 DESPESAS COMERCIAIS e
+   05.04 PESSOAL (só as contas deles, em qualquer centro) e o % comercial do centro de custo. Os centros que compõem cada empreendimento
    ficam em configuracoes "comercial/budget_config" ({ [empreendimento]: { ccs }, _categorias: { ids } }). */
 (function () {
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -4147,7 +4147,7 @@ window.MarketingConfigApp = MarketingConfigApp;
     ROT: "comercial",
     TITULO: "Budget comercial",
     ROT_VERBA: "Verba comercial",
-    CC_NOME: "COMERCIAL",
+    CC_NOME: "", // 28/12/2026: "COMERCIAL" no nome é o tipo do loteamento (14703), não centro da área; valem só as contas dos grupos
     GRUPO_ID: "g_05_01",
     GRUPO_NOME: "DESPESAS COMERCIAIS",
     PREFIXO: "2.02.03",

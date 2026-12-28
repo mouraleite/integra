@@ -8972,7 +8972,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "integracao",
-       "texto": "Busca no Sienge os títulos e baixas dos centros nas contas de despesas comerciais e pessoal."
+       "texto": "Busca no Sienge os títulos e baixas dos centros, só nas contas dos grupos 05.01 Despesas comerciais e 05.04 Pessoal, mesmo que o centro tenha COMERCIAL no nome."
       },
       {
        "tipo": "sistema",
@@ -16558,7 +16558,7 @@ window.MAPA_PROCESSOS_BASE = {
    "grava": "Banco do Integra (estoque comercial e pendências)"
   },
   {
-   "caminho": "/api/central-email-respostas",
+   "caminho": "/api/rotinas-telas?rotina=central-email",
    "cron": "*/30 * * * *",
    "horario": "a cada 30 min, o dia todo",
    "nome": "Respostas e confirmações dos e-mails da Central",

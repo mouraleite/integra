@@ -373,7 +373,7 @@ const MKT_REGRA = "VGV × % (centro de custo) desde a primeira despesa de MKT";
    COMERCIAIS e 05.04 PESSOAL; sem % no centro, 1,1%. */
 const BUDGET_DOCS = {
   mkt: { doc: MKT_DOC, hist: MKT_HIST, regra: MKT_REGRA },
-  comercial: { doc: "comercial/budget_celular", hist: "comercial/budget_historico", regra: "VGV × % comercial (centro de custo; padrão 1,1%) desde a primeira despesa; grupos comerciais e pessoal", cfg: "comercial/budget_config" }
+  comercial: { doc: "comercial/budget_celular", hist: "comercial/budget_historico", regra: "VGV × % comercial (centro de custo; padrão 1,1%) desde a primeira despesa; só as contas dos grupos comerciais e pessoal", cfg: "comercial/budget_config" }
 };
 const MKT_HIST_ANO0 = 2019;
 
