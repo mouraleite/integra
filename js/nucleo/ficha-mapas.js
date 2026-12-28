@@ -183,8 +183,33 @@
     const m = u.match(/[-\s/]\s*0*(\d{1,4})\s*[A-Z]?$/) || u.match(/LOTE\s*0*(\d{1,4})/) || u.match(/^0*(\d{1,4})$/);
     return m ? m[1] : "";
   }
+  /* 28/12/2026: mapas exportados do CAD gravam o número letra a letra ("3", "5", "4"). Junta os pedaços vizinhos da
+     mesma linha (mesma altura de letra, lado a lado) num item só, sem tirar os originais. */
+  function juntarPedacos(itens) {
+    const curtos = itens.filter((i) => i.t.trim().length <= 3 && Math.abs(i.uy || 0) < 0.2);
+    curtos.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+    const usados = new Set(), extra = [];
+    curtos.forEach((c) => {
+      if (usados.has(c)) return;
+      const grupo = [c];
+      let ult = c;
+      for (;;) {
+        const prox = curtos.filter((o) => !usados.has(o) && !grupo.includes(o) && Math.abs(o.fh - c.fh) < c.fh * 0.3
+          && Math.abs(o.y - ult.y) < c.fh * 0.5 && o.x > ult.x && (o.x - (o.w || 0) / 2) - (ult.x + (ult.w || 0) / 2) < c.fh * 0.6)
+          .sort((a, b) => a.x - b.x)[0];
+        if (!prox) break;
+        grupo.push(prox); ult = prox;
+      }
+      if (grupo.length < 2) return;
+      grupo.forEach((g) => usados.add(g));
+      const x0 = grupo[0].x - (grupo[0].w || 0) / 2, x1 = ult.x + (ult.w || 0) / 2;
+      extra.push({ t: grupo.map((g) => g.t.trim()).join(""), x: (x0 + x1) / 2, y: grupo.reduce((s, g) => s + g.y, 0) / grupo.length, fh: c.fh, w: x1 - x0, ux: 1, uy: 0 });
+    });
+    return extra.length ? itens.concat(extra) : itens;
+  }
   function acharLote(itens, quadra, lote) {
     if (!lote || !itens || !itens.length) return null;
+    itens = juntarPedacos(itens);
     const q = normTxt(quadra), n = String(+lote);
     const limpa = (t) => normTxt(t).replace(/\s+/g, "");
     const ehLote = (t) => {
@@ -192,15 +217,25 @@
       return c.replace(/^0+/, "") === n || c === "L" + n || c === "LOTE" + n || c.replace(/^LT\.?/, "").replace(/^0+/, "") === n
         || (q && (c === q + "-" + n || c === q + n || c === q + "-0" + n || c === q + "/" + n));
     };
-    const lotes = itens.filter((i) => ehLote(i.t));
-    if (!lotes.length) return null;
+    let lotes = itens.filter((i) => ehLote(i.t));
+    let aprox = false;
+    if (!lotes.length) {
+      // Sem o número no texto: estima no meio dos vizinhos (n-1 e n+1) que estejam lado a lado.
+      const so = (k) => itens.filter((i) => limpa(i.t).replace(/^0+/, "") === String(k));
+      const ant = so(+n - 1), dep = so(+n + 1);
+      let par = null, dp = Infinity;
+      ant.forEach((a) => dep.forEach((d) => { const dd = Math.hypot(a.x - d.x, a.y - d.y); if (dd < dp && dd < Math.max(a.fh, d.fh) * 25) { dp = dd; par = [a, d]; } }));
+      if (!par) return null;
+      lotes = [{ t: n, x: (par[0].x + par[1].x) / 2, y: (par[0].y + par[1].y) / 2, fh: (par[0].fh + par[1].fh) / 2 }];
+      aprox = true;
+    }
     const rotQ = q ? itens.filter((i) => { const c = limpa(i.t); return c === "QUADRA" + q || c === "QD" + q || c === "QD." + q || c === "Q" + q || c === "Q-" + q || c === q; }) : [];
     // Rótulo por extenso vale mais que a letra sozinha (o "N" da rosa dos ventos).
     const fortes = rotQ.filter((i) => limpa(i.t).length > q.length);
     const rots = fortes.length ? fortes : rotQ;
     let melhor = lotes[0], quad = null, dm = Infinity;
     if (rots.length) lotes.forEach((l) => rots.forEach((r) => { const d = Math.hypot(l.x - r.x, l.y - r.y); if (d < dm) { dm = d; melhor = l; quad = r; } }));
-    return { lote: melhor, quadra: quad, varios: lotes.length > 1 };
+    return { lote: melhor, quadra: quad, varios: lotes.length > 1, aprox };
   }
 
   async function montarVisor(el, it) {
@@ -293,7 +328,7 @@
         const L = px(achado.lote);
         const raio = Math.max(L.fh * 1.9, 14);
         let html = `<div class="fm-marca-lote" style="left:${L.x}px;top:${L.y}px;width:${raio * 2}px;height:${raio * 2}px"></div>
-          <div class="fm-marca-rot" style="left:${L.x}px;top:${L.y - raio}px">Lote ${esc(rotulo)}</div>`;
+          <div class="fm-marca-rot" style="left:${L.x}px;top:${L.y - raio}px">Lote ${esc(rotulo)}${achado.aprox ? " (aprox.)" : ""}</div>`;
         if (achado.quadra) {
           const Q = px(achado.quadra);
           const rq = Math.max(Q.fh * 2.2, 16);
@@ -303,7 +338,9 @@
         el.querySelector(".fm-zbar").insertAdjacentHTML("afterbegin", `<button type="button" data-fmz="lote" class="fm-zlote" title="Centralizar no lote do cliente">Ver lote</button>`);
         verLote();
       } else {
-        el.insertAdjacentHTML("beforeend", `<div class="fm-zaviso">Não achei o lote ${esc(rotulo)} no texto deste mapa${ehImagem(it.nome) ? " (imagem)" : ""}.</div>`);
+        let semTexto = ehImagem(it.nome);
+        if (!semTexto) { try { semTexto = !(await textoDoPdf(it.url, it.nome)).some((i) => /\d/.test(i.t)); } catch (e) {} }
+        el.insertAdjacentHTML("beforeend", `<div class="fm-zaviso">${semTexto ? `Este mapa não tem os números como texto (é desenho ou imagem), então não consigo marcar o lote ${esc(rotulo)} sozinho.` : `Não achei o lote ${esc(rotulo)} no texto deste mapa.`}</div>`);
       }
     }
     if (window.ResizeObserver) { let w0 = el.clientWidth; new ResizeObserver(() => { if (Math.abs(el.clientWidth - w0) > 4) { w0 = el.clientWidth; ajustar(); if (alvo) verLote(); } }).observe(el); }
