@@ -122,7 +122,19 @@
       </div>`;
       document.body.appendChild(ov);
       const msg = ov.querySelector(".dae-msg");
-      const fechar = () => ov.remove();
+      // 28/12/2026: envio obrigatório (distrato): fechar sem enviar pede confirmação e avisa quem abriu (descarta o documento).
+      let enviado = false;
+      const fechar = async () => {
+        if (!enviado && o.obrigatorio && typeof o.aoFecharSemEnviar === "function") {
+          const txt = "O documento ainda não foi enviado para a Clicksign. Se fechar agora, ele é descartado e não conta como gerado. Fechar mesmo assim?";
+          const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(txt) : confirm(txt);
+          if (!ok) return;
+          ov.remove();
+          try { await o.aoFecharSemEnviar(); } catch (e) { console.warn("[Clicksign] aoFecharSemEnviar", e); }
+          return;
+        }
+        ov.remove();
+      };
       ov.querySelector('[data-f="fechar"]').onclick = fechar;
       ov.querySelectorAll(".dae-email").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !emailOk(inp.value)); });
       ov.querySelectorAll(".dae-nome-in").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !inp.value.trim()); });
@@ -179,6 +191,7 @@
             enviadoEm: new Date().toISOString(), por: eu.name || eu.nome || "", porEmail: String(eu.email || d.por || "").toLowerCase(), prazo: d.prazo || "",
             assinantes: assinantes.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running",
             emailsConferidos, lembrete: plano.lembrete || null, prazoDias: plano.prazoDias };
+          enviado = true;
           await this.registrar(o, clicksign);
           if (typeof o.aoEnviar === "function") { try { await o.aoEnviar(clicksign); } catch (eAo) { console.warn("[Clicksign] aoEnviar", eAo); } }
           msg.className = "dae-msg is-ok";

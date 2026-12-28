@@ -29042,6 +29042,8 @@ function closePdfModal() {
   const overlay = document.getElementById("pdf-view-overlay");
   if (!overlay) return;
   if (window._pdfOverlayBloqueado) return;
+  // 28/12/2026 (pedido do Israel): com a Clicksign ligada, o distrato só vale depois de enviado. Sair sem enviar descarta.
+  if (window._distratoConferir && window._distratoConferir.csLigada && !window._distratoSaindo) { window.distratoSairSemEnviar(); return; }
   overlay.classList.remove("active");
   overlay.classList.remove("no-print-logo");
   // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
@@ -29141,6 +29143,48 @@ window.distratoPermutaResumo = function() {
   };
 };
 
+/* 28/12/2026 (pedido do Israel): distrato com a Clicksign ligada não fica como gerado sem o envio. Sair da prévia
+   ou fechar o envio sem mandar dá baixa no registro (status "baixado", com o motivo) e ele sai da lista em aberto. */
+window.distratoDescartar = async function(registro, motivo, ocorrencia) {
+  const user = (window.AppState && AppState.currentUser) || {};
+  const agora = new Date().toISOString();
+  try {
+    const row = await Promise.resolve(registro);
+    if (row && row.id && String(row.id).indexOf("local-") !== 0 && window.DadosCobranca) {
+      const baixa = { status: "aprovada", automatica: true, justificativa: motivo, pedidoPor: user.name || user.email || "", pedidoEm: agora,
+        decididoPor: "Integra (automático)", decididoEm: agora, motivoRecusa: "" };
+      await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, { status: "baixado", baixadoEm: agora, baixa }, { merge: true });
+      Object.assign(row, { status: "baixado", baixadoEm: agora, baixa });
+      const D = window.DocAssinaturaApp;
+      if (D && Array.isArray(D.itens)) { const it = D.itens.find((x) => String(x.id) === String(row.id)); if (it) Object.assign(it, { status: "baixado", baixadoEm: agora, baixa }); if (document.getElementById("docs-ass-body")) D.pintar(); }
+    }
+    if (ocorrencia && ocorrencia.id && typeof window.responderOcorrenciaDocumento === "function") {
+      try { await window.responderOcorrenciaDocumento(ocorrencia.customerId, ocorrencia.id, motivo + " O distrato foi descartado e não conta como gerado."); } catch (e) {}
+    }
+    if (window.showToast) window.showToast("Distrato descartado: não foi enviado para a Clicksign.", "warning");
+  } catch (e) {
+    alert("Não consegui descartar o distrato. Avise o administrador. (" + ((e && e.message) || e) + ")");
+  }
+  window._distratoPendente = null;
+};
+
+window.distratoSairSemEnviar = async function() {
+  const c = window._distratoConferir;
+  if (!c) return;
+  const msg = "O distrato ainda não foi enviado para a Clicksign. Se sair agora, ele é descartado e não conta como gerado. Sair mesmo assim?";
+  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  if (!ok) return;
+  const reg = c.args && c.args.registro;
+  window._distratoConferir = null;
+  window._distratoSaindo = true;
+  try { closePdfModal(); } finally { window._distratoSaindo = false; }
+  await window.distratoDescartar(reg, "Prévia do distrato fechada sem enviar para a Clicksign.", null);
+};
+
+window.addEventListener("beforeunload", (ev) => {
+  if ((window._distratoConferir && window._distratoConferir.csLigada) || window._distratoPendente) { ev.preventDefault(); ev.returnValue = ""; }
+});
+
 window.distratoConferido = async function() {
   const c = window._distratoConferir;
   if (!c) return;
@@ -29166,9 +29210,13 @@ window.distratoConferido = async function() {
   const cid = c.customerId, occId = occ && occ.id;
   window._distratoConferir = null;
   closePdfModal();
+  window._distratoPendente = true;
   window.DocAssinaturaEnvio.abrir(Object.assign({}, a, {
     ocorrencia: occId ? { customerId: cid, id: occId } : null,
+    obrigatorio: true,
+    aoFecharSemEnviar: () => window.distratoDescartar(a.registro, "Envio para a Clicksign abortado.", occId ? { customerId: cid, id: occId } : null),
     aoEnviar: (cs) => {
+      window._distratoPendente = null;
       if (!occId) return;
       const porEtapa = {};
       (cs.assinantes || []).forEach((x) => { (porEtapa[x.etapa] = porEtapa[x.etapa] || []).push((x.papel ? x.papel + ": " : "") + x.nome + (x.email ? " <" + x.email + ">" : "")); });
@@ -35846,6 +35894,11 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   try {
     const csLigada = !!(window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("distrato"));
     if (!distBytes && typeof baixarHtmlComoPdf === "function") distBytes = await baixarHtmlComoPdf(docHtml, distNomeArq, { devolver: true });
+    // 28/12/2026: o PDF fica guardado no registro, para dar para enviar à Clicksign depois pela lista.
+    if (distBytes && distRegistro && window.DocAssinaturaApp && typeof DocAssinaturaApp.guardarPdf === "function") {
+      Promise.resolve(distRegistro).then((row) => row && row.id && String(row.id).indexOf("local-") !== 0 && !row.pdfUrl ? DocAssinaturaApp.guardarPdf(row, distBytes) : null)
+        .catch((e) => console.warn("[distrato] pdf no registro", e));
+    }
     const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
     const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
     window._distratoConferir = {

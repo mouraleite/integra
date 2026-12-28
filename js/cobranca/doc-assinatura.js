@@ -2026,7 +2026,12 @@ const DocAssinaturaApp = {
   /* 14/12/2026: coluna "Assinatura digital": mostra se o Integra enviou o documento para a Clicksign e o andamento. */
   csSeloHtml(r) {
     const cs = r && r.clicksign;
-    if (!cs || !cs.envelopeId) return `<span class="docs-cs-nao" title="Este documento não foi enviado para assinatura digital pelo Integra">— não enviado</span>`;
+    if (!cs || !cs.envelopeId) {
+      // 28/12/2026: documento em aberto com o PDF guardado e assinatura ligada no modelo: dá para enviar daqui.
+      const podeEnviar = this.emAberto(r) && r.pdfUrl && window.DocAssinaturaEnvio && typeof window.DocAssinaturaEnvio.disponivel === "function" && window.DocAssinaturaEnvio.disponivel(r.tipo);
+      if (podeEnviar) return `<button type="button" class="btn btn-outline btn-sm" title="Enviar este documento para assinatura na Clicksign" onclick="DocAssinaturaApp.csEnviarPendente('${encodeURIComponent(String(r.id))}',this)">✍️ Enviar para Clicksign</button>`;
+      return `<span class="docs-cs-nao" title="${r.pdfUrl || !this.emAberto(r) ? "Este documento não foi enviado para assinatura digital pelo Integra" : "Não foi enviado e o PDF não ficou guardado: gere o documento de novo para enviar"}">— não enviado</span>`;
+    }
     const pes = this.csPessoas(cs);
     const n = pes.filter((x) => x.situacao === "assinou").length;
     const fechado = this.csFechado(cs);
@@ -2234,6 +2239,39 @@ const DocAssinaturaApp = {
       <div class="cs-pop-rodape"><button type="button" class="btn btn-outline" onclick="(DocAssinaturaApp._csCancRows||[]).forEach(function(x){(DocAssinaturaApp._csCancAdiados=DocAssinaturaApp._csCancAdiados||new Set()).add(String(x.id))});document.getElementById('cs-canc-pop').remove()">Decidir depois</button>
       <button type="button" class="btn btn-fechar" onclick="document.getElementById('cs-canc-pop').remove()">Fechar</button></div></div>`;
   },
+  /* 28/12/2026: envia para a Clicksign um documento gerado que não foi enviado (PDF guardado no registro). */
+  async csEnviarPendente(chave, bt) {
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    if (!r || (r.clicksign && r.clicksign.envelopeId)) return;
+    if (!window.DocAssinaturaEnvio) { alert("Envio para a Clicksign indisponível nesta tela."); return; }
+    if (bt) bt.disabled = true;
+    try {
+      let bytes = null;
+      const fx = window.firebaseCollections;
+      if (fx && fx.getBytes && fx.ref && window.firebaseStorage) {
+        try { bytes = await fx.getBytes(fx.ref(window.firebaseStorage, "assinaturas/" + String(r.id).replace(/[^\w\-]+/g, "_") + ".pdf")); } catch (e) { bytes = null; }
+      }
+      if (!bytes && r.pdfUrl) {
+        const resp = await fetch(r.pdfUrl);
+        if (!resp.ok) throw new Error("Não consegui baixar o PDF guardado (" + resp.status + ").");
+        bytes = await resp.arrayBuffer();
+      }
+      if (!bytes) throw new Error("O PDF deste documento não ficou guardado. Gere o documento de novo.");
+      let titularId = String(r.titularId || "").replace(/\D/g, "");
+      if (!titularId && this.tituloNum(r.titulo)) {
+        try { const t = await this.titularAtual(this.tituloNum(r.titulo)); titularId = (t && t.id) || ""; } catch (e) { titularId = ""; }
+      }
+      const pessoas = (await this.csPessoasDoCadastro(titularId)) || [];
+      window.DocAssinaturaEnvio.abrir({
+        tipo: r.tipo, bytes, nomeArquivo: r.arquivo && /\.pdf$/i.test(r.arquivo) ? r.arquivo : (this.tipoLabel(r.tipo) || "Documento") + " " + (r.titulo || "") + ".pdf",
+        nome: this.tipoLabel(r.tipo) || "Documento", cliente: r.cliente, titulo: r.titulo, unidade: r.unidade, centroId: r.centroId, centroNome: r.centroNome,
+        titularId: titularId || r.titularId, pessoas, testemunhas: [], registro: Promise.resolve(r),
+        aoEnviar: () => { try { this.pintar(); } catch (e) {} }
+      });
+    } catch (e) { alert((e && e.message) || e); }
+    if (bt) bt.disabled = false;
+  },
+
   async csReenviar(chave, bt) {
     const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
     const cs = r && r.clicksign;
