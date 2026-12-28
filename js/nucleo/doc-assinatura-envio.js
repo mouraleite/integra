@@ -28,7 +28,24 @@
     });
   }
 
+  /* 28/12/2026 (pedido do Israel): o arquivo e o envelope na Clicksign levam o nome no padrão do extrato:
+     "Distrato 17701 C-113 ｜ Título 17953 ｜ NOME DO CLIENTE". Sem os dados, fica o nome de antes. */
+  function nomePadrao(o, tipoNome) {
+    try {
+      if (typeof window.buildFichaPdfFilename !== "function") return "";
+      const D = window.DocAssinaturaApp;
+      const rotulo = String(tipoNome || (D && typeof D.tipoLabel === "function" && o.tipo ? D.tipoLabel(o.tipo) : "") || o.nome || "Documento").trim();
+      const unidade = String(o.unidade || "").replace(/^U-/i, "").replace(/\s*-\s*/g, "-").trim();
+      const titulo = String(o.titulo || "").trim();
+      const cliente = String(o.cliente || "").trim();
+      if (!titulo && !unidade) return "";
+      const cc = String(o.centroId || "").replace(/\D/g, "") || ((unidade.match(/^(\d{4,6})\b/) || [])[1] || "N/D");
+      return window.buildFichaPdfFilename(rotulo, { contrato: unidade || "N/D", titulo: titulo || "-", nome: cliente || "Cliente", costCenterId: cc });
+    } catch (e) { return ""; }
+  }
+
   const App = {
+    nomePadrao,
     disponivel(tipo) {
       return !!(window.DocPadraoAssinatura && DocPadraoAssinatura.ativo && DocPadraoAssinatura.ativo(tipo));
     },
@@ -180,7 +197,9 @@
         }
         try {
           const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-            acao: "enviar", contentBase64: base64(o.bytes), nome: o.nome || "Documento", filename: o.nomeArquivo || (o.nome || "Documento") + ".pdf",
+            acao: "enviar", contentBase64: base64(o.bytes),
+            nome: (nomePadrao(o) || "").replace(/\.pdf$/i, "") || o.nome || "Documento",
+            filename: nomePadrao(o) || o.nomeArquivo || (o.nome || "Documento") + ".pdf",
             prazoDias: plano.prazoDias, lembrete: plano.lembrete,
             assinantes: assinantes.map((a) => ({ nome: a.nome, email: a.email, papel: a.papel, etapa: a.etapa, prazoDias: a.prazoDias, cpf: a.cpf || "" }))
           }) });
@@ -210,7 +229,9 @@
     async enviarGuardado(p) {
       const envio = p.envio || {};
       const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        acao: "enviar", docId: p.docId, nome: p.nome || "Documento", filename: p.filename || (p.nome || "Documento") + ".pdf",
+        acao: "enviar", docId: p.docId,
+        nome: (nomePadrao(p) || "").replace(/\.pdf$/i, "") || p.nome || "Documento",
+        filename: nomePadrao(p) || p.filename || (p.nome || "Documento") + ".pdf",
         prazoDias: envio.prazoDias, lembrete: envio.lembrete, assinantes: envio.assinantes || []
       }) });
       const d = await r.json().catch(() => ({}));

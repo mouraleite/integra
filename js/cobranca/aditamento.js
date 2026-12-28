@@ -1159,7 +1159,8 @@
             const row = await registro;
             if (!row || !row.id || String(row.id).startsWith("local-")) throw new Error("Não consegui guardar o termo no Integra. Tente de novo.");
             if (!row.pdfUrl) throw new Error("O PDF do termo não ficou guardado. Tente de novo.");
-            await gravar({ docId: row.id, pdfUrl: row.pdfUrl, nomeDoc: mont.docTitle || "Aditamento de contrato", fileName: mont.fileName, envio });
+            await gravar({ docId: row.id, pdfUrl: row.pdfUrl, nomeDoc: mont.docTitle || "Aditamento de contrato", fileName: mont.fileName, envio,
+              docCliente: mont.nome || "", docUnidade: mont.unidade || "", docCentro: mont.codEmp || "" });
           }
         });
       } catch (e) {
@@ -1669,7 +1670,8 @@
         // Aprovado com o termo anexado: envia já para a Clicksign, no nome de quem gerou (o operador).
         if (aprovar && p.docId && p.envio && window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.enviarGuardado === "function") {
           if (msg) msg.textContent = "Enviando para a Clicksign…";
-          const cs = await DocAssinaturaEnvio.enviarGuardado({ docId: p.docId, nome: p.nomeDoc, filename: p.fileName, envio: p.envio, por: p.solicitante, porEmail: p.solicitanteEmail });
+          const cs = await DocAssinaturaEnvio.enviarGuardado({ docId: p.docId, nome: p.nomeDoc, filename: p.fileName, envio: p.envio, por: p.solicitante, porEmail: p.solicitanteEmail,
+            tipo: "aditamento", titulo: p.titulo || "", cliente: p.docCliente || "", unidade: p.docUnidade || "", centroId: p.docCentro || "" });
           Object.assign(novo, { status: "enviado", envelopeId: cs.envelopeId, enviadoEm: cs.enviadoEm, erroRegistro: cs.erroRegistro || "" });
         }
         const parcial = { [id]: novo };
