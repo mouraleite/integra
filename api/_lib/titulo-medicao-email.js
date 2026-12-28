@@ -8,6 +8,11 @@
    (configuracoes "medicoes_integra/<doc>_<contrato>_<obra>_<medição>": valor da NF, forma de pagamento).
    Sai pela financeiro@; se a caixa não estiver liberada para o Integra, pela caixa padrão com a financeiro@ em cópia.
    A mesma medição não sai duas vezes (emailEnviadoEm no registro).
+   Configuração (28/12/2026; config "titulo_medicao_fiscal", aba Título Via Medição › Configuração):
+   - vaiQuandoTiver: tipos de documento que mandam a medição ao Fiscal (padrão: só NF). Sem nenhum deles
+     (ex.: só boleto de contribuição), a medição não vai ao Fiscal: fica fiscalDispensado no registro;
+   - anexar: tipos que vão anexados no e-mail (padrão: todos).
+   Tipo de cada anexo: pela descrição que o Integra grava ("Nota fiscal", "Boleto", "Fatura", "Documento") ou pelo nome.
    No mesmo envio, a medição entra na fila da aba Fiscal › Consultar Liberações (liberacaoStatus "pendente" no registro),
    com os dados do e-mail, a lista de anexos da medição e as retenções lidas da NF. */
 const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
@@ -134,6 +139,34 @@ async function anexosDaMedicao(k, m) {
   return out;
 }
 
+const TIPOS_DOC = ["nf", "fatura", "boleto", "outro"];
+const CONFIG_PADRAO = { vaiQuandoTiver: ["nf"], anexar: TIPOS_DOC.slice() };
+
+async function lerConfigFiscal() {
+  try {
+    const snap = await dados().DadosNucleo.lerConfig("titulo_medicao_fiscal", "config", { fresco: true });
+    const ok = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
+    const c = ok ? (snap.data() || {}) : {};
+    const lista = (v, pad) => (Array.isArray(v) ? v.filter((t) => TIPOS_DOC.includes(t)) : pad);
+    return { vaiQuandoTiver: lista(c.vaiQuandoTiver, CONFIG_PADRAO.vaiQuandoTiver), anexar: lista(c.anexar, CONFIG_PADRAO.anexar) };
+  } catch (e) { return Object.assign({}, CONFIG_PADRAO); }
+}
+
+function tipoDoAnexo(a) {
+  const d = String(a.descricao || "").trim();
+  if (/^nota fiscal/i.test(d)) return "nf";
+  if (/^boleto/i.test(d)) return "boleto";
+  if (/^fatura/i.test(d)) return "fatura";
+  if (/^documento\b/i.test(d)) return "outro";
+  const t = (d + " " + String(a.name || "")).toLowerCase();
+  if (/boleto/.test(t)) return "boleto";
+  if (/\bnf|nfs|nota|danf|\.xml$/.test(t)) return "nf";
+  if (/fatura/.test(t)) return "fatura";
+  return "outro";
+}
+
+const ROTULO_TIPO = { nf: "nota fiscal", fatura: "fatura", boleto: "boleto", outro: "outro documento" };
+
 function formaPelosAnexos(anexos) {
   const txt = anexos.map((a) => (a.descricao + " " + a.name).toLowerCase()).join(" ");
   if (/boleto/.test(txt)) return "Boleto";
@@ -166,7 +199,18 @@ async function enviarMedicao(k, opcoes) {
       credorCnpj = credorCnpj || String((c && (c.cnpj || c.cpf)) || "").replace(/\D/g, "");
     } catch (e) {}
   }
-  const anexos = await anexosDaMedicao(k, m);
+  const todosAnexos = await anexosDaMedicao(k, m);
+  todosAnexos.forEach((a) => { a.tipo = tipoDoAnexo(a); });
+  const cfg = await lerConfigFiscal();
+  const tipos = new Set(todosAnexos.map((a) => a.tipo).concat(Array.isArray(reg.tiposDocumentos) ? reg.tiposDocumentos : []));
+  const vai = cfg.vaiQuandoTiver.some((t) => tipos.has(t));
+  if (!vai) {
+    const motivo = "Sem " + cfg.vaiQuandoTiver.map((t) => ROTULO_TIPO[t]).join(" ou ") + " na medição"
+      + (tipos.size ? " (só " + Array.from(tipos).map((t) => ROTULO_TIPO[t] || t).join(", ") + ")" : "") + ": pela configuração, não vai ao Fiscal.";
+    if (!teste) await gravarRegistro(id, Object.assign({}, k, { fiscalDispensado: true, fiscalDispensadoMotivo: motivo, fiscalDispensadoEm: new Date().toISOString() }));
+    return { ok: false, pulou: motivo, dispensado: true };
+  }
+  const anexos = todosAnexos.filter((a) => cfg.anexar.includes(a.tipo));
   const valorNf = Number(reg.valorNf) || ((Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0)) || Number(m.netValue) || 0;
   const forma = reg.formaPagamento || formaPelosAnexos(anexos) || "Não informada";
   const credor = (credorId != null ? credorId + " - " : "") + (credorNome || "credor");
@@ -235,7 +279,7 @@ async function rotina() {
   const pendentes = [];
   snap.forEach((d) => {
     const r = d.data() || {};
-    if (r.emailEnviadoEm || r.reprovada || r.substituida || !chaveValida(r)) return;
+    if (r.emailEnviadoEm || r.reprovada || r.substituida || r.fiscalDispensado || !chaveValida(r)) return;
     const criada = Date.parse(r.criadoEm || "") || 0;
     if (criada && Date.now() - criada > 90 * 86400000) return; // mais de 90 dias sem autorização: para de olhar
     pendentes.push(r);

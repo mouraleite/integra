@@ -494,11 +494,72 @@
     abasHtml() {
       const aba = (id, rot, ic) => `<button type="button" role="tab" class="ml-tab${this.st.aba === id ? " is-active" : ""}" aria-selected="${this.st.aba === id}"
         onclick="TituloMedicaoApp.setAba('${id}')"><i data-lucide="${ic}"></i> ${rot}</button>`;
-      return `<div class="ml-tabs tvm-abas" role="tablist">${aba("medir", "Medir contrato", "ruler")}${aba("consultar", "Consultar medições", "list")}</div>`;
+      return `<div class="ml-tabs tvm-abas" role="tablist">${aba("medir", "Medir contrato", "ruler")}${aba("consultar", "Consultar medições", "list")}${aba("config", "Configuração", "settings")}</div>`;
     },
 
     setAba(aba) {
       this.st.aba = aba;
+      this.render();
+      if (aba === "config") this.carregarConfig();
+    },
+
+    /* ---------- Configuração: documentos que vão ao Fiscal (config titulo_medicao_fiscal) ---------- */
+
+    podeConfigurar() {
+      const M = window.MedirContratoApp;
+      return !!(M && M.podeAutorizar());
+    },
+
+    async carregarConfig() {
+      const M = window.MedirContratoApp;
+      if (!M) return;
+      this.st.cfg = null;
+      this.st.cfgMsg = "";
+      this.render();
+      try { this.st.cfg = JSON.parse(JSON.stringify(await M.configFiscal(true))); } catch (e) { this.st.cfgMsg = "Não consegui ler a configuração: " + ((e && e.message) || e); }
+      this.render();
+    },
+
+    configHtml() {
+      const M = window.MedirContratoApp;
+      const c = this.st.cfg;
+      if (!M) return `<p class="ctit-vazio">Carregando…</p>`;
+      if (!c) return `<section class="ctit-bloco"><p class="tvm-sem">${this.esc(this.st.cfgMsg || "Lendo a configuração…")}</p></section>`;
+      const pode = this.podeConfigurar();
+      const caixas = (campo) => M.TIPOS_DOC.map(([t, rot]) => `<label class="lbm-check"><input type="checkbox" data-cfg="${campo}" value="${t}"${(c[campo] || []).includes(t) ? " checked" : ""}${pode ? "" : " disabled"}> ${this.esc(rot)}</label>`).join("");
+      return `<section class="ctit-bloco">
+          <h3>Documentos que vão ao Fiscal</h3>
+          <p class="tvm-sem">Quando a medição é autorizada, o Integra manda o e-mail "NF para liberação" ao Fiscal e coloca a medição em Fiscal › Consultar Liberações, mas só se ela tiver pelo menos um dos documentos marcados abaixo. Ex.: um boleto de contribuição, sem nota fiscal, não vai ao Fiscal.</p>
+          <p><span class="ctit-label">A medição vai ao Fiscal quando tiver</span></p>
+          <div class="mdc-acoes">${caixas("vaiQuandoTiver")}</div>
+          <p style="margin-top:16px"><span class="ctit-label">Documentos anexados no e-mail ao Fiscal</span></p>
+          <div class="mdc-acoes">${caixas("anexar")}</div>
+          <div class="mdc-acoes">
+            <button type="button" class="btn btn-primary cc-atualizar" onclick="TituloMedicaoApp.salvarConfig()"${pode && !this.st.cfgSalvando ? "" : " disabled"}><i data-lucide="save"></i> Salvar configuração</button>
+            ${pode ? "" : `<span class="ctit-aviso">Alterar exige a permissão Título Via Medição · autorizar medições (Editar).</span>`}
+          </div>
+          ${this.st.cfgMsg ? `<p class="tvm-sem">${this.esc(this.st.cfgMsg)}</p>` : ""}
+          ${c.atualizadoEm ? `<p class="tvm-sem">Última alteração: ${this.esc(c.atualizadoPor || "—")} em ${this.esc(new Date(c.atualizadoEm).toLocaleString("pt-BR"))}.</p>` : ""}
+        </section>`;
+    },
+
+    async salvarConfig() {
+      const M = window.MedirContratoApp;
+      if (!M || !this.podeConfigurar() || !this.st.cfg) return;
+      const marcados = (campo) => Array.from(document.querySelectorAll('input[data-cfg="' + campo + '"]:checked')).map((i) => i.value);
+      const novo = { vaiQuandoTiver: marcados("vaiQuandoTiver"), anexar: marcados("anexar"), atualizadoPor: M.quem(), atualizadoEm: new Date().toISOString() };
+      if (!novo.vaiQuandoTiver.length && !(await this.confirmar("Nenhum documento marcado em \u201cvai ao Fiscal quando tiver\u201d: nenhuma medição irá ao Fiscal. Salvar assim?"))) return;
+      this.st.cfgSalvando = true;
+      this.render();
+      try {
+        await DadosNucleo.gravarConfig("titulo_medicao_fiscal", novo, { merge: true }, "config");
+        M._cfgFiscal = null;
+        this.st.cfg = Object.assign({}, this.st.cfg, novo);
+        this.st.cfgMsg = "Configuração salva.";
+      } catch (e) {
+        this.st.cfgMsg = "Não consegui salvar: " + ((e && e.message) || e);
+      }
+      this.st.cfgSalvando = false;
       this.render();
     },
 
@@ -509,6 +570,11 @@
         root.innerHTML = `<div class="cc-page tvm-page">${this.abasHtml()}<div id="tvm-medir">${window.MedirContratoApp.html()}</div></div>`;
         if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
         window.MedirContratoApp.ligar();
+        return;
+      }
+      if (this.st.aba === "config") {
+        root.innerHTML = `<div class="cc-page tvm-page">${this.abasHtml()}${this.configHtml()}</div>`;
+        if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
         return;
       }
       root.innerHTML = `<div class="cc-page tvm-page">${this.abasHtml()}${this.toolbarHtml()}<div id="tvm-corpo">${this.corpoHtml()}</div></div>`;

@@ -130,6 +130,34 @@
       if (!res.ok) throw new Error(await this.lerErro(res));
     },
 
+    /* Configuração "Documentos que vão ao Fiscal" (config titulo_medicao_fiscal; tela em Título Via Medição › Configuração). */
+    TIPOS_DOC: [["nf", "Nota fiscal"], ["fatura", "Fatura"], ["boleto", "Boleto"], ["outro", "Outros documentos"]],
+    CONFIG_FISCAL_PADRAO: { vaiQuandoTiver: ["nf"], anexar: ["nf", "fatura", "boleto", "outro"] },
+
+    async configFiscal(fresco) {
+      if (this._cfgFiscal && !fresco) return this._cfgFiscal;
+      let c = {};
+      try {
+        const snap = await DadosNucleo.lerConfig("titulo_medicao_fiscal", "config", { fresco: true });
+        c = snap && snap.exists() ? (snap.data() || {}) : {};
+      } catch (e) {}
+      const ok = this.TIPOS_DOC.map(([t]) => t);
+      const lista = (v, pad) => (Array.isArray(v) ? v.filter((t) => ok.includes(t)) : pad.slice());
+      this._cfgFiscal = Object.assign({}, c, { vaiQuandoTiver: lista(c.vaiQuandoTiver, this.CONFIG_FISCAL_PADRAO.vaiQuandoTiver),
+        anexar: lista(c.anexar, this.CONFIG_FISCAL_PADRAO.anexar) });
+      return this._cfgFiscal;
+    },
+
+    vaiAoFiscal(cfg) {
+      const tipos = this.st.arquivos.map((a) => a.tipo || "outro");
+      return (cfg.vaiQuandoTiver || []).some((t) => tipos.includes(t));
+    },
+
+    rotulosTipos(lista) {
+      const nomes = (lista || []).map((t) => (this.TIPOS_DOC.find((x) => x[0] === t) || [t, t])[1].toLowerCase());
+      return nomes.length ? nomes.join(" ou ") : "nenhum documento marcado";
+    },
+
     quem() {
       return window.currentUser || (window.AppState && AppState.currentUser && AppState.currentUser.name) || "";
     },
@@ -322,11 +350,29 @@
         valor: (linha && linha.valor) || valorTexto || null,
         vencimento: (linha && linha.vencimento) || this.dataAbaixo(itens, "data\\s*de\\s*vencimento|vencimento")
           || this.dataPerto(texto, "data\\s*de\\s*vencimento|vencimento"),
-        cnpjFornecedor: sacador || partes.beneficiario || "",
-        cnpjBeneficiario: partes.beneficiario || "",
+        cnpjFornecedor: sacador || partes.beneficiario || this.cnpjSemPontos(texto, partes.pagador) || "",
+        cnpjBeneficiario: partes.beneficiario || this.cnpjSemPontos(texto, partes.pagador) || "",
         cnpjTomador: partes.pagador || "",
         numero: nf
       };
+    },
+
+    /* CNPJ impresso sem pontuação ("CNPJ: 45793981000100"), comum no beneficiário de boleto do Itaú.
+       Prefere o que vem logo depois de Beneficiário/Cedente; confere os dígitos e ignora o do pagador. */
+    cnpjSemPontos(texto, pagador) {
+      const t = String(texto || "");
+      const valido = (c) => {
+        if (!/^\d{14}$/.test(c) || /^(\d)\1+$/.test(c)) return false;
+        const dv = (base) => { let soma = 0, peso = base.length - 7; for (const ch of base) { soma += Number(ch) * peso--; if (peso < 2) peso = 9; } const r = soma % 11; return r < 2 ? 0 : 11 - r; };
+        return dv(c.slice(0, 12)) === Number(c[12]) && dv(c.slice(0, 13)) === Number(c[13]);
+      };
+      const serve = (c) => valido(c) && c !== this.digits(pagador);
+      const perto = t.match(/(?:benefici[aá]rio|cedente)[\s\S]{0,300}?CNPJ\s*:?\s*(\d{14})(?!\d)/i);
+      if (perto && serve(perto[1])) return perto[1];
+      const re = /CNPJ\s*:?\s*(\d{14})(?!\d)/gi;
+      let m;
+      while ((m = re.exec(t))) if (serve(m[1])) return m[1];
+      return "";
     },
 
     lerNf(itens, texto) {
@@ -617,8 +663,10 @@
         if (seq !== this._seq) return;
         // Só contratos ativos e com saldo a medir (totalmente medido ou concluído fica de fora).
         const todos = this.montarContratos(meds, detalhes);
-        s.contratos = todos.filter((c) => this.temSaldo(c));
-        s.contratosForaSaldo = todos.length - s.contratos.length;
+        const comSaldo = todos.filter((c) => this.temSaldo(c));
+        s.contratosForaSaldo = todos.length - comSaldo.length;
+        s.contratos = await this.daEmpresaDoPagador(comSaldo);
+        if (seq !== this._seq) return;
       } catch (e) {
         if (seq !== this._seq) return;
         s.contratosErro = "Não consegui listar os contratos: " + ((e && e.message) || e);
@@ -635,6 +683,26 @@
       const ativos = (s.contratos || []).filter((c) => this.contratoUtil(c));
       if (!s.contratoKey && ativos.length === 1) { this.escolherContrato(this.chaveContrato(ativos[0])); return; }
       this.render();
+    },
+
+    /* Com o CNPJ do pagador/tomador do documento (a empresa do grupo que paga), deixa só os contratos dessa empresa.
+       Se nenhum contrato for dela (ou não der para saber a empresa), mostra todos com um aviso. */
+    async daEmpresaDoPagador(lista) {
+      const s = this.st;
+      s.contratosOutraEmpresa = 0;
+      s.empresaPagador = null;
+      const cnpj = this.digits(s.cnpjTomador);
+      if (cnpj.length !== 14 || !window.NotaFiscalCheck || typeof NotaFiscalCheck.empresaDoSienge !== "function") return lista;
+      const ids = Array.from(new Set(lista.map((c) => c.companyId).filter((v) => v != null).map(String)));
+      const cnpjDe = {};
+      for (const id of ids) {
+        try { const e = await NotaFiscalCheck.empresaDoSienge(id); cnpjDe[id] = e && e.cnpj; } catch (e) {}
+      }
+      const daEmpresa = lista.filter((c) => c.companyId != null && cnpjDe[String(c.companyId)] === cnpj);
+      if (!daEmpresa.length) return lista;
+      s.empresaPagador = daEmpresa[0].companyId;
+      s.contratosOutraEmpresa = lista.length - daEmpresa.length;
+      return daEmpresa;
     },
 
     /* Contrato digitado (ex.: fornecedor com outro CNPJ ou contrato que não apareceu). */
@@ -903,6 +971,8 @@
       const c = this.contratoAtual();
       const calc = this.calculo();
       const obra = (s.obras || []).find((o) => String(o.buildingId) === String(s.obraId));
+      const cfg = await this.configFiscal();
+      const vaiFiscal = this.vaiAoFiscal(cfg);
       const msg = "Criar a medição no Sienge?\n\n"
         + "Contrato: " + c.documentId + " " + c.contractNumber + " (" + (s.credor.nome || "") + ")\n"
         + "Obra: " + obra.buildingId + " - " + (obra.buildingName || obra.name || "") + "\n"
@@ -911,7 +981,8 @@
         + "Data da medição: " + this.dataBr(s.dataMedicao) + " · Vencimento: " + this.dataBr(s.vencimento) + "\n"
         + "Forma de pagamento: " + s.formaPagamento + "\n"
         + "Anexos: " + s.arquivos.length + " documento(s)\n"
-        + (this.podeAutorizar() ? "A medição já nasce AUTORIZADA e o e-mail vai para o Fiscal." : "A medição fica AGUARDANDO AUTORIZAÇÃO do gestor.")
+        + (this.podeAutorizar() ? "A medição já nasce AUTORIZADA." : "A medição fica AGUARDANDO AUTORIZAÇÃO do gestor.")
+        + (vaiFiscal ? " Autorizada, o e-mail vai para o Fiscal." : " Ela NÃO vai ao Fiscal: não tem " + this.rotulosTipos(cfg.vaiQuandoTiver) + " (configuração).")
         + (s.substituir && !s.substituir.reprovada ? "\n\nA medição nº " + s.substituir.measurementNumber + " será REPROVADA no Sienge e substituída por esta." : "")
         + (this.duplicada() ? "\n\nATENÇÃO: já existe medição com o mesmo valor e vencimento." : "");
       if (!window.confirm(msg)) return;
@@ -992,6 +1063,7 @@
           valorNf: calc.valorMedido, numeroNf: s.numeroNf || "", emissaoNf: s.emissaoNf || "", valorBoleto: s.valorBoleto,
           formaPagamento: s.formaPagamento, credorId: s.credor.id, credorNome: s.credor.nome || "", credorCnpj: this.digits(s.cnpjFornecedor),
           retencoes: s.retencoes || null,
+          tiposDocumentos: Array.from(new Set(s.arquivos.map((a) => a.tipo || "outro"))),
           vencimento: s.vencimento, criadoEm: new Date().toISOString(), criadoPor: this.quem(), nasceuAutorizada: autorizou,
           corrige: antiga ? antiga.measurementNumber : null
         });
@@ -1003,7 +1075,7 @@
       s.gravando = false;
       s.substituir = null;
       s.preferir = null;
-      s.resultado = { numero, contrato: c.documentId + " " + c.contractNumber, contractNumber: c.contractNumber, obra: obra.buildingId, valor: calc.valorMedido, situacao, anexos, email,
+      s.resultado = { vaiFiscal, numero, contrato: c.documentId + " " + c.contractNumber, contractNumber: c.contractNumber, obra: obra.buildingId, valor: calc.valorMedido, situacao, anexos, email,
         corrigiu: antiga ? antiga.measurementNumber : null };
       this.render();
     },
@@ -1175,7 +1247,7 @@
               <select id="mdc-contrato" class="form-control"><option value="">Escolha o contrato…</option>${opts}</select></label>
             <label class="tvm-campo"><span class="ctit-label">Obra</span>
               <select id="mdc-obra" class="form-control"${s.obras ? "" : " disabled"}><option value="">${s.contratoKey && !s.obras ? "carregando…" : "Escolha a obra…"}</option>${obras}</select></label>
-          </div>${this.saldoContratoHtml()}${this.itensHtml()}`;
+          </div>${s.contratosOutraEmpresa ? `<p class="tvm-sem">Só os contratos da empresa ${this.esc(s.empresaPagador)}, a do CNPJ do pagador no documento (${this.esc(this.docFmt(s.cnpjTomador))}). ${s.contratosOutraEmpresa} contrato(s) de outra empresa ficaram de fora; se precisar de um deles, use Outro contrato.</p>` : ""}${this.saldoContratoHtml()}${this.itensHtml()}`;
       }
       const outro = s.credor && s.credor.id != null && !s.carregandoContratos
         ? `<form class="mdc-outro" onsubmit="event.preventDefault(); MedirContratoApp.adicionarContrato(document.getElementById('mdc-outro').value);">
@@ -1278,7 +1350,7 @@
 
     emailResultadoHtml(r) {
       if (r.situacao && r.situacao !== "Autorizada") {
-        return `<p>A medição aguarda a autorização do gestor (no Sienge ou na aba Consultar medições). Quando for autorizada, o e-mail "NF para liberação" vai para o Fiscal.</p>`;
+        return `<p>A medição aguarda a autorização do gestor (no Sienge ou na aba Consultar medições).${r.vaiFiscal === false ? " Ela não vai ao Fiscal (sem documento marcado na configuração)." : " Quando for autorizada, o e-mail \"NF para liberação\" vai para o Fiscal."}</p>`;
       }
       const e = r.email;
       if (!e) return "";
