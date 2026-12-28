@@ -17509,3 +17509,37 @@ button.rel-travado::after { content: " 🔒"; }
 .cc-table.pc-est .pc-chip.is-imp { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
 .cc-table.pc-est .tvig-ico.is-danger { opacity: 0.4; }
 .cc-table.pc-est tr:hover .tvig-ico.is-danger { opacity: 1; }
+
+/* Projetos › Configurações (28/12/2026): recessos, feriados e eleições municipais. */
+.pcfg { display: flex; flex-direction: column; gap: .75rem; }
+.pcfg-abas { justify-content: flex-start; }
+.pcfg-explica { margin: 0; font-size: .8rem; color: #52655a; max-width: 70rem; }
+.pcfg-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.pcfg-acoes { display: flex; gap: .5rem; margin-left: auto; flex-wrap: wrap; }
+.pcfg .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap; }
+.pcfg-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pcfg-campo > label { font-size: .72rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .02em; margin: 0; }
+.pcfg-campo input, .pcfg-campo select { height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; font-size: .88rem; color: #0f172a; background: #fff; }
+.pcfg-campo input:focus, .pcfg-campo select:focus { outline: none; border-color: #105436; box-shadow: 0 0 0 3px rgba(16,84,54,.12); }
+.pcfg-barra .pcfg-campo select { min-width: 7rem; }
+.pcfg-form { margin: 0; padding: 1rem; border-left: 4px solid #1b8253; }
+.pcfg-form h3 { margin: 0 0 .75rem; font-size: .95rem; color: #105436; }
+.pcfg-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem; align-items: end; }
+.pcfg-grade .pcfg-mun { grid-column: span 2; }
+.pcfg-grade .pcfg-obs { grid-column: 1 / -1; }
+.pcfg-check { display: flex; align-items: center; gap: .5rem; height: 40px; font-size: .85rem; color: #1c2e24; }
+.pcfg-check input { width: 18px; height: 18px; accent-color: #1b8253; }
+.pcfg-botoes { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
+.pcfg-erro { margin: .5rem 0 0; color: #b91c1c; font-size: .8rem; min-height: 1em; }
+.pcfg-aviso { margin: 0; font-size: .8rem; color: #166534; min-height: 1em; }
+.pcfg-aviso.is-erro { color: #b91c1c; }
+.pcfg-aviso:empty { display: none; }
+.pcfg-scroll { max-height: calc(100vh - 22rem); min-height: 10rem; }
+.pcfg-tabela td.pcfg-quebra { white-space: normal; overflow: visible; text-overflow: clip; }
+.pcfg-todos { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #e7f6ee; color: #105436; font-weight: 700; font-size: .68rem; }
+.pcfg-selo { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .68rem; font-weight: 600; background: #f1f5f9; color: #334155; }
+.pcfg-selo.pcfg-nacional { background: #e7f6ee; color: #105436; }
+.pcfg-selo.pcfg-estadual { background: #e0f2fe; color: #075985; }
+.pcfg-selo.pcfg-municipal { background: #fef3c7; color: #92400e; }
+.pcfg-rodape { margin: 0; font-size: .72rem; color: #64748b; }
+@media (max-width: 700px) { .pcfg-grade .pcfg-mun { grid-column: auto; } .pcfg-acoes { margin-left: 0; } }

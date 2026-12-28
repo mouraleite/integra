@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=b806d7ca34">
+  <link rel="stylesheet" href="css/style.css?v=3468711b59">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1656,6 +1656,9 @@
             </li>
             <li data-tab="projetos-landbank" data-module="mod_projetos">
               <a onclick="switchTab('projetos-landbank', 'Landbank')">Landbank</a>
+            </li>
+            <li data-tab="projetos-config" data-module="mod_projetos">
+              <a onclick="switchTab('projetos-config', 'Gerenciamento de Projetos · Configurações')">Configurações</a>
             </li>
           </ul>
         </li>
@@ -5330,6 +5333,11 @@ FINANCEIRO = NOTAS PAGAS</p>
             <tbody id="landbank-registros"></tbody>
           </table>
         </div>
+      </section>
+
+      <!-- Projetos › Configurações (28/12/2026): recessos, feriados por município e eleições municipais. -->
+      <section id="tab-projetos-config" class="tab-pane" style="display: none;">
+        <div id="projetos-config-root" class="pcfg"></div>
       </section>
 
       <section id="tab-construcao-engenharia" class="tab-pane" style="display: none;"></section>
@@ -10508,13 +10516,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=c667078dd5"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos-base.js?v=8c267ea39d"></script>
+  <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos-base.js?v=2a33ee437f"></script>
   <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos.js?v=d41a6e5654"></script>
   <script defer src="js/projetos/projetos-base.js?v=cf1565caad"></script>
   <script defer src="js/projetos/projetos-atualizacao.js?v=624338a670"></script>
   <script defer src="js/projetos/aprovacao-dados.js?v=49b6a61981"></script>
   <script defer src="js/projetos/paineis.js?v=22a00d07bc"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
+  <script defer src="js/projetos/projetos-configuracoes.js?v=a309d24e86"></script>
   <script defer src="js/projetos/planejamento.js?v=b05920ac8a"></script>
   <script defer src="js/projetos/comprometidos.js?v=8bdc9dd6b8"></script>
   <script defer src="js/projetos/orcamento.js?v=0f8ee924c0"></script>
@@ -10524,7 +10533,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/projetos/pesos.js?v=7db04bf637"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=694e615cd8"></script>
+  <script defer src="js/nucleo/app.js?v=613ef2354c"></script>
   <script defer src="js/nucleo/menu-celular.js?v=0700b306cb"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=582ae1abf4"></script>

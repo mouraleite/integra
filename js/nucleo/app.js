@@ -3995,7 +3995,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   if (tabId === 'engenharia-caucao' && typeof window.bootEngenhariaCaucao === 'function') {
     window.bootEngenhariaCaucao();
   }
-  if ((tabId === 'projetos-landbank' || tabId === 'projetos-aprovacao') && !window.hasCrmPerm('mod_projetos')) {
+  if ((tabId === 'projetos-landbank' || tabId === 'projetos-aprovacao' || tabId === 'projetos-config') && !window.hasCrmPerm('mod_projetos')) {
     alert('Sem permissão para Projetos.');
     return;
   }
@@ -4479,6 +4479,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   });
 
   if (tabId === 'projetos-landbank') window.carregarLandbank();
+  if (tabId === 'projetos-config') window.ProjetosConfiguracoes?.abrir();
   if (tabId === 'projetos-aprovacao') window.iniciarPlanejamentoProjetos();
 
   // Carregar dados específicos da aba

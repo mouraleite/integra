@@ -11148,6 +11148,67 @@ window.MAPA_PROCESSOS_BASE = {
    "resumo": "Cadastro e avaliação de terrenos (Land Bank); a tela própria ainda está em preparação.",
    "processos": [
     {
+     "id": "projetos.configurar-calendario",
+     "nome": "Cadastrar recessos, feriados e eleições municipais",
+     "objetivo": "Guardar os períodos em que os órgãos param, os feriados por município e as eleições municipais, para o planejamento e os replanejamentos da aprovação.",
+     "gatilho": "manual",
+     "onde": "Projetos > Configurações (abas Recessos, Feriados e Eleições municipais)",
+     "quem": "Quem tem o módulo Projetos (mod_projetos)",
+     "etapas": [
+      {
+       "tipo": "operador",
+       "texto": "Abre Projetos > Configurações e escolhe a aba (Recessos, Feriados ou Eleições municipais)."
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Lê os itens gravados e a lista de municípios da Tabela de Projetos; mostra a tabela com filtro de município e ano."
+      },
+      {
+       "tipo": "decisao",
+       "texto": "Incluir automático (feriados nacionais do ano ou eleição municipal)?",
+       "sim": "Calcula as datas (feriados pela Páscoa; eleição no 1º e no último domingo de outubro, posse em 1º de janeiro) para todos os municípios.",
+       "nao": "Preenche o formulário à mão.",
+       "id": "e3",
+       "simPara": "e5",
+       "naoPara": "e4"
+      },
+      {
+       "tipo": "operador",
+       "texto": "Preenche município (ou todos), datas, órgão/nome/tipo e observação; o sistema confere datas obrigatórias e a ordem delas.",
+       "id": "e4"
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Grava um documento por item em projetos_calendario; editar guarda o antes em historico; excluir só marca excluido; o automático não repete o que já existe.",
+       "id": "e5"
+      },
+      {
+       "tipo": "sistema",
+       "texto": "Recalcula na tela os dias corridos e úteis de cada recesso (sem fins de semana, feriados e pontos facultativos do município) e marca a eleição cujo período de atenção está em curso."
+      },
+      {
+       "tipo": "fim",
+       "texto": "Itens disponíveis para as outras telas por window.ProjetosCalendario (verificarPeriodo, diasUteis)."
+      }
+     ],
+     "automacoes": [
+      "Feriados nacionais do ano calculados pela data da Páscoa",
+      "Eleição municipal calculada pela regra da Constituição (art. 29)"
+     ],
+     "documentos": [],
+     "integracoes": [],
+     "travas": [
+      "Fim do recesso não pode ser antes do início",
+      "Posse e 2º turno precisam ser depois do 1º turno"
+     ],
+     "origem": [
+      "js/projetos/projetos-configuracoes.js",
+      "index.html: tab-projetos-config"
+     ],
+     "ligacoes": [],
+     "pendencia": "Ainda não é usado no Planejamento: falta decidir como os recessos, feriados e a troca de governo aparecem nos prazos da aprovação (alerta, dias a mais ou replanejamento)."
+    },
+    {
      "id": "projetos.abrir-landbank",
      "nome": "Abrir o Landbank",
      "objetivo": "Ponto de entrada do cadastro de terrenos; hoje a tela só informa que está em preparação.",
