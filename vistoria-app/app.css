@@ -2629,3 +2629,41 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .sim-res > div { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; }
 .sim-res span { color: #475569; }
 .sim-res b { text-align: right; color: #105436; }
+
+/* 28/12/2026: filtro de empreendimentos discreto na linha da posição (todas as telas do parceiro). */
+.pc-linha-d { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.pc-fe-mini { position: relative; background: none; border: 0; margin: 0; border-radius: 0; }
+.pc-fe-mini > summary { padding: 5px 10px; border: 1px solid var(--borda, #e2e8f0); border-radius: 999px; background: #fff; font-size: .74rem; gap: 4px; color: #64748b; }
+.pc-fe-mini.ativo > summary { border-color: #105436; background: #eef6f1; }
+.pc-fe-mini > summary b { margin-left: 0; max-width: 130px; font-weight: 600; }
+.pc-fe-mini > summary::after { font-size: 10px; }
+.pc-fe-mini .pc-fe-pnl { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 240px; max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
+.pc-fe-mini .pc-fe-chips { border-top: 0; }
+.pc-fe-mini .pc-fe-ok { margin: 4px 12px 12px; width: calc(100% - 24px); }
+
+/* 28/12/2026: pasta de documentos organizada (publicados em cartões; faltantes juntos e discretos). */
+.pc-dc2-cab { display: flex; align-items: center; gap: 12px; }
+.pc-dc2-cab h3 { margin: 0; }
+.pc-dc2-cab small { color: #64748b; font-size: .78rem; }
+.pc-dc2-prog { height: 6px; border-radius: 99px; background: #eef2f0; overflow: hidden; margin: 14px 0 4px; }
+.pc-dc2-prog span { display: block; height: 100%; background: #0f766e; border-radius: 99px; }
+.pc-dc2-cont { margin: 0 0 10px; font-size: .74rem; color: #64748b; }
+.pc-dc2-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pc-dc2 { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.pc-dc2-ic { flex: none; width: 38px; height: 44px; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: .62rem; font-weight: 800; display: grid; place-items: end center; padding-bottom: 6px; position: relative; letter-spacing: .3px; }
+.pc-dc2-ic::before { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 10px 10px 0; border-color: transparent #fff transparent transparent; filter: drop-shadow(-1px 1px 0 #fecaca); }
+.pc-dc2-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pc-dc2-tx b { font-size: .92rem; line-height: 1.25; }
+.pc-dc2-tx small { color: #64748b; font-size: .76rem; }
+.pc-dc2-tx em { color: #94a3b8; font-size: .74rem; font-style: normal; }
+.pc-dc2-ind { font-style: normal; font-size: .7rem; font-weight: 700; color: #92400e; background: #fef3c7; border-radius: 99px; padding: 1px 8px; justify-self: start; }
+.pc-dc2-bx { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #105436; background: #fff; color: #105436; font-size: 1.05rem; font-weight: 700; cursor: pointer; }
+.pc-dc2-bx:active { background: #eef6f1; }
+.pc-dc2-falta { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e2e8f0; }
+.pc-dc2-falta > small { display: block; color: #94a3b8; font-size: .72rem; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 8px; }
+.pc-dc2-falta > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.pc-dc2-falta span { font-size: .76rem; color: #64748b; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 99px; padding: 4px 10px; }
+.pc-linha .pc-fe-mini button { width: auto; height: auto; border-radius: 0; flex: initial; font-size: .85rem; }
+.pc-linha .pc-fe-mini .pc-fe-c { width: 100%; color: #334155; font-weight: 500; border: 0; border-bottom: 1px solid #f1f5f9; background: none; }
+.pc-linha .pc-fe-mini .pc-fe-ok { width: calc(100% - 24px); border-radius: 10px; min-height: 38px; background: #105436; color: #fff; border: 0; font-weight: 700; }
+.pc-linha .pc-fe-mini .pc-fe-ok[hidden] { display: none; }

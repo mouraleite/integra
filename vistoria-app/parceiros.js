@@ -79,20 +79,23 @@
   }
   function htmlFiltroEmps(d) {
     const todos = d.empreendimentos || [];
-    if (todos.length < 3) return "";
+    if (todos.length < 2) return "";
     const aplicado = d.filtro && d.filtro.length ? d.filtro.map(String) : [];
     const rasc = est.filtroRasc || aplicado;
     const n = rasc.length || todos.length;
     const nomeCurto = (x) => String(x || "").replace(/^[A-ZÀ-Ú ]+ - /, "").trim() || x;
     // 12/12/2026: filtro recolhido numa linha só; abre uma lista simples para marcar.
     const resumo = !aplicado.length ? "Todos (" + todos.length + ")" : aplicado.length === 1 ? nomeCurto((todos.find((e) => String(e.id) === aplicado[0]) || {}).nome) : aplicado.length + " de " + todos.length;
-    return `<details class="pc-fe" id="pc-fe"${est.filtroRasc ? " open" : ""}>
-      <summary><span>🏘️ Empreendimentos</span><b id="pc-fe-n">${esc(resumo)}</b></summary>
-      <div class="pc-fe-chips">
-        <button type="button" class="pc-fe-c${rasc.length ? "" : " on"}" data-pc-fe="">Todos</button>
-        ${todos.map((e) => `<button type="button" class="pc-fe-c${rasc.indexOf(String(e.id)) >= 0 ? " on" : ""}" data-pc-fe="${esc(e.id)}">${esc(nomeCurto(e.nome))}</button>`).join("")}
+    // 28/12/2026 (pedido do Israel): filtro discreto, num botão pequeno na linha da posição, em todas as telas.
+    return `<details class="pc-fe pc-fe-mini${aplicado.length ? " ativo" : ""}" id="pc-fe"${est.filtroRasc ? " open" : ""}>
+      <summary title="Filtrar empreendimentos">🏘️ <b id="pc-fe-n">${esc(resumo)}</b></summary>
+      <div class="pc-fe-pnl">
+        <div class="pc-fe-chips">
+          <button type="button" class="pc-fe-c${rasc.length ? "" : " on"}" data-pc-fe="">Todos</button>
+          ${todos.map((e) => `<button type="button" class="pc-fe-c${rasc.indexOf(String(e.id)) >= 0 ? " on" : ""}" data-pc-fe="${esc(e.id)}">${esc(nomeCurto(e.nome))}</button>`).join("")}
+        </div>
+        <button type="button" class="btn pc-fe-ok" id="pc-fe-ok" ${est.filtroRasc ? "" : "hidden"}>Aplicar</button>
       </div>
-      <button type="button" class="btn pc-fe-ok" id="pc-fe-ok" ${est.filtroRasc ? "" : "hidden"}>Aplicar</button>
     </details>`;
   }
   function ligarFiltroEmps(raiz, d) {
@@ -129,6 +132,7 @@
       est.filtro[est.sel] = r;
       try { localStorage.setItem(CHAVE_FILTRO(est.sel), JSON.stringify(r)); } catch (e) {}
       est.filtroRasc = null;
+      est.espEmp = ""; est.espLote = "";
       carregarResumo(false);
     };
     if (est.filtroRasc) atualizar();
@@ -890,10 +894,10 @@
       // 14/12/2026: grupo com um tópico só abre o tópico direto (sem a lista de um item).
       if (itens.length === 1) { const t = itens[0];
         return `<div class="pc-gr pc-gr2" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" data-pc-aba="${t.id}">
-        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${t.resumo || esc(t.tit)}</small></span><i>›</i></button></div>`; }
+        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span>${t.tit && t.tit !== g ? `<small>${esc(t.tit)}</small>` : ""}</span><i>›</i></button></div>`; }
       // 28/12/2026 (pedido do Israel): grupo com vários tópicos também abre direto no primeiro; os demais ficam nas abas do topo.
       return `<div class="pc-gr pc-gr2" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" data-pc-aba="${itens[0].id}">
-        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small><em>${itens[0].resumo}</em></span><b class="pc-gr-n">${itens.length}</b><i>›</i></button></div>`; }).join("")
+        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small></span><i>›</i></button></div>`; }).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
   }
   function htmlTopico(d) {
@@ -1158,12 +1162,21 @@
     const aberta = ps.find((p) => p.id === est.docPasta);
     if (aberta) {
       const pub = (nome) => aberta.docs.filter((d) => d.documento === nome);
-      const linhaDoc = (d) => `<li class="pc-dc-doc"><span><b>${esc(d.documento)}</b><small>${[d.competencia ? compTxt(d.competencia) : "", d.data ? "publicado em " + dataBr(d.data) : "", d.versao > 1 ? "versão " + d.versao : "", tamTxt(d.tamanho), d.individual ? "só para " + esc(d.socio || "você") : ""].filter(Boolean).join(" · ")}</small>${d.obs ? `<em>${esc(d.obs)}</em>` : ""}</span><button type="button" class="btn" data-pc-doc="${esc(d.id)}">Baixar</button></li>`;
+      // 28/12/2026 (pedido do Israel): pasta mais organizada: publicados primeiro, em cartões com ícone do arquivo;
+      // os que ainda faltam ficam juntos e discretos no fim.
+      const extDe = (d) => (String(d.nome_arquivo || d.arquivo || "").match(/\.([a-z0-9]{2,4})$/i) || [, "pdf"])[1].toUpperCase();
+      const linhaDoc = (d) => `<li class="pc-dc2"><span class="pc-dc2-ic">${esc(extDe(d))}</span>
+        <span class="pc-dc2-tx"><b>${esc(d.documento)}</b><small>${[d.competencia ? compTxt(d.competencia) : "", d.data ? dataBr(d.data) : "", d.versao > 1 ? "versão " + d.versao : "", tamTxt(d.tamanho)].filter(Boolean).join(" · ")}</small>${d.individual ? `<i class="pc-dc2-ind">Só para ${esc(d.socio || "você")}</i>` : ""}${d.obs ? `<em>${esc(d.obs)}</em>` : ""}</span>
+        <button type="button" class="pc-dc2-bx" data-pc-doc="${esc(d.id)}" aria-label="Baixar ${esc(d.documento)}">⬇</button></li>`;
+      const publicados = aberta.esperados.flatMap((x) => pub(x.nome)).concat(aberta.docs.filter((d) => !aberta.esperados.some((x) => x.nome === d.documento)));
+      const faltam = aberta.esperados.filter((x) => !pub(x.nome).length);
+      const total = aberta.esperados.length, feitos = total - faltam.length;
       return `<button type="button" class="vd-link pc-dc-volta" id="pc-dc-volta">‹ Todas as pastas</button>
-        <section class="card pc-card"><h3>${ICO_PASTA[aberta.id] || "📁"} ${esc(aberta.nome)}</h3><p class="pc-nota">${esc(aberta.quando)} · publica: ${esc(aberta.area)}</p>
-        <ul class="pc-dc-lista">${aberta.esperados.map((x) => { const L = pub(x.nome);
-          return L.length ? L.map(linhaDoc).join("") : `<li class="pc-dc-doc vazio"><span><b>${esc(x.nome)}</b><small>ainda não publicado</small></span></li>`; }).join("")}
-        ${aberta.docs.filter((d) => !aberta.esperados.some((x) => x.nome === d.documento)).map(linhaDoc).join("")}</ul>
+        <section class="card pc-card"><div class="pc-dc2-cab"><span class="pc-dc-ic">${ICO_PASTA[aberta.id] || "📁"}</span><span><h3>${esc(aberta.nome)}</h3><small>${esc(aberta.quando)}</small></span></div>
+        ${total ? `<div class="pc-dc2-prog"><span style="width:${Math.round(feitos / total * 100)}%"></span></div><p class="pc-dc2-cont">${feitos} de ${total} publicados</p>` : ""}
+        ${publicados.length ? `<ul class="pc-dc2-lista">${publicados.map(linhaDoc).join("")}</ul>` : `<p class="pc-dc-vazio">Nada publicado nesta pasta ainda.</p>`}
+        ${faltam.length ? `<div class="pc-dc2-falta"><small>Ainda não publicados</small><div>${faltam.map((x) => `<span>${esc(x.nome)}</span>`).join("")}</div></div>` : ""}
+        <p class="pc-nota">Publica: ${esc(aberta.area)}</p>
         ${est.msgDoc ? `<p class="pc-nota">${esc(est.msgDoc)}</p>` : ""}</section>`;
     }
     return `${tot ? "" : `<p class="pc-dc-vazio">Os documentos aparecem aqui assim que a Moura Leite publicar. A estrutura já está pronta.</p>`}
@@ -1178,7 +1191,7 @@
     const v = raiz.querySelector("#pc-dc-volta"); if (v) v.onclick = () => { est.docPasta = ""; pintar(); };
     const n = raiz.querySelector("#pc-docs-novo"); if (n) n.onclick = carregarDocs;
     raiz.querySelectorAll("[data-pc-doc]").forEach((b) => { b.onclick = async () => {
-      b.disabled = true; const t = b.textContent; b.textContent = "Abrindo…";
+      b.disabled = true; const t = b.textContent; b.textContent = "…";
       try { const j = await api("?acao=documento-baixar&parceria=" + encodeURIComponent(est.sel) + "&id=" + encodeURIComponent(b.getAttribute("data-pc-doc"))); window.open(j.url, "_blank", "noopener"); }
       catch (e) { est.msgDoc = e.message; pintar(); return; }
       b.disabled = false; b.textContent = t;
@@ -1423,10 +1436,8 @@
     else if (!d && atual.carregando !== false && !atual.erro) corpo = `<div class="carregando"><div class="giro"></div>Montando o resumo da parceria…<small>Leva até 1 minuto na primeira vez.</small></div>`;
     else if (!d) corpo = `<div class="aviso"><b>Não foi possível montar o resumo</b>${esc(atual.erro)}<br><br><button type="button" class="btn" id="pc-resumo-novo">Tentar de novo</button></div>`;
     else {
-      const nf = d.filtro && d.filtro.length ? ` · ${d.filtro.length} de ${(d.empreendimentos || []).length} empreendimentos` : "";
       // 12/12/2026: uma linha só (posição + atualizar); o filtro de empreendimentos aparece só na lista de tópicos.
-      corpo = `<div class="pc-linha"><span>${est.sel === "demo" ? `<b class="selo" style="background:#fef3c7;color:#92400e;margin-right:6px">Demonstração · dados fictícios</b>` : ""}${est.opts.simular ? "" : esc(d.parceria.nome) + " · "}${d.posicaoEm ? "posição de " + dataBr(d.posicaoEm) : ""}${est.aba !== "inicio" ? nf : ""}</span><button type="button" id="pc-atualizar" aria-label="Atualizar">${atual.carregando ? "…" : "↻"}</button></div>
-        ${est.aba === "inicio" ? htmlFiltroEmps(d) : ""}
+      corpo = `<div class="pc-linha"><span>${est.sel === "demo" ? `<b class="selo" style="background:#fef3c7;color:#92400e;margin-right:6px">Demonstração · dados fictícios</b>` : ""}${est.opts.simular ? "" : esc(d.parceria.nome) + " · "}${d.posicaoEm ? "posição de " + dataBr(d.posicaoEm) : ""}</span><span class="pc-linha-d">${htmlFiltroEmps(d)}<button type="button" id="pc-atualizar" aria-label="Atualizar">${atual.carregando ? "…" : "↻"}</button></span></div>
         ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
         ${est.aba === "inicio" ? htmlInicio(d) : htmlTopico(d)}`;
     }
