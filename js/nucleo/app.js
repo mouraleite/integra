@@ -2371,6 +2371,32 @@ window.clientSinalOverdueDays = function(client) {
   return days;
 };
 
+/* 28/12/2026: dados da cláusula suspensiva para a carta e os templates: prazo em dias (cadastro do centro de custo,
+   "Dias pós-vencimento") e o vencimento do sinal (parcela SI mais antiga do título). */
+window.suspensivaPrazoDias = function(client) {
+  if (!client) return "";
+  const cc = typeof window.clausulaSuspensivaConfig === "function" ? window.clausulaSuspensivaConfig(client.costCenterId, client.unitName) : {};
+  const n = typeof window.clausulaSuspensivaDias === "function" ? window.clausulaSuspensivaDias(cc || {}) : Number(cc && cc.clausula_suspensiva_dias);
+  return Number(n) > 0 ? String(Math.round(Number(n))) : "";
+};
+window.clientSinalVencimentoBr = function(client) {
+  if (!client) return "";
+  const insts = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(client) : [];
+  let menor = "";
+  insts.forEach((inst) => {
+    if (typeof window.installmentIsSinalSI === "function" && !window.installmentIsSinalSI(inst)) return;
+    const iso = String(inst.dueDate || inst.due || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && (!menor || iso < menor)) menor = iso;
+  });
+  if (!menor) {
+    const d = typeof window.clientSinalOverdueDays === "function" ? window.clientSinalOverdueDays(client) : 0;
+    if (!(d > 0)) return "";
+    const dt = new Date(); dt.setHours(12, 0, 0, 0); dt.setDate(dt.getDate() - Math.round(d));
+    menor = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+  }
+  return menor.split("-").reverse().join("/");
+};
+
 window.clientIsZeroPercentPaid = function(client) {
   if (!client) return false;
   const pct = typeof window.clientPaidPercent === "function" ? window.clientPaidPercent(client) : null;
@@ -42955,7 +42981,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
         try {
             const hist = await window.loadNexHistory(customerId, saleId);
-            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
+            const ready = typeof window.nexCecDatesItem === "function" ? window.nexCecDatesItem(hist) : null;
             if (ready) {
                 dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
                 dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
@@ -43824,6 +43850,16 @@ window.nexScheduleFollowupPayCheck = function() {
 
 window.nexCecReadyItem = function(items) {
   return (items || []).find(it => window.nexIsLegallyValid(it).ok) || null;
+};
+
+/* 28/12/2026: datas que a CEC mostra (entrega da NEX e fim dos 30 dias). Usa a NEX com rito cumprido; sem ela, a última
+   NEX ENTREGUE com data de entrega (a mesma que aparece na ficha, aba Notificações). */
+window.nexCecDatesItem = function(items) {
+  const ok = window.nexCecReadyItem(items);
+  if (ok) return ok;
+  const entregues = (items || []).filter(it => it && !it.testeWesend && window.nexIsEntregue(it.status) && window.nexParseIso(it.deliveredAt));
+  entregues.sort((x, y) => String(window.nexParseIso(y.deliveredAt)).localeCompare(String(window.nexParseIso(x.deliveredAt))));
+  return entregues[0] || null;
 };
 
 window.syncCecButton = function(items) {
@@ -54238,6 +54274,17 @@ window.gerarTermoSuspensaoPdf = async function(customerId, saleId, opts) {
   }
   
   text = text.replace(/{{DATA_CONTRATO}}/g, formattedSaleDate);
+  // 28/12/2026: prazo da cláusula suspensiva (cadastro do centro de custo) e vencimento do sinal.
+  {
+    const sid = String(saleId || "").replace(/\D/g, "");
+    const cli = (window.rawClientList || []).find(c => String(c.customerId) === String(customerId) && (!sid || String(c.saleId || "").replace(/\D/g, "") === sid))
+      || { customerId, saleId, costCenterId: effectiveCostCenterId, unitName: sale.unitName || "" };
+    if (!cli.costCenterId) cli.costCenterId = effectiveCostCenterId;
+    const prazo = typeof window.suspensivaPrazoDias === "function" ? window.suspensivaPrazoDias(cli) : "";
+    const vencSinal = typeof window.clientSinalVencimentoBr === "function" ? window.clientSinalVencimentoBr(cli) : "";
+    text = text.replace(/{{PRAZO_DIAS}}/g, prazo || "___");
+    text = text.replace(/{{VENCIMENTO_SINAL}}/g, vencSinal || "___");
+  }
   
   const tituloAReceber = sale.receivableBillId || saleId || 'N/D';
   

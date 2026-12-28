@@ -27,7 +27,9 @@ const CentralEmailApp = {
     { token: "{{dias_atraso}}", label: "Dias em atraso", grupo: "CEC" },
     { token: "{{data_entrega_nex}}", label: "Notificação recebida em", grupo: "CEC" },
     { token: "{{data_fim_prazo}}", label: "Fim do prazo de 30 dias", grupo: "CEC" },
-    { token: "{{data_cancelamento}}", label: "Data do cancelamento (CEC)", grupo: "CEC" }
+    { token: "{{data_cancelamento}}", label: "Data do cancelamento (CEC)", grupo: "CEC" },
+    { token: "{{prazo_dias}}", label: "Prazo da cláusula suspensiva (dias)", grupo: "Suspensão" },
+    { token: "{{vencimento_sinal}}", label: "Vencimento do sinal", grupo: "Suspensão" }
   ],
 
   TEXTO_EXTRATO: "Segue em anexo o extrato financeiro atualizado.",
@@ -52,6 +54,8 @@ const CentralEmailApp = {
     data_entrega_nex: "10/11/2026",
     data_fim_prazo: "10/12/2026",
     data_cancelamento: "28/12/2026",
+    prazo_dias: "(prazo do cadastro do centro de custo)",
+    vencimento_sinal: "(vencimento do sinal)",
     boleto: "Segue em anexo o boleto com vencimento em 10/12/2026. Linha digitável: 34191.09008 01234.567890 12345.678901 1 12340000035687"
   },
 
@@ -80,7 +84,7 @@ const CentralEmailApp = {
     if (this._nexDatas[k]) return this._nexDatas[k];
     try {
       const hist = await window.loadNexHistory(client.customerId, client.saleId);
-      const ready = window.nexCecReadyItem(hist);
+      const ready = typeof window.nexCecDatesItem === "function" ? window.nexCecDatesItem(hist) : window.nexCecReadyItem(hist);
       const fmt = typeof window.nexFmtBr === "function" ? window.nexFmtBr : (d) => this.dataBr(d);
       const d = ready && ready.deliveredAt
         ? { entrega: fmt(ready.deliveredAt), fim: typeof window.nexAddDays === "function" ? fmt(window.nexAddDays(ready.deliveredAt, 30)) : "" }
@@ -432,6 +436,8 @@ const CentralEmailApp = {
       data_entrega_nex: (this.datasNexDe(client) || {}).entrega || "—",
       data_fim_prazo: (this.datasNexDe(client) || {}).fim || "—",
       data_cancelamento: this.dataBr(this.hojeIso()) || "—",
+      prazo_dias: (typeof window.suspensivaPrazoDias === "function" && window.suspensivaPrazoDias(client)) || "—",
+      vencimento_sinal: (typeof window.clientSinalVencimentoBr === "function" && window.clientSinalVencimentoBr(client)) || "—",
       // O boleto (válido ou gerado) só existe no envio: na prévia aparece o aviso.
       boleto: "Segue em anexo o boleto (anexado no envio, com vencimento e linha digitável)."
     };
