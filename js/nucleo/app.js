@@ -65227,6 +65227,9 @@ window.userCanMarkSubjudiceIntegra = function(user) {
     ? logged
     : (typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(logged) : null);
   const profile = (rec && rec.profile_name) || logged.profile_name || logged.profile || "";
+  // 28/12/2026 (pedido do Israel): o ADMINISTRADOR PRINCIPAL também marca (ex.: levar ao jurídico um lote já cancelado).
+  const norm = (t) => String(t || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+  if (norm(profile) === norm(window.CRM_ADMIN_PRINCIPAL || "ADMINISTRADOR PRINCIPAL")) return true;
   return typeof window.crmProfileKind === "function" && window.crmProfileKind(profile) === "back_office";
 };
 
