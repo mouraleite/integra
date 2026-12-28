@@ -2534,7 +2534,7 @@ const DocAssinaturaApp = {
       : `<div class="docs-vazio"><i data-lucide="inbox"></i><strong>Nenhum documento nesta visão.</strong><span>Troque o filtro acima ou ligue "Mostrar finalizados".</span></div>`;
     body.innerHTML = `
       <div class="docs-cab">
-        <div class="docs-cab-l1">${tabs}<label class="docs-busca"><i data-lucide="search"></i><input type="search" id="docs-busca" class="form-control" placeholder="Buscar cliente ou título" value="${this.esc(this.busca || "")}" oninput="DocAssinaturaApp.setBusca(this.value)" aria-label="Buscar por nome do cliente ou número do título"></label>${faixa}</div>
+        <div class="docs-cab-l1">${tabs}${faixa}</div>
         <div class="docs-cab-l2">
           <span class="docs-cab-rot">Clicksign</span>
           ${chipsCs}
@@ -2549,6 +2549,7 @@ const DocAssinaturaApp = {
             </label>
           </div>
         </div>
+        <div class="docs-cab-l3"><label class="docs-busca"><i data-lucide="search"></i><input type="search" id="docs-busca" class="form-control" placeholder="Buscar por nome do cliente ou número do título" value="${this.esc(this.busca || "")}" oninput="DocAssinaturaApp.setBusca(this.value)" aria-label="Buscar por nome do cliente ou número do título"></label></div>
       </div>
       ${aviso}
       ${tabela}`;
