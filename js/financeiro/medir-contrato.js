@@ -345,7 +345,10 @@
       const valorTexto = NotaFiscalCheck.valorAposRotulo(texto, /valor (?:do )?documento/i);
       // Boleto emitido por intermediador (Pagar.me, Stone...): o fornecedor aparece como sacador/avalista.
       const sacador = NotaFiscalCheck.cnpjApos(texto, /sacador\s*\/?\s*avalista/i);
-      const nf = (texto.match(/nota\s*fiscal\s*:?\s*0*(\d{1,12})/i) || [])[1] || "";
+      // Número do documento do boleto (vira o nº do documento da medição quando não há NF), sem zeros à esquerda.
+      const docBoleto = this.textoAbaixoRotulo(itens, "n(?:[uú]mero|[oº°]\\.?)\\s*(?:do\\s*)?documento\\s*$", /^[A-Z0-9][\w.\/-]{0,19}$/i)
+        || (texto.match(/n(?:[uú]mero|[oº°]\.?)\s*(?:do\s*)?documento\s*:?\s*\n?\s*([A-Z0-9][\w.\/-]{0,19})/i) || [])[1] || "";
+      const nf = (texto.match(/nota\s*fiscal\s*:?\s*0*(\d{1,12})/i) || [])[1] || String(docBoleto).replace(/^0+(?=\w)/, "");
       return {
         tipo: "boleto",
         valor: (linha && linha.valor) || valorTexto || null,
@@ -356,6 +359,26 @@
         cnpjTomador: partes.pagador || "",
         numero: nf
       };
+    },
+
+    /* Texto logo abaixo do rótulo, na mesma coluna (caixas de boleto). "formato" filtra o valor aceito. */
+    textoAbaixoRotulo(itens, rotulo, formato) {
+      const re = new RegExp("^(?:" + rotulo + ")", "i");
+      let melhor = null;
+      (itens || []).forEach((r) => {
+        const txt = String(r.s || "").replace(/\s+/g, " ").trim();
+        if (txt.length > 40 || !re.test(txt)) return;
+        (itens || []).forEach((v) => {
+          const val = String(v.s || "").trim();
+          if (!val || v === r || (formato && !formato.test(val))) return;
+          const dy = v.y - r.y;
+          if (dy < 2 || dy > 25) return;
+          if (v.x + (v.w || 0) < r.x - 15 || v.x > r.x + Math.max(r.w || 0, 80) + 15) return;
+          const d = dy + Math.abs(v.x - r.x) * 0.1;
+          if (!melhor || d < melhor.d) melhor = { d, val };
+        });
+      });
+      return melhor ? melhor.val : "";
     },
 
     /* CNPJ impresso sem pontuação ("CNPJ: 45793981000100"), comum no beneficiário de boleto do Itaú.
