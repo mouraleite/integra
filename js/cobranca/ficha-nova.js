@@ -276,6 +276,18 @@
   .fn-at:focus-visible{outline:2px solid var(--c);outline-offset:1px;}
   .fn-at.g-ve{--c:#1b8253;--f:#e8f5ee;} .fn-at.g-az{--c:#2563eb;--f:#eaf1fe;} .fn-at.g-la{--c:#ea6a12;--f:#fff1e6;} .fn-at.g-rd{--c:#c0392b;--f:#fdecea;}
   .fn-at .fn-at-c{display:none;}
+  .fn-bar-esp{flex:1;min-width:8px;}
+  .fn-ac{display:inline-flex;align-items:center;gap:6px;flex:none;border-radius:9px;padding:7px 11px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;border:1px solid transparent;}
+  .fn-ac svg{width:14px;height:14px;}
+  .fn-ac.is-off{background:#f1f5f9;color:#64748b;border-color:#cbd5e1;} .fn-ac.is-on{background:#dcfce7;color:#166534;border-color:#86efac;}
+  .fn-ac.is-sj,.fn-ac.is-pa{background:#fdf4ff;color:#86198f;border-color:#f0abfc;}
+  .fn-ac.is-rn{background:#105436;color:#fff;} .fn-ac.is-ds{background:#f37021;color:#fff;}
+  @media (max-width:1366px){.fn-ac span{display:none;}.fn-ac{padding:7px 9px;}}
+  /* 28/12/2026: ficha na altura da tela; cada coluna rola por dentro. */
+  .fn-grade3.is-ajuste>.fn-lado{min-height:0;overflow:auto;scrollbar-width:thin;}
+  .fn-grade3.is-ajuste>.fn-col{height:auto;min-height:0;}
+  .fn-grade3.is-ajuste .fn-col .fn-ext{min-height:120px;}
+  .fn-wrap:has(.fn-grade3.is-ajuste){padding-bottom:0;}
   @media (max-width:1366px){.fn-at .fn-at-l{display:none;}.fn-at .fn-at-c{display:inline;}}
   @media (max-width:1100px){.fn-at .fn-at-c{display:none;}.fn-at{padding:4px;}}
   /* Pendências (no lugar do vazio das ocorrências). */
@@ -432,6 +444,8 @@
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
       this.carregarVp(d);
+      this.ajustarAltura();
+      if (!this._ouveResize) { this._ouveResize = true; let t = 0; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => this.ajustarAltura(), 150); }); }
       // Extrato abre na parcela atual (rola só a caixa do extrato, não a página).
       const box = pane.querySelector(".fn-ext"), alvo = box && box.querySelector("tr[data-fn-atual]");
       if (box && alvo) { const th = box.querySelector("thead"); box.scrollTop = Math.max(0, alvo.offsetTop - (th ? th.offsetHeight : 0) - 4); }
@@ -791,7 +805,46 @@
         ${a("construcao", "hard-hat", "Construção", "Construção", "la")}${a("outros", "files", "Outros contratos", "Outros", "la", outros)}
         <span class="fn-bar-div"></span>
         ${a("nexcec", "mail", "Notificações NEX/CEC", "NEX/CEC", "rd", nJur)}${a("judicial", "gavel", "Judicial", "Judicial", "rd")}
+        ${this.htmlAcoesTopo()}
       </div>`;
+    },
+
+    /** 28/12/2026 (pedido do Israel): os botões do topo da ficha (WhatsApp, Pedir atualização, Renegociar, Distrato)
+        ficam no fim da barra inferior; cada um clica no botão original, que continua com as mesmas regras e permissões. */
+    htmlAcoesTopo() {
+      const vis = (id) => { const el = document.getElementById(id); return el && el.style.display !== "none" ? el : null; };
+      const b = (id, icone, rot, cls) => vis(id) ? `<button type="button" class="fn-ac ${cls}" data-fn-ac="${id}" onclick="FichaNova.acaoTopo('${id}')">${ic(icone)}<span>${esc(rot)}</span></button>` : "";
+      const wTxt = (document.getElementById("text-whatsapp-alert") || {}).textContent || "Alerta WhatsApp";
+      const sj = vis("btn-toggle-subjudice-integra") ? ((document.getElementById("text-subjudice-integra") || {}).textContent || "Sub judice no Integra") : "";
+      const html = b("btn-toggle-subjudice-integra", "scale", sj, "is-sj") + b("btn-toggle-whatsapp-alert", /ON/.test(wTxt) ? "bell-ring" : "bell-off", wTxt.trim(), /ON/.test(wTxt) ? "is-on" : "is-off")
+        + b("btn-followup-gestor", "clipboard-list", "Pedir atualização", "is-pa") + b("btn-renegotiate-page", "handshake", "Renegociar dívida", "is-rn") + b("btn-distrato-page", "file-minus", "Simular distrato", "is-ds");
+      return html ? `<span class="fn-bar-esp"></span>${html}` : "";
+    },
+    acaoTopo(id) {
+      const el = document.getElementById(id); if (!el) return;
+      el.click();
+      // Os botões que só trocam um estado (WhatsApp, sub judice) atualizam o texto da cópia na barra.
+      setTimeout(() => {
+        const bar = document.querySelector("#tab-ficha-nova .fn-bar"); if (!bar) return;
+        const velho = bar.querySelector(".fn-bar-esp"); if (!velho) return;
+        bar.querySelectorAll(".fn-ac").forEach((x) => x.remove());
+        velho.remove();
+        bar.insertAdjacentHTML("beforeend", this.htmlAcoesTopo());
+        if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
+      }, 700);
+    },
+
+    /** 28/12/2026: a ficha cabe na tela (monitor a 100%): as três colunas vão até a barra inferior e rolam por dentro. */
+    ajustarAltura() {
+      const pane = document.getElementById("tab-ficha-nova");
+      const g = pane && pane.querySelector(".fn-grade3");
+      if (!g) return;
+      if (window.innerWidth <= 1100 || pane.style.display === "none") { g.style.height = ""; g.classList.remove("is-ajuste"); return; }
+      const bar = pane.querySelector(".fn-bar");
+      const topo = g.getBoundingClientRect().top + window.scrollY;
+      const h = Math.max(480, window.innerHeight - topo - (bar ? bar.offsetHeight : 56) - 18);
+      g.style.height = h + "px";
+      g.classList.add("is-ajuste");
     },
 
     filtrar(f) { this.filtro = f; this.render(); },
@@ -901,6 +954,7 @@
           #view-customer-details.fn-modo-novo:not(.fn-ver-cadastro) .ficha-tabs,
           #view-customer-details.fn-modo-novo:not(.fn-ver-cadastro) .ficha-tabs-content-container,
           #view-customer-details.fn-modo-novo #chronic-debtor-analysis-banner{display:none!important;}
+          #view-customer-details.fn-modo-novo:not(.fn-ver-cadastro) .ficha-acoes{display:none!important;}
           .fm-chave{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px;font-size:12px;color:#6b8474;}
           .fm-chave .fm-seg{display:inline-flex;border:1px solid #105436;border-radius:999px;overflow:hidden;}
           .fm-chave .fm-seg button{border:0;background:#fff;color:#105436;padding:4px 14px;font-size:12px;font-weight:700;cursor:pointer;}
