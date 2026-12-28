@@ -2707,10 +2707,10 @@ const CentralEmailApp = {
   quandoHtml(t) {
     const pub = this.publicoDe(t);
     if (this.ehSuspensao(t)) {
-      return `<div class="cem-quando"><span class="cem-dias">Suspensão</span><span class="cem-quando-txt">ao efetivar a suspensão</span></div><div class="cem-tag">Carta de suspensão anexa · WeSend</div>`;
+      return `<div class="cem-quando"><span class="cem-dias">CEC suspensiva</span><span class="cem-quando-txt">ao efetivar a suspensão</span></div><div class="cem-tag">Cláusula suspensiva · carta anexa · WeSend</div>`;
     }
     if (this.ehCec(t)) {
-      return `<div class="cem-quando"><span class="cem-dias">CEC</span><span class="cem-quando-txt">ao gerar a CEC</span></div><div class="cem-tag">CEC anexa · WeSend${t.wesendWhats ? " + WhatsApp" : ""}</div>`;
+      return `<div class="cem-quando"><span class="cem-dias">CEC NEX</span><span class="cem-quando-txt">ao gerar a CEC</span></div><div class="cem-tag">NEX cumprida · CEC anexa · WeSend${t.wesendWhats ? " + WhatsApp" : ""}</div>`;
     }
     if (this.ehEvento(t)) {
       const d = this.diasEventoDe(t);
@@ -2878,8 +2878,8 @@ const CentralEmailApp = {
                 <div class="cem-dest-opcoes" role="radiogroup">
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="dias_vencido"${gatilho === "dias_vencido" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Dias de atraso (régua do dia)</label>
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="manual"${gatilho === "manual" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Disparo manual</label>
-                  <label class="cem-radio" title="Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa, pela WeSend"><input type="radio" name="cem-gatilho" value="suspensao"${gatilho === "suspensao" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao efetivar a suspensão</label>
-                  <label class="cem-radio" title="Sai ao clicar em Gerar CEC na ficha do cliente, com a CEC anexa, pela WeSend (e WhatsApp, se marcado)"><input type="radio" name="cem-gatilho" value="cec"${gatilho === "cec" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao gerar a CEC</label>
+                  <label class="cem-radio" title="Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa, pela WeSend"><input type="radio" name="cem-gatilho" value="suspensao"${gatilho === "suspensao" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao efetivar a suspensão (CEC da cláusula suspensiva)</label>
+                  <label class="cem-radio" title="Sai ao clicar em Gerar CEC na ficha do cliente, com a CEC anexa, pela WeSend (e WhatsApp, se marcado)"><input type="radio" name="cem-gatilho" value="cec"${gatilho === "cec" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao gerar a CEC (NEX cumprida)</label>
                 </div>
               </div>
               <div id="cem-evento-wrap"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>
@@ -3224,13 +3224,15 @@ const CentralEmailApp = {
     this.atualizarPreview();
   },
 
-  /* 28/12/2026: no template da CEC vêm primeiro os dez modelos da CEC (grupo "cec"); nos demais eles não aparecem. */
+  /* 28/12/2026: no template da CEC (NEX) vêm primeiro os modelos da CEC (grupo "cec"); no da suspensão (CEC da
+     cláusula suspensiva), os do grupo "suspensao". Nos demais templates esses grupos não aparecem. */
   listaModelos() {
     const todos = this.modelos().MODELOS || [];
-    let cec = false;
-    try { cec = this.gatilhoForm() === "cec"; } catch (e) {}
-    if (!cec) return todos.filter((m) => m.grupo !== "cec");
-    return todos.filter((m) => m.grupo === "cec").concat(todos.filter((m) => m.grupo !== "cec"));
+    let g = "";
+    try { g = this.gatilhoForm(); } catch (e) {}
+    const comuns = todos.filter((m) => m.grupo !== "cec" && m.grupo !== "suspensao");
+    if (g !== "cec" && g !== "suspensao") return comuns;
+    return todos.filter((m) => m.grupo === g).concat(comuns);
   },
 
   criarHtml() {

@@ -99,6 +99,21 @@ window.sbUsuario = () => atual.usuario;
 window.sbLimparToken = () => { atual = { token: "", exp: 0, usuario: null }; gravarCookieArquivo("", 0); };
 // 02/12/2026: diz na hora (sem esperar) se o acesso ao banco ainda vale, para o botão pedir o login já no clique.
 window.sbTokenValido = () => !!(atual.token && atual.exp - Date.now() > FOLGA_MS);
-// Mantém o cookie dos arquivos válido mesmo numa tela parada (só renova quando falta pouco para vencer).
-setInterval(() => { if (atual.token) tokenSupabase(); }, 5 * 60 * 1000);
+// Mantém o cookie dos arquivos válido mesmo numa tela parada.
+// 28/12/2026: antes checava a cada 5 min e só renovava faltando 2 min, e o cookie vencia por alguns minutos
+// ("Faça login no Integra para abrir este arquivo"). Agora renova faltando 10 min, checa a cada minuto e também
+// ao voltar para a aba ou acordar o computador.
+const FOLGA_COOKIE_MS = 10 * 60 * 1000;
+function renovarSePerto() {
+  if (!atual.token) return;
+  if (atual.exp - Date.now() > FOLGA_COOKIE_MS) return;
+  if (!buscando) {
+    buscando = pedirToken()
+      .catch((e) => { console.warn("[supabase] " + (e && e.message)); return null; })
+      .finally(() => { buscando = null; });
+  }
+}
+setInterval(renovarSePerto, 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") renovarSePerto(); });
+window.addEventListener("focus", renovarSePerto);
 window.dispatchEvent(new Event("supabase-pronto"));

@@ -206,6 +206,9 @@
   async function montarVisor(el, it) {
     if (!el || !it) return;
     el.innerHTML = `<div class="fm-carregando">Abrindo o mapa…</div>`;
+    // 28/12/2026: renova o acesso aos arquivos (cookie do /arquivo) antes de abrir; com ele vencido o visor mostrava
+    // "Faça login no Integra para abrir este arquivo".
+    try { if (typeof window.sbToken === "function") await window.sbToken(); } catch (e) {}
     let r;
     try { r = await rasterizar(it.url, it.nome); }
     catch (e) {

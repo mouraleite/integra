@@ -491,7 +491,7 @@
       (c, v) => pagina("#f6eceb", cabecalho(v) + faixaAviso("#fdecea", "#c0392b", VERMELHO, "Comunicação de efetivação de cancelamento", VERMELHO, esc([val(v, "unidade") ? "Unidade " + val(v, "unidade") : "", val(v, "empreendimento")].filter(Boolean).join(" · ")), val(v, "data_cancelamento") ? "Cancelamento efetivado em " + esc(val(v, "data_cancelamento")) : "") + texto(c) + resumo(v) + contatos(false) + avisoCec() + rodape())),
     mk("cec-ficha", "CEC: ficha do contrato cancelado", "Ficha do imóvel com data da compra, da notificação e do cancelamento.",
       (c, v) => pagina("#e9efeb", cabecalho(v) + tituloGrande("Contrato cancelado", VERMELHO) + fichaImovel(v) + listaCec(v, [["Data da compra", val(v, "data_compra")]]) + texto(c) + contatos(false) + avisoCec() + rodape())),
-    mk("cec-clausula", "CEC: cláusula de suspensão cumprida", "Bloco explicando que o prazo da cláusula terminou sem pagamento, com as datas.",
+    mk("cec-clausula", "CEC: prazo da notificação cumprido", "Bloco explicando que o prazo de 30 dias da notificação terminou sem pagamento, com as datas.",
       (c, v) => {
         const ent = val(v, "data_entrega_nex"), fim = val(v, "data_fim_prazo");
         const frase = ent && fim ? `A notificação extrajudicial foi recebida em <strong>${esc(ent)}</strong>. O prazo de 30 dias para regularização terminou em <strong>${esc(fim)}</strong> sem o pagamento das parcelas.` : "O prazo de 30 dias da notificação extrajudicial terminou sem o pagamento das parcelas.";
@@ -507,6 +507,35 @@
         + `<tr><td align="center" style="padding:10px 20px 16px;color:#1f2937;font-size:13px;${FONTE}">Central de Atendimento: <strong>${FONE}</strong></td></tr>` + rodapeClaro()))
   ];
   MODELOS_CEC.forEach((m) => { m.grupo = "cec"; MODELOS.push(m); });
+
+  /* 28/12/2026 (pedido do Israel): CEC da cláusula suspensiva (evento "Ao efetivar a suspensão").
+     Não cita NEX nem prazo de notificação, nem o número da cláusula ou do item (muda de empreendimento para
+     empreendimento): só que a condição suspensiva prevista em contrato não foi cumprida. */
+  function avisoSusp() {
+    return `<tr><td style="padding:6px 28px 20px;color:#8a978f;font-size:11px;line-height:1.5;${FONTE}">Se você tem comprovante de pagamento feito dentro do prazo previsto em contrato, fale com a Central de Atendimento pelos canais acima. A Moura Leite nunca pede pagamento por links de terceiros.</td></tr>`;
+  }
+  function blocoSusp() {
+    return `<tr><td style="padding:22px 28px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff4ec;border-left:5px solid ${LARANJA};border-radius:6px;"><tr><td style="padding:14px 18px;color:#1f2937;font-size:14px;line-height:1.6;${FONTE}">O contrato previa uma <strong>condição suspensiva</strong>: a validade dependia do pagamento no prazo estabelecido no próprio contrato. Como esse pagamento não foi feito, o contrato não produziu efeitos e o cancelamento foi efetivado.</td></tr></table></td></tr>`;
+  }
+  function anexoSusp() {
+    return anexoCec().replace(/A Comunicação de Efetivação de Cancelamento segue anexa em PDF[^<]*/, "A comunicação do cancelamento segue anexa em PDF.");
+  }
+  const MODELOS_SUSP = [
+    mk("susp-condicao", "Suspensiva: condição não cumprida", "Bloco explicando que a condição suspensiva prevista em contrato não foi cumprida, com os dados do imóvel.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + blocoSusp() + texto(c) + listaCec({}, imovelCec(v)) + contatos(false) + avisoSusp() + rodape())),
+    mk("susp-oficial", "Suspensiva: comunicado oficial", "Faixa vermelha \"Cancelamento por condição suspensiva\" e resumo do imóvel.",
+      (c, v) => pagina("#f6eceb", cabecalho(v) + faixaAviso("#fdecea", "#c0392b", VERMELHO, "Cancelamento por condição suspensiva", VERMELHO, esc([val(v, "unidade") ? "Unidade " + val(v, "unidade") : "", val(v, "empreendimento")].filter(Boolean).join(" · ")), val(v, "data_cancelamento") ? "Efetivado em " + esc(val(v, "data_cancelamento")) : "") + texto(c) + anexoSusp() + contatos(false) + avisoSusp() + rodape())),
+    mk("susp-carta", "Suspensiva: carta formal", "Visual de carta com logo colorido, quadro do imóvel e assinatura da Central.",
+      (c, v) => pagina("#f3f4f2", faixa(VERDE, 6) + topoCor("#ffffff", LOGO_COR, val(v, "data_cancelamento") ? "Botucatu, " + esc(val(v, "data_cancelamento")) : "", "#5b6b62") + divisor() + texto(c) + listaCec({}, imovelCec(v)) + assinatura() + avisoSusp() + rodapeClaro())),
+    mk("susp-ficha", "Suspensiva: ficha do contrato cancelado", "Ficha do imóvel com a data da compra e a data do cancelamento.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + tituloGrande("Contrato cancelado", VERMELHO) + fichaImovel(v) + listaCec({}, [["Data da compra", val(v, "data_compra")], ["Cancelamento efetivado em", val(v, "data_cancelamento")]]) + texto(c) + contatos(false) + avisoSusp() + rodape())),
+    mk("susp-compacto", "Suspensiva: compacto (celular)", "Versão estreita para celular.",
+      (c, v) => compacto(`<tr><td align="center" style="background:${VERDE};padding:14px;"><img src="${LOGO}" alt="Moura Leite" height="30" style="display:inline-block;height:30px;border:0;"></td></tr>` + faixa(LARANJA, 4)
+        + `<tr><td align="center" style="padding:16px 20px 0;color:${VERMELHO};font-size:16px;font-weight:bold;${FONTE}">Contrato cancelado: condição suspensiva não cumprida</td></tr>`
+        + textoEstreito(c)
+        + `<tr><td align="center" style="padding:10px 20px 16px;color:#1f2937;font-size:13px;${FONTE}">Central de Atendimento: <strong>${FONE}</strong></td></tr>` + rodapeClaro()))
+  ];
+  MODELOS_SUSP.forEach((m) => { m.grupo = "suspensao"; MODELOS.push(m); });
 
   /* Linha do tempo da jornada do cliente. feitas = quantas etapas já foram (0 = só a compra; 4 = tudo, quitado). */
   function jornadaTopo(v, titulo, sub) {

@@ -137,8 +137,8 @@
       return n;
     },
     rotuloQuando(app, t) {
-      if (app.ehSuspensao(t)) return "ao suspender";
-      if (app.ehCec && app.ehCec(t)) return "ao gerar a CEC";
+      if (app.ehSuspensao(t)) return "ao suspender (CEC suspensiva)";
+      if (app.ehCec && app.ehCec(t)) return "ao gerar a CEC (NEX)";
       if (typeof app.ehEvento === "function" && app.ehEvento(t)) return app.rotuloEvento(t.gatilho).toLowerCase() + (app.diasEventoDe(t) ? " + " + app.diasEventoDe(t) + "d" : "");
       if (app.gatilhoDe(t) === "dias_vencido") return Number(t.diasVencido) + (Number(t.diasVencido) === 1 ? " dia" : " dias");
       return app.frequenciaDe(t) === "unico" ? "disparo único" : "manual";
