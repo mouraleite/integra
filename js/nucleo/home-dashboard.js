@@ -985,6 +985,10 @@ const HomeDashboard = {
       this.renderPetSelector();
       this.updatePetIcon();
       
+      // 28/12/2026: a fila do dia já lida (mesmo dado da carga rápida) desenha direto, sem esperar clique.
+      const cacheFila = window._filaProntaCache;
+      if ((!window.rawClientList || !window.rawClientList.length) && cacheFila && Array.isArray(cacheFila.rows) && cacheFila.rows.length
+          && (typeof filaLocalTodayStr !== 'function' || cacheFila.date === filaLocalTodayStr())) window.rawClientList = cacheFila.rows.slice();
       if (!window.rawClientList || window.rawClientList.length === 0) {
          document.getElementById('home-op-load-data-container').style.display = 'block';
          document.getElementById('home-op-grids-container').style.display = 'none';
@@ -993,9 +997,13 @@ const HomeDashboard = {
          if (charts0) charts0.style.display = 'none';
          const ins0 = document.getElementById('home-op-insights-container');
          if (ins0) ins0.style.display = 'none';
-         // 15/12/2026: carrega a fila sozinha uma vez por sessão (a fila pronta do dia já está no banco); o botão fica para tentar de novo.
-         if (!this._autoCarregou && !this._carregandoFila) { this._autoCarregou = true; setTimeout(() => this.loadData(), 0); }
+         // 28/12/2026: carrega sozinha sempre que abre vazia (no mínimo 60 s entre tentativas). Enquanto carrega, mostra
+         // "Carregando…" sem botão e confere de novo; o botão "Tentar de novo" só aparece quando a carga falhou.
+         const carregando = this._carregandoFila || !!window._isDefaultersLoading;
+         if (!carregando && Date.now() - (this._autoEm || 0) > 60000) { this._autoEm = Date.now(); this._falhouCarga = false; setTimeout(() => this.loadData(), 0); }
+         this.estadoCarga(carregando || !this._falhouCarga);
       } else {
+         clearTimeout(this._recheckFila); this._recheckN = 0;
          document.getElementById('home-op-load-data-container').style.display = 'none';
          document.getElementById('home-op-grids-container').style.display = 'grid';
          document.getElementById('home-op-lembretes-container').style.display = 'none';
@@ -1075,6 +1083,30 @@ const HomeDashboard = {
     }
   },
 
+  // 28/12/2026: quadro da fila: "Carregando…" (sem botão) ou falhou (motivo + "Tentar de novo").
+  estadoCarga(carregando, pronta) {
+    const box = document.getElementById('home-op-load-data-container');
+    if (!box) return;
+    const h = box.querySelector('h3'), p = box.querySelector('p:not(#home-op-load-motivo)'), btn = box.querySelector('button');
+    if (pronta) { clearTimeout(this._recheckFila); return; }
+    if (carregando) {
+      if (h) h.textContent = 'Carregando sua fila';
+      if (p) p.textContent = 'Carregando sua fila de cobrança de hoje…';
+      if (btn) btn.style.display = 'none';
+      clearTimeout(this._recheckFila);
+      this._recheckN = (this._recheckN || 0) + 1;
+      if (this._recheckN <= 30) this._recheckFila = setTimeout(() => {
+        const aberta = document.getElementById('home-operador-container');
+        if (aberta && aberta.style.display !== 'none' && this.aba === 'cobranca') this.init();
+      }, 3000);
+    } else {
+      this._recheckN = 0;
+      if (h) h.textContent = 'Não consegui carregar a fila';
+      if (p) p.textContent = 'A fila de cobrança de hoje não carregou sozinha.';
+      if (btn) { btn.style.display = ''; btn.innerHTML = '<i data-lucide="refresh-cw" style="width: 18px; margin-right: 8px;"></i> Tentar de novo'; }
+    }
+  },
+
   // 17/12/2026: clique durante uma carga não fica mudo; trava presa há mais de 60 s se solta.
   avisoCarga(txt) {
     const box = document.getElementById('home-op-load-data-container');
@@ -1145,7 +1177,9 @@ const HomeDashboard = {
       alert("Não consegui carregar a fila de cobrança.");
     }
     
-    if (btn) btn.innerHTML = '<i data-lucide="refresh-cw" style="width: 18px; margin-right: 8px;"></i> Carregar Minha Fila';
+    if (btn) btn.innerHTML = '<i data-lucide="refresh-cw" style="width: 18px; margin-right: 8px;"></i> Tentar de novo';
+    this._falhouCarga = !window.rawClientList || !window.rawClientList.length;
+    this._recheckN = 0;
     // Após carregar, re-renderizar
     this.init();
     // 15/12/2026: continuou vazia: diz o porquê em vez de voltar ao mesmo quadro.
@@ -2397,6 +2431,13 @@ window.buildSprintOperatorSummaries = function() {
 
 // Funções globais necessárias para os botões do HTML
 window.HomeDashboard = HomeDashboard;
+// 28/12/2026: a fila montada por outro caminho (Cobrança, carga de fundo) redesenha a Home de cobrança aberta.
+window.addEventListener('integra:fila-pronta', () => {
+  const aberta = document.getElementById('home-operador-container');
+  const vazio = document.getElementById('home-op-load-data-container');
+  if (aberta && aberta.style.display !== 'none' && HomeDashboard.aba === 'cobranca' && vazio && vazio.style.display !== 'none'
+      && window.rawClientList && window.rawClientList.length) HomeDashboard.init();
+});
 window.renderOperadorHomeDashboard = () => { HomeDashboard.aba = 'geral'; HomeDashboard.init(); };
 window.loadOperadorHomeData = () => HomeDashboard.loadData();
 window.setHomePreviewOperator = (siengeUser) => {

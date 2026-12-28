@@ -540,25 +540,14 @@
       const quando = (o) => { const v = o.date || o.createdAt || o.timestamp || ""; const t = typeof v === "number" ? v : Date.parse(v); return Number.isFinite(t) ? t : 0; };
       ocs.sort((a, b) => quando(b) - quando(a));
       const dataOc = (o) => { const t = quando(o); return t ? new Date(t).toLocaleDateString("pt-BR") : String(o.date || ""); };
-      const evs = [];
-      d.insts.forEach((i) => {
-        const venc = String(i.dueDate || "").slice(0, 10);
-        const pago = i.installmentSituation === 2 && i.receiptDate;
-        const rec = pago ? String(i.receiptDate).slice(0, 10) : "";
-        // Parcelas vencidas não entram nas ocorrências (já aparecem no cartão VENCIDAS e no extrato).
-        if (pago) evs.push({ data: rec, rd: false, t: "Pagamento", txt: rec > venc ? `Parcela ${i.installmentNumber} saiu da carteira vencida (paga).` : `Parcela ${i.installmentNumber} paga em dia.` });
-      });
-      evs.sort((a, b) => b.data.localeCompare(a.data));
+      // 28/12/2026 (pedido do Israel): os eventos de pagamento saíram do cartão de ocorrências.
       this._nOcs = ocs.length;
-      const ultimos = evs.slice(0, 5);
-      const resto = Math.max(0, evs.length - 5) + Math.max(0, ocs.length - 3);
+      const resto = Math.max(0, ocs.length - 3);
       return `<div class="fn-card">
         <div class="fn-card-h is-la"><span>${ic("message-square")} Ocorrências</span><button type="button" class="fn-add" onclick="FichaNova.ir('ocorrencias')">+ Ocorrência</button></div>
         <div class="fn-oc-b">
           ${ocs.length ? ocs.slice(0, 3).map((o) => `<div class="fn-ev is-oc"><b>${esc(dataOc(o))}${o.canal ? " · " + esc(o.canal) : ""}</b><p>${esc(String(o.text || "").slice(0, 180))}</p></div>`).join("")
             : this.htmlPendencias(d)}
-          <div class="fn-oc-t">ÚLTIMOS 5 EVENTOS</div>
-          ${ultimos.length ? ultimos.map((e) => `<div class="fn-ev${e.rd ? " is-rd" : ""}"><b>${esc(br(e.data))} · ${e.t}</b><p>${esc(e.txt)}</p></div>`).join("") : `<div class="fn-oc-vazio">Sem pagamentos neste título.</div>`}
           ${resto ? `<button type="button" class="fn-ver" onclick="FichaNova.ir('ocorrencias')">Ver anteriores (${resto})</button>` : ""}
         </div>
       </div>`;

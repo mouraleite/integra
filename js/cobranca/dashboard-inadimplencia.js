@@ -2004,6 +2004,7 @@ const DashboardInadimplencia = (function() {
         const rows = await window.carregarFilaProntaDoDia();
         if (Array.isArray(rows) && rows.length) {
           window.rawClientList = rows;
+          try { window.dispatchEvent(new Event("integra:fila-pronta")); } catch (e) {}
           return rows;
         }
       } catch (e) {}

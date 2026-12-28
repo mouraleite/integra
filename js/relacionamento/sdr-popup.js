@@ -230,7 +230,10 @@
       const todos = this.itens.concat(this.ocultos);
       const porCli = new Map();
       todos.forEach((x) => { const k = x.cliente_id ? "id:" + x.cliente_id : "n:" + (x.cliente_nome || x.id); if (!porCli.has(k)) porCli.set(k, []); porCli.get(k).push(x); });
-      const clientes = [...porCli.values()].map((xs) => ({ x: xs[0], xs, a: xs[0].analise || { nivel: "?" } }));
+      // 28/12/2026 (pedido do Israel): o diagnóstico mostra só quem tem score de 650 para cima.
+      const todosCli = [...porCli.values()].map((xs) => ({ x: xs[0], xs, a: xs[0].analise || { nivel: "?" } }));
+      const clientes = todosCli.filter((c) => c.a.score != null && Number(c.a.score) >= 650);
+      const foraScore = todosCli.length - clientes.length;
       const votos = (this.votos && typeof this.votos === "object") ? this.votos : {};
       const ordem = { sim: 0, cautela: 1, novo: 2, nao: 3, "?": 4 };
       clientes.sort((p, q) => (ordem[p.a.nivel] ?? 5) - (ordem[q.a.nivel] ?? 5) || (Number(q.a.score) || 0) - (Number(p.a.score) || 0));
@@ -340,7 +343,7 @@
       const vaiSdr = (cont.sim || 0) + (cont.cautela || 0) + (cont.novo || 0);
       const kpi = (k, rot) => `<div class="k" style="background:${FUNDO[k]};border-color:${COR[k]}"><b style="color:${COR[k]}">${cont[k] || 0}</b><span>${ICO[k]} ${rot}</span></div>`;
       const capa = `<section class="capa">
-        <div class="hd"><div><h1>Clientes para vender de novo</h1><p>Quem quitou o lote · diagnóstico para o SDR</p></div><div class="dt">${hoje}</div></div>
+        <div class="hd"><div><h1>Clientes para vender de novo</h1><p>Quem quitou o lote · diagnóstico para o SDR · só score 650 ou mais${foraScore ? ` (${foraScore} abaixo de 650 fora da lista)` : ""}</p></div><div class="dt">${hoje}</div></div>
         <div class="ks">${kpi("sim", "Pode vender")}${kpi("cautela", "Com cautela")}${kpi("nao", "Não vender")}${cont["?"] ? kpi("?", "Não conferido") : ""}</div>
         <div class="vai"><div class="vai-t"><span><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</span><em>${clientes.length ? Math.round(vaiSdr / clientes.length * 100) : 0}%</em></div>
           <div class="vai-b"><i style="width:${clientes.length ? (cont.sim || 0) / clientes.length * 100 : 0}%;background:${COR.sim}"></i><i style="width:${clientes.length ? ((cont.cautela || 0) + (cont.novo || 0)) / clientes.length * 100 : 0}%;background:${COR.cautela}"></i><i style="width:${clientes.length ? (cont.nao || 0) / clientes.length * 100 : 0}%;background:${COR.nao}"></i></div></div>

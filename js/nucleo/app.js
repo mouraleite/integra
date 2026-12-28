@@ -14658,6 +14658,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
     rawList.filter(c => typeof window.clientIsSubjudiceIntegra === "function" && window.clientIsSubjudiceIntegra(c))
   );
   window.rawClientList = rawList;
+  try { window.dispatchEvent(new Event("integra:fila-pronta")); } catch (e) {}
   if (typeof window.atualizarAvisoDistratoPrazo === "function") {
     try { window.atualizarAvisoDistratoPrazo(); } catch (e) {}
   }
