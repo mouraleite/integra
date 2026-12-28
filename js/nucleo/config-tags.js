@@ -555,7 +555,10 @@ const CrmTagSolicitacoes = {
     if (!(window.AppState && AppState.currentUser)) return;
     this.ouvirMinhas();
     if (this.podeAprovar()) this.reenviarAvisosPendentes();
-    if (this._unsub || !this.podeAprovar()) return;
+    // 13/12/2026: o pop-up das solicitações abre só para o ADMINISTRADOR PRINCIPAL e o back office (aprovar continua para todo administrador).
+    const recebePopup = (typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())
+      || (typeof window.crmBackOfficeReal === "function" && window.crmBackOfficeReal());
+    if (this._unsub || !this.podeAprovar() || !recebePopup) return;
     this._unsub = this.tab().ouvir(({ docs }) => {
       const lista = docs.slice();
       lista.sort((a, b) => String(a.criado_em || "").localeCompare(String(b.criado_em || "")));

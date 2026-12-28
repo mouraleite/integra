@@ -1408,9 +1408,10 @@ async function siengeFetchDireto(endpoint) {
     }
   }
   const url = `${baseUrl}${endpoint}`;
+  const skipCache = endpoint.includes("payment-information") || /^\/building-projects\/(?:\d+\/)?progress-logs(?:[/?]|$)/.test(endpoint);
   const response = await fetch(url, {
     method: "GET",
-    cache: String(endpoint).indexOf("payment-information") >= 0 ? "no-store" : "default",
+    cache: skipCache ? "no-store" : "default",
     headers: {
       "Authorization": getBasicAuthHeader(),
       "Accept": "application/json",
@@ -1764,7 +1765,97 @@ function normalizeSiengeCustomer(c) {
 // -----------------------------------------------
 // Interface de Acesso aos Serviços
 // -----------------------------------------------
+async function getBuildingProjectPages(path, firstPage) {
+  const limit = 200;
+  const separator = path.includes("?") ? "&" : "?";
+  const results = [];
+  let offset = 0;
+  while (true) {
+    const page = offset === 0 && firstPage ? firstPage : await siengeFetch(`${path}${separator}offset=${offset}&limit=${limit}`);
+    const count = page.resultSetMetadata?.count;
+    if (!Array.isArray(page.results) || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Resposta de obra inválida.");
+    }
+    if (page.resultSetMetadata.offset != null && Number(page.resultSetMetadata.offset) !== offset) {
+      throw new Error("O Sienge retornou um deslocamento diferente do solicitado.");
+    }
+    results.push(...page.results);
+    offset += page.results.length;
+    if (offset >= count) return results;
+    if (page.results.length === 0) throw new Error("O Sienge retornou uma página incompleta.");
+  }
+}
+
 const SiengeApiService = {
+  async getBuildingBudgetSheets(buildingId) {
+    if (!/^\d+$/.test(String(buildingId))) throw new Error("Informe o código da obra.");
+    return getBuildingProjectPages(`/building-cost-estimations/${buildingId}/sheets`);
+  },
+
+  async getBuildingBudgetItems(buildingId, buildingUnitId) {
+    if (!/^\d+$/.test(String(buildingId)) || !/^\d+$/.test(String(buildingUnitId))) {
+      throw new Error("Informe os códigos da obra e da unidade construtiva.");
+    }
+    return getBuildingProjectPages(`/building-cost-estimations/${buildingId}/sheets/${buildingUnitId}/items`);
+  },
+
+  async getBuildingPlanningTasks(buildingId, buildingUnitId) {
+    if (!/^\d+$/.test(String(buildingId)) || !/^\d+$/.test(String(buildingUnitId))) {
+      throw new Error("Informe os códigos da obra e da unidade construtiva.");
+    }
+    return getBuildingProjectPages(`/building-projects/${buildingId}/sheets/${buildingUnitId}/tasks`);
+  },
+
+  async getBuildingPlanningMeasurements(buildingId, buildingUnitId, taskIds) {
+    if (!/^\d+$/.test(String(buildingId)) || !/^\d+$/.test(String(buildingUnitId))) {
+      throw new Error("Informe os códigos da obra e da unidade construtiva.");
+    }
+    const pending = new Set(taskIds.map(String));
+    const measured = new Map();
+    const unitId = String(Number(buildingUnitId));
+    const filters = new URLSearchParams({
+      buildingId,
+      buildingUnitId: unitId,
+      measurementStartDate: "2000-01-01",
+      measurementEndDate: "2200-01-01"
+    });
+    let logs;
+    try {
+      logs = await getBuildingProjectPages(`/building-projects/progress-logs?${filters}`);
+    } catch (error) {
+      error.measurementStage = "lista";
+      throw error;
+    }
+    let itemError = null;
+    // Alguns registros não têm situação de aprovação. Excluir somente as medições reprovadas.
+    const usable = logs.filter(log => log.statusApproval !== "REPROVADA" &&
+      /^\d+$/.test(String(log.measurementNumber)));
+    usable.sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")) ||
+      Number(b.measurementNumber) - Number(a.measurementNumber));
+    for (const log of usable) {
+      if (!pending.size) break;
+      const path = `/building-projects/${buildingId}/progress-logs/${log.measurementNumber}/items/${unitId}`;
+      let items;
+      try {
+        // A consulta de itens aceita a rota sem parâmetros de paginação.
+        const page = await siengeFetch(path);
+        if (!Array.isArray(page.results)) throw new Error("Resposta de itens de medição inválida.");
+        items = page.resultSetMetadata?.count > page.results.length
+          ? await getBuildingProjectPages(path, page) : page.results;
+      } catch (error) {
+        error.measurementStage = "itens";
+        itemError = error;
+        break;
+      }
+      for (const item of items) {
+        const value = item.cumulativePercentage;
+        const percentage = value === null || value === undefined || value === "" ? NaN : Number(value);
+        const taskId = String(item.taskId);
+        if (Number.isFinite(percentage) && pending.delete(taskId)) measured.set(taskId, percentage);
+      }
+    }
+    return { measured, itemError };
+  },
 
   // 1. Empresas
   async getCompanies(forceRefresh = false) {
@@ -3962,21 +4053,6 @@ const SiengeApiService = {
     }
   },
 
-  // 16. Gerar Extrato em PDF
-  async getCustomerFinancialStatementsPdf(customerId, billReceivableId) {
-    if (s_apiMode === "simulado") {
-      return { results: [{ value: "https://mouraleite.sienge.com.br/sienge/visualizar-relatorio?arquivo=13074965419836066933&formato=pdf" }] };
-    }
-    if (!customerId || !billReceivableId) return { results: [] };
-    try {
-      const res = await siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${customerId}&billReceivableId=${billReceivableId}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
-      return res;
-    } catch (e) {
-      console.error("[Sienge] Erro ao obter Extrato PDF:", e);
-      return { results: [] };
-    }
-  },
-
   // 17. Contas a Receber (Contratos/Lotes) do Cliente
   async getReceivableBills(customerId) {
     if (s_apiMode === "simulado") {
@@ -4008,18 +4084,47 @@ const SiengeApiService = {
   },
 
   // 19. Extrato Financeiro em PDF (customer-financial-statements/pdf)
+  // 21/12/2026: não esconde mais o erro do Sienge. Sem URL, tenta de novo com parcelas refeitas/renegociadas e com o
+  // cliente titular do título (quando a ficha é de outro cliente do título). Devolve { results, erro, status }.
   async getCustomerFinancialStatementsPdf(customerId, billReceivableId) {
     if (s_apiMode === "simulado") {
       return { results: [] };
     }
-    if (!customerId || !billReceivableId) return { results: [] };
+    const titulo = String(billReceivableId == null ? "" : billReceivableId).replace(/^B-/i, "").split("-")[0].trim();
+    if (!customerId || !titulo) return { results: [] };
+    const temUrl = (res) => !!(typeof window.extratoPdfUrl === "function" ? window.extratoPdfUrl(res)
+      : (res && res.results && res.results.length && (res.results[0].urlReport || res.results[0].value)));
+    let ultimoErro = "";
+    let ultimoStatus = 0;
+    const tentar = async (cli, refeitas) => {
+      const flag = refeitas ? "S" : "N";
+      try {
+        const res = await siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${encodeURIComponent(cli)}&billReceivableId=${encodeURIComponent(titulo)}&includeSubJudice=true&includeRemadeInstallments=${flag}&includeRenegotiation=${flag}`);
+        if (temUrl(res)) return res;
+        ultimoErro = ultimoErro || "o Sienge não devolveu o arquivo";
+      } catch (e) {
+        console.error("[Sienge] Erro ao obter customer-financial-statements/pdf:", e);
+        ultimoErro = String((e && e.message) || e || "erro");
+        ultimoStatus = Number(e && e.status) || 0;
+      }
+      return null;
+    };
+    let res = await tentar(customerId, false);
+    if (res) return res;
+    res = await tentar(customerId, true);
+    if (res) return res;
     try {
-      const res = await siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${customerId}&billReceivableId=${billReceivableId}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
-      return res;
+      const bill = await siengeFetchWithRetry(`/accounts-receivable/receivable-bills/${encodeURIComponent(titulo)}`, 2);
+      const b = (bill && bill.results && bill.results[0]) || bill || {};
+      const titular = b.customerId || (b.customer && b.customer.id) || (Array.isArray(b.customers) && b.customers[0] && (b.customers[0].id || b.customers[0].customerId));
+      if (titular && String(titular) !== String(customerId)) {
+        res = await tentar(titular, false) || await tentar(titular, true);
+        if (res) return res;
+      }
     } catch (e) {
-      console.error("[Sienge] Erro ao obter customer-financial-statements/pdf:", e);
-      return { results: [] };
+      console.warn("[Sienge] Não li o titular do título " + titulo + ":", e && e.message);
     }
+    return { results: [], erro: ultimoErro, status: ultimoStatus };
   },
 
   // 20b. Dados bancários do credor (mesmo endpoint do assistente de contas a pagar)
@@ -4768,7 +4873,9 @@ const SiengeApiService = {
          }
       });
 
-      const todayStr = new Date().toISOString();
+      // 14/12/2026: data de Brasília (antes UTC: depois das 21h gravava o dia seguinte). Meio-dia de Brasília
+      // mantém o formato ISO e cai no mesmo dia em qualquer fuso de leitura do Brasil.
+      const todayStr = filaLocalTodayStr() + "T12:00:00-03:00";
       const batchPromises = [];
 
       for (const cId of siengeSubjudice) {

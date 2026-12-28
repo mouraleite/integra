@@ -107,7 +107,7 @@
       const ie = r.indicators_empreendedor || {};
       const dre = dreResumo(V, r.monthly_cashflow_empreendedor);
       const dataPb = ie.payback && mes1 ? somaMeses(mes1, ie.payback - 1) : "";
-      f.socios = Object.assign(dre, { tir: ie.tir_aa, vpl: ie.vpl, data_payback: dataPb, payback_apos_lancamento: dataPb && lanc ? difMeses(lanc, dataPb) : null,
+      f.socios = Object.assign(dre, { tir: ie.tir_aa, vpl: ie.vpl, data_payback: dataPb, payback_meses: ie.payback || null, payback_apos_lancamento: dataPb && lanc ? difMeses(lanc, dataPb) : null,
         vpl_vgv: vgvBruto && ie.vpl != null ? (ie.vpl / vgvBruto) * 100 : null, lucro_vgv: vgvBruto ? (dre.lucro_liquido / vgvBruto) * 100 : null });
       f.avaliacao = avaliar({ tir: ie.tir_aa, lucro_vgv: f.socios.lucro_vgv, exposicao_vgv: f.exposicao_vgv, payback: f.socios.payback_apos_lancamento }, crit);
     }

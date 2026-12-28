@@ -43,18 +43,76 @@
         .photo-preview { display: none; width: 100%; height: 150px; object-fit: cover; border-radius: 8px; margin-top: 8px; border: 2px solid #e2e8f0; }
         .loader { border: 4px solid #f3f3f3; border-top: 4px solid var(--primary); border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 20px auto; }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* 13/12/2026: aberta pelo app (?app=1) a página ganha a cara do app (cabeçalho verde, cartões, botões Sim/Não,
+           quadros de foto e envio fixo no rodapé). Pelo link do WhatsApp nada muda. */
+        .va-top, .va-rodape { display: none; }
+        body.modo-app { background: #f4f7f5; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        body.modo-app * { font-family: inherit; }
+        body.modo-app #logo-topo, body.modo-app #card-content > h1, body.modo-app #card-content > .info-row,
+        body.modo-app #lbl-dias-solicitado, body.modo-app #btn-voltar, body.modo-app #form-area > hr, body.modo-app #photo-area > hr { display: none !important; }
+        body.modo-app .container { padding: 14px 14px 20px; }
+        body.modo-app.com-rodape .container { padding-bottom: 120px; }
+        body.modo-app .card { border-radius: 14px; border: 1px solid #e2e8f0; box-shadow: none; padding: 16px; }
+        .modo-app .va-top { display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 20; background: #105436; color: #fff; padding: 14px 14px 14px 8px; }
+        .modo-app .va-top b { display: block; font-size: 1.12rem; }
+        .modo-app .va-top small { display: block; opacity: .85; font-size: .82rem; margin-top: 2px; }
+        .modo-app .va-voltar { background: transparent; border: 0; color: #fff; font-size: 1.5rem; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; }
+        .modo-app .va-voltar:active { background: rgba(255,255,255,.15); }
+        .modo-app .va-lote-nome { font-size: 1.3rem; font-weight: 800; color: #0f172a; }
+        .modo-app .va-lote-emp { color: #64748b; font-size: .88rem; margin-top: 2px; }
+        .modo-app .va-selos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .modo-app .va-selo { background: #f1f5f9; color: #334155; border-radius: 999px; padding: 4px 10px; font-size: .8rem; font-weight: 600; }
+        .modo-app .va-selo.prazo { background: #e0f2fe; color: #075985; }
+        .modo-app .va-selo.atr { background: #fee2e2; color: #991b1b; }
+        .modo-app .status-box { text-align: left; border-radius: 10px; padding: 10px 12px; font-size: .88rem; margin: 12px 0 0; }
+        .modo-app .status-info { background: #f8fafc; color: #475569; border: 1px dashed #cbd5e1; }
+        .modo-app #btn-maps { margin-top: 12px; border-radius: 12px; border-width: 1px; }
+        .modo-app #form-area, .modo-app #photo-area { margin-top: 18px !important; }
+        .modo-app #form-area h3, .modo-app #photo-area h3 { font-size: 1rem; color: #105436; margin: 0 0 6px; }
+        .modo-app #q-rotina > p { margin-bottom: 4px !important; }
+        .modo-app .va-q { margin: 0 !important; padding: 12px 0; border-bottom: 1px solid #eef2f0; }
+        .modo-app .va-q select { display: none !important; }
+        .modo-app .va-q label { margin: 0 !important; font-weight: 600 !important; font-size: .95rem !important; color: #1e293b; }
+        .modo-app .va-q-sn { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .modo-app .va-q-col label { margin-bottom: 8px !important; }
+        .modo-app .va-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .modo-app .va-q-sn .va-chips { flex-wrap: nowrap; flex-shrink: 0; }
+        .modo-app .va-chip { min-width: 58px; height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: .9rem; font-weight: 600; cursor: pointer; }
+        .modo-app .va-chip.on { background: #105436; border-color: #105436; color: #fff; }
+        .modo-app .va-chip.on.ruim { background: #dc2626; border-color: #dc2626; }
+        .modo-app .va-chip:disabled { opacity: .45; }
+        .modo-app #q-obs { border-radius: 12px !important; margin-top: 4px; }
+        .modo-app #form-area > div:last-child label { font-size: .9rem !important; color: #475569; }
+        .modo-app #photo-instruction { margin: 0 0 10px !important; }
+        .modo-app .va-fotos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .modo-app .va-foto { position: relative; aspect-ratio: 3 / 4; margin: 0; border-radius: 12px; overflow: hidden; background: #f8fafc; border: 2px dashed #94a3b8; }
+        .modo-app .va-foto.feita { border: 2px solid #16a34a; }
+        .modo-app .va-foto-btn { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; color: #105436; font-weight: 700; font-size: .8rem; text-align: center; padding: 4px; }
+        .modo-app .va-ico { font-size: 1.7rem; }
+        .modo-app .va-foto img { position: absolute; inset: 0; width: 100% !important; height: 100% !important; max-width: none !important; margin: 0 !important; border-radius: 0 !important; object-fit: cover; pointer-events: none; }
+        .modo-app .va-ok { display: none; position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: #16a34a; color: #fff; font-size: .85rem; font-weight: 800; align-items: center; justify-content: center; pointer-events: none; }
+        .modo-app .va-foto.feita .va-ok { display: flex; }
+        .modo-app #btn-mais-fotos { margin: 10px 0 0; border-radius: 12px; border-width: 1px; }
+        .modo-app .va-rodape { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #fff; border-top: 1px solid #e2e8f0; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px rgba(15,23,42,.06); }
+        .modo-app .va-falta { text-align: center; font-size: .84rem; color: #b45309; margin-bottom: 6px; font-weight: 600; }
+        .modo-app .va-falta.pronto { color: #15803d; }
+        .modo-app #btn-enviar { margin: 0 !important; height: 52px; border-radius: 12px; background: #105436; font-size: 1.02rem; }
+        .modo-app #btn-enviar:disabled { background: #94a3b8; }
+        .modo-app #card-sucesso h1 { color: #105436; font-size: 1.35rem; }
+        .modo-app #btn-voltar-sucesso { border-radius: 12px; background: #105436; height: 50px; }
     </style>
     
     <!-- Dados da vistoria e envio das fotos pela rota /api/vistoria-publica (Supabase; página sem login). -->
     <script>window.STORAGE_SEM_LOGIN = true;</script>
     <script src="js/nucleo/dados-base.js?v=2"></script>
     <script src="js/nucleo/storage-supabase.js?v=1"></script>
-    <script type="module" src="js/engenharia/vistoria.js?v=9"></script>
+    <script type="module" src="js/engenharia/vistoria.js?v=11"></script>
 </head>
 <body>
     <div class="container">
         <!-- Logo -->
-        <div style="text-align: center; margin-bottom: 20px;">
+        <div id="logo-topo" style="text-align: center; margin-bottom: 20px;">
             <img src="https://yt3.googleusercontent.com/rx0DOaXFXLF0HHeZtC_xI7vR23Y7Jxmm7gA6o_emTX6qFNIDo3J91z11ASXDNypT57crV1EPOQ=s900-c-k-c0x00ffffff-no-rj" alt="Moura Leite Logo" style="width: 80px; height: 80px; border-radius: 50%; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);">
             <h2 style="margin: 10px 0 0 0; color: #1e293b; font-size: 1.2rem;">Verificação Construção</h2>
         </div>
@@ -94,7 +152,51 @@
             <div id="form-area" style="display: none; margin-top: 20px;">
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin-bottom: 20px;">
                 <h3>Questionário Obrigatório</h3>
-                
+                <!-- 13/12/2026: vistoria de rotina do estoque (Check list de lotes): perguntas do lote sem cliente. -->
+                <div id="q-rotina" style="display: none;">
+                    <p style="font-size: 0.85rem; color: #64748b; margin: 0 0 12px;">Vistoria de rotina do lote em estoque (a cada 90 dias).</p>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Mato alto?</label>
+                        <select id="r-mato" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Lixo ou entulho no lote?</label>
+                        <select id="r-lixo" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Marcos e divisas no lugar?</label>
+                        <select id="r-marcos" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Erosão ou alagamento?</label>
+                        <select id="r-erosao" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Invasão ou ocupação?</label>
+                        <select id="r-invasao" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="q-cliente">
                 <div style="margin-bottom: 15px;">
                     <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Possui cavalete de água?</label>
                     <select id="q-agua" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
@@ -146,6 +248,7 @@
                     </select>
                 </div>
 
+                </div>
                 <div style="margin-bottom: 15px;">
                     <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Observações Adicionais (Opcional)</label>
                     <textarea id="q-obs" class="form-select" style="width: 100%; height: 80px; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1; resize: vertical;" placeholder="Alguma informação importante..."></textarea>

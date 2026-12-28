@@ -1,0 +1,13 @@
+---
+description: Padrão obrigatório do botão de fechar de janelas (modal, pop-up, painel lateral) no Integra. Use ao criar ou mexer em qualquer janela.
+globs: js/**/*.js,css/**/*.css,index.html
+alwaysApply: false
+---
+
+# Botão de fechar padrão do Integra
+
+- Toda janela fecha com `<button type="button" class="btn btn-fechar">Fechar</button>` (laranja, `css/style.css` `.btn-fechar`), no canto superior direito do cabeçalho.
+- Não use "×", "✕" nem ícone `x` para fechar janela. (O "×" continua só para remover um item de uma lista ou um filtro.)
+- **Nunca dois botões de fechar laranja na mesma janela.** Botões do rodapé que também fecham (Cancelar, Ver depois, Agora não, um segundo Fechar) ficam neutros: `btn btn-outline`. `btn-cancel` e `btn-secondary` são laranja: não use os dois para fechar quando a janela já tem o Fechar do cabeçalho.
+- Os ganchos do JS ficam em `data-*` ou numa classe extra (ex.: `class="btn btn-fechar dpa-sim-x"`), sem CSS de largura fixa nela.
+- O app do celular (`vistoria-app/`) segue o padrão próprio do celular.

@@ -207,6 +207,19 @@ module.exports = async function handler(req, res) {
     for (const m of msgs) {
       // Resposta do cliente ("Re: <assunto do envio>") vinda de um dos e-mails para onde mandamos.
       const original = tirarPrefixos(m && m.subject);
+      // 23/12/2026: resposta de parceiro ao relatório "[Integra Parceiros #...]" → pop-up do administrador principal.
+      const doParceiro = original != null ? require("./parceiro-respostas").rotuloDoAssunto(original) : null;
+      if (doParceiro) {
+        try {
+          const r = await require("./parceiro-respostas").registrar(m, caixa, doParceiro, async () => {
+            let t = "";
+            try { t = await lerTextoMensagem(caixa, String(m.id || "")); } catch (e) { t = String(m.bodyPreview || ""); }
+            return limparResposta(t) || limparResposta(m.bodyPreview) || "(resposta sem texto)";
+          });
+          if (r.novo) resumo.parceiro = (resumo.parceiro || 0) + 1;
+        } catch (e) { erros.push("parceiro: " + String((e && e.message) || e).slice(0, 200)); }
+        continue;
+      }
       if (original != null) {
         const de = String((m.from && m.from.emailAddress && m.from.emailAddress.address) || "").toLowerCase();
         const recebidaR = String(m.receivedDateTime || "");

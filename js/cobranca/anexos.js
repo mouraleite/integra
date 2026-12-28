@@ -276,6 +276,11 @@ function anexosAssignClientTarget(file, opts) {
     ? file.targetCustomerIds.map(String).filter(Boolean)
     : [];
   const people = anexosContractPeople();
+  // 17/12/2026: a leitura do documento diz quem é o titular: ele já vem marcado.
+  if (autoDefault && !file.targetCustomerIds.length && Array.isArray(file._iaPessoas) && file._iaPessoas.length) {
+    const ok = new Set(people.map((p) => String(p.id)));
+    file.targetCustomerIds = file._iaPessoas.map(String).filter((id) => ok.has(id));
+  }
   if (autoDefault && !file.targetCustomerIds.length && people.length) {
     if (people.length === 1) {
       file.targetCustomerIds = [people[0].id];
@@ -399,6 +404,28 @@ function anexosResolveActiveTag(suggested) {
   return '';
 }
 
+/** 18/12/2026: TAG pelo nome só com casamento exato (ou apelido exato), nunca por pedaço, e nunca com "(n)". */
+function anexosTagExataDoNome(nome) {
+  let s = String(nome || '').replace(/\.(pdf|jpe?g|png)$/i, '').trim();
+  if (!s || /\(\s*\d+\s*\)\s*$/.test(s)) return '';
+  const g = anexosGuessTagFromDescription(s);
+  if (g) s = g;
+  const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const sn = norm(s);
+  const tags = (AnexosState.tagsAtivas || []).map((t) => String(t.name || '').trim()).filter(Boolean);
+  const hit = tags.find((t) => norm(t) === sn);
+  if (hit) return hit;
+  const apelidos = { 'COMPROVANTE DE RESIDENCIA': 'COMPROVANTE DE ENDERECO', 'COMPROVANTE DE ENDERECO': 'COMPROVANTE DE RESIDENCIA' };
+  return tags.find((t) => apelidos[norm(t)] === sn) || '';
+}
+
+/** 22/12/2026: tags de comprovante de endereço/residência (podem repetir para o mesmo cliente). */
+function anexosTagEhComprovanteEndereco(tags) {
+  const t = String((Array.isArray(tags) ? tags[0] : tags) || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  return /^COMPROVANTE DE (ENDERECO|RESIDENCIA)\b/.test(t);
+}
+
 function anexosAttId(att) {
   if (!att) return '';
   const raw = att.attachmentid ?? att.attachmentId ?? att.attachmentID ?? att.id ?? att.fileId ?? att.documentId;
@@ -518,6 +545,32 @@ async function anexosMensagemErroHttp(res) {
     msg = "";
   }
   return msg ? ("HTTP " + status + " - " + msg) : ("HTTP " + status);
+}
+
+/** 403 em texto puro ("Forbidden" + código gru1::…) vem da borda da Vercel, não do Sienge nem do proxy (que respondem JSON). */
+function anexosBarradoNaVercel(texto) {
+  const t = String(texto || "").trim();
+  if (!t || t.charAt(0) === "{") return false;
+  return /forbidden/i.test(t) || /[a-z]{3}\d::/i.test(t);
+}
+
+function anexosCodigoVercel(texto) {
+  const m = String(texto || "").match(/[a-z]{3}\d::[a-z0-9-]+/i);
+  return m ? "código " + m[0] : "sem código";
+}
+
+/** Envio direto ao proxy; se a Vercel barrar (403 em texto puro), reenvia pelo armazenamento temporário. */
+async function anexosPostarDireto(apiUrl, file, multipart, auth) {
+  const res = await fetch(apiUrl, {
+    method: "POST",
+    headers: { Authorization: auth, Accept: "application/json", "Content-Type": multipart.contentType },
+    body: multipart.body
+  });
+  if (res.status !== 403) return res;
+  const texto = await res.clone().text().catch(() => "");
+  if (!anexosBarradoNaVercel(texto)) return res;
+  console.warn("[anexos] Vercel barrou o envio direto (" + anexosCodigoVercel(texto) + "); reenviando pelo armazenamento.");
+  return anexosEnviarPeloStorage(apiUrl, file, multipart.fileName);
 }
 
 function anexosMensagemErroXhr(xhr) {
@@ -1017,18 +1070,22 @@ function anexosMatchTagMemory(fp) {
   const mem = AnexosState.tagMemory || [];
   if (!fp || !mem.length) return '';
   const key = String(fp.phraseKey || '');
+  // 17/12/2026: sem texto lido não há como comparar: cor e formato da página sozinhos casavam qualquer A4.
+  if (!key.trim()) return '';
   let best = null;
   let bestScore = 0;
   mem.forEach((m) => {
     if (!m.tag) return;
     let score = 0;
     const mk = String(m.phraseKey || '');
+    let hit = 0;
     if (key && mk) {
       const a = new Set(key.split(' '));
       const b = mk.split(' ');
-      const hit = b.filter((w) => a.has(w)).length;
+      hit = b.filter((w) => a.has(w)).length;
       score += hit * 2;
     }
+    if (hit < 3) return;
     if (m.rejected) score -= 6;
     if (m.confirmed) score += 3;
     if (Number(m.hits) > 0) score += Math.min(3, Number(m.hits));
@@ -2779,6 +2836,24 @@ const AnexosApp = {
     return list || [];
   },
 
+  /** Ids dos centros de custo que têm unidade cadastrada (Supabase estoque_comercial). null se não deu para ler. */
+  async ccsComUnidade() {
+    try {
+      const D = window.DadosEngenharia;
+      if (!D || typeof D.listarUnidadesEstoque !== "function") return null;
+      const units = await D.listarUnidadesEstoque({ colunas: "id, enterprise_id" });
+      const ids = new Set();
+      (units || []).forEach((u) => {
+        const id = u && (u.enterpriseId || u.costCenterId || u.enterprise_id);
+        if (id) ids.add(String(id));
+      });
+      return ids;
+    } catch (e) {
+      console.warn("[Anexos] centros de custo com unidade", e);
+      return null;
+    }
+  },
+
   async loadEnterprisesInBackground() {
     if (AnexosState.enterprisesLoaded) return;
     if (AnexosState._enterprisesPromise) return AnexosState._enterprisesPromise;
@@ -2786,10 +2861,16 @@ const AnexosApp = {
       try {
         const svc = window.SiengeApiService;
         if (!svc) return;
-        const raw = typeof svc.getCostCenters === "function"
-          ? await svc.getCostCenters()
-          : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
-        AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
+        const [raw, comUnidade] = await Promise.all([
+          typeof svc.getCostCenters === "function"
+            ? svc.getCostCenters()
+            : (typeof svc.getEnterprises === "function" ? svc.getEnterprises() : []),
+          AnexosApp.ccsComUnidade()
+        ]);
+        let lista = AnexosApp.filterEnterprisesForAnexos(raw);
+        // 17/12/2026: só centros de custo com unidade no cadastro (estoque_comercial). Sem a leitura, mostra todos.
+        if (comUnidade && comUnidade.size) lista = (lista || []).filter((e) => comUnidade.has(String(e && e.id)));
+        AnexosState.enterprises = lista;
         AnexosState.enterprisesLoaded = true;
       } catch(e) {
         console.error("Erro ao carregar empreendimentos:", e);
@@ -3783,13 +3864,44 @@ const AnexosApp = {
     fileObj.status = 'Lendo documento (OCR)...';
     this.renderFilesList();
 
+    // 18/12/2026: foto de celular inteira passava do limite da leitura (vinha vazia e caía na memória).
+    // Vai reduzida a no máximo 1600 px, em JPEG.
+    let envioB64 = ocrImageB64;
+    try {
+      const src = fingerprintCanvas;
+      if (src && src.width && src.height) {
+        const k = Math.min(1, 1600 / Math.max(src.width, src.height));
+        const c2 = document.createElement('canvas');
+        c2.width = Math.max(1, Math.round(src.width * k));
+        c2.height = Math.max(1, Math.round(src.height * k));
+        const x2 = c2.getContext('2d');
+        x2.fillStyle = '#ffffff';
+        x2.fillRect(0, 0, c2.width, c2.height);
+        x2.drawImage(src, 0, 0, c2.width, c2.height);
+        envioB64 = c2.toDataURL('image/jpeg', 0.8);
+      }
+    } catch (e) { envioB64 = ocrImageB64; }
+
     const tagNames = (AnexosState.tagsAtivas || []).map((t) => t.name).filter(Boolean);
-    const res = await fetch(anexosApiUrl('/api/ocr/classify'), {
+    // 17/12/2026: leitura de verdade (Claude) da 1ª página: TAG, quem é o titular e a data. O /api/ocr/classify
+    // não existia; sem texto, a memória casava tudo com a última TAG confirmada.
+    const pessoasCtr = anexosContractPeople().map((p) => ({ id: p.id, nome: p.name, papel: p.role }));
+    const res = await fetch(anexosApiUrl('/api/anexos-classificar'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: ocrImageB64, tags: tagNames })
+      body: JSON.stringify({ image_data: envioB64, tags: tagNames, pessoas: pessoasCtr, nome_arquivo: fileObj.originalName || '' })
     });
     const ocrData = await res.json().catch(() => ({}));
+    if (!res.ok) console.warn('[Anexos] leitura do documento', ocrData.error || res.status);
+    fileObj._iaLeu = !!(res.ok && ocrData.ok);
+    fileObj._iaErro = res.ok ? '' : String(ocrData.error || ('erro ' + res.status)).slice(0, 120);
+    fileObj._iaResumo = String(ocrData.resumo || '');
+    fileObj._iaCerteza = String(ocrData.certeza || '');
+    fileObj._iaPessoas = Array.isArray(ocrData.pessoas) ? ocrData.pessoas.map(String) : [];
+    fileObj._iaNome = String(ocrData.nome || '');
+    if (ocrData.data && /^\d{4}-\d{2}-\d{2}$/.test(ocrData.data) && !fileObj.dateOverride && typeof anexosIsoToStored === 'function') {
+      fileObj.dateOverride = anexosIsoToStored(ocrData.data);
+    }
     const rawTag = String(ocrData.tag || '').trim();
     const ocrText = String(ocrData.text || ocrData.raw || '');
     const fp = fingerprintCanvas
@@ -3797,11 +3909,12 @@ const AnexosApp = {
       : anexosFingerprintFromImageDataUrl(ocrImageB64, ocrText || rawTag);
     fileObj._fingerprint = fp;
 
-    const fromMemory = anexosMatchTagMemory(fp);
-    if (fromMemory) return fromMemory;
-
-    const resolved = anexosResolveActiveTag(rawTag);
+    // 18/12/2026: a leitura manda. Leitura com certeza baixa não vale; a memória de TAGs só entra quando a
+    // leitura falhou de vez, e mesmo assim como sugestão (status Revisar), nunca como "Pronto".
+    const resolved = fileObj._iaCerteza === 'baixa' ? '' : anexosResolveActiveTag(rawTag);
     if (!resolved || resolved.toUpperCase() === 'DOC') {
+      const fromMemory = fileObj._iaLeu ? '' : anexosMatchTagMemory(fp);
+      if (fromMemory) { fileObj._sugestaoMemoria = true; return fromMemory; }
       // Memória para aprendizado futuro (sem tag ainda)
       fileObj._pendingMemory = { ...fp, tag: '', pending: true };
       return '';
@@ -3811,36 +3924,38 @@ const AnexosApp = {
 
   async applyTagFromOcrOrName(fileObj, nameHint, opts) {
     const skipOcr = !!(opts && opts.skipOcr);
-    const fromName = anexosResolveActiveTag(nameHint || anexosGuessTagFromDescription(fileObj.originalName || ''));
-    const knownActive = fromName && (AnexosState.tagsAtivas || []).some(t => String(t.name).toUpperCase() === fromName.toUpperCase());
-
-    // Nome já casa com TAG ativa → usa (rápido). Senão lê o documento.
-    if (knownActive) {
-      fileObj.tags = [fromName];
-      fileObj.status = 'Pronto';
-      anexosMarkAutoTagged(fileObj, fromName);
+    // 18/12/2026: o nome do arquivo só vale se casar exato com uma TAG e não for um nome numerado "(2)", "(3)"
+    // (sinal de nome gerado por uma classificação anterior, que pode estar errada).
+    const fromName = anexosTagExataDoNome(nameHint || '') || anexosTagExataDoNome(anexosGuessTagFromDescription(fileObj.originalName || ''));
+    const ext = String(fileObj.ext || '').toLowerCase();
+    const legivel = ['pdf', 'jpg', 'jpeg', 'png'].includes(ext);
+    const usar = (tag, pronto) => {
+      fileObj.tags = [tag];
+      fileObj.status = pronto ? 'Pronto' : 'Revisar';
+      anexosMarkAutoTagged(fileObj, tag);
       anexosAssignClientTarget(fileObj, { autoDefault: true });
-      return fromName;
-    }
+      return tag;
+    };
 
-    if (skipOcr) {
+    // Anexos baixados do Sienge: sem leitura em massa (trava a aba); o botão "Ler documento" lê um a um.
+    if (skipOcr || !legivel) {
+      if (fromName) return usar(fromName, true);
       fileObj.tags = [];
       fileObj.status = 'Revisar';
       return '';
     }
 
+    // Envio pelo computador/celular: lê sempre (TAG e titular), mesmo quando o nome parece certo.
+    let ocrTag = '';
     try {
-      const ocrTag = await this.runOcrOnFileObj(fileObj);
-      if (ocrTag) {
-        fileObj.tags = [ocrTag];
-        fileObj.status = 'Pronto';
-        anexosMarkAutoTagged(fileObj, ocrTag);
-        anexosAssignClientTarget(fileObj, { autoDefault: true });
-        return ocrTag;
-      }
+      ocrTag = await this.runOcrOnFileObj(fileObj);
     } catch (err) {
       console.error('Erro no OCR:', err);
+      fileObj._iaErro = String((err && err.message) || err).slice(0, 120);
     }
+    if (ocrTag && !fileObj._sugestaoMemoria) return usar(ocrTag, true);
+    if (fromName) return usar(fromName, true);
+    if (ocrTag) return usar(ocrTag, false);
 
     // Sem identificação: deixa Revisar e grava rascunho de memória
     if (fileObj._pendingMemory) {
@@ -3849,6 +3964,20 @@ const AnexosApp = {
     fileObj.tags = [];
     fileObj.status = 'Revisar';
     return '';
+  },
+
+  // 18/12/2026: "Ler documento" no cartão de um anexo (os baixados do Sienge não são lidos em massa).
+  async lerDocumento(fileId) {
+    const fileObj = (AnexosState.files || []).find((f) => String(f.id) === String(fileId));
+    if (!fileObj || !fileObj.file || fileObj._lendo) return;
+    fileObj._lendo = true;
+    fileObj.tags = [];
+    fileObj.targetCustomerIds = [];
+    fileObj.targetCustomerId = '';
+    fileObj._sugestaoMemoria = false;
+    try { await this.applyTagFromOcrOrName(fileObj, '', {}); } finally { fileObj._lendo = false; }
+    this.renderFilesList();
+    this.checkCanSend();
   },
 
   importarAnexosDoContrato(opts) {
@@ -4034,7 +4163,53 @@ const AnexosApp = {
       AnexosApp.renderFilesList();
       AnexosApp.checkCanSend();
       anexosPatchLoadingUi();
+      // 16/12/2026: depois de baixar tudo, lê os sem TAG um por vez (OCR) e pergunta "Acertei a tag?".
+      if (skipOcr) AnexosApp.ocrPendentesEmSegundoPlano();
     }).catch(() => {});
+  },
+
+  /**
+   * 16/12/2026: classifica sozinho os arquivos que ficaram sem TAG (importados do contrato sem OCR).
+   * Um arquivo por vez, com pausa entre eles, para não travar a aba. Para se o usuário trocar de lote.
+   * Se o usuário escolher a TAG enquanto o OCR roda, a escolha dele vale. Acertando, aparece "Acertei a tag?".
+   */
+  ocrPendentesEmSegundoPlano() {
+    if (this._ocrFilaRodando) return;
+    this._ocrFilaRodando = true;
+    const unidade = String(AnexosState.selectedUnidade || '');
+    const semTag = (x) => x && x.file && x.file.size > 0 && !(x.tags && x.tags.length) && !x._ocrTentado
+      && ['pdf', 'jpg', 'jpeg', 'png'].includes(String(x.ext || '').toLowerCase())
+      && /^Revisar$|^Identificando TAG/.test(String(x.status || ''));
+    const rodar = async () => {
+      try {
+        for (;;) {
+          if (String(AnexosState.selectedUnidade || '') !== unidade) break;
+          const f = AnexosState.files.find(semTag);
+          if (!f) break;
+          f._ocrTentado = true;
+          let tag = '';
+          try { tag = await this.runOcrOnFileObj(f); } catch (e) { console.warn('[Anexos] OCR em segundo plano', e); }
+          if (!AnexosState.files.includes(f)) continue;
+          if (f.tags && f.tags.length) {
+            this.evalFileStatus(f);
+          } else if (tag) {
+            f.tags = [tag];
+            f.status = 'Pronto';
+            anexosMarkAutoTagged(f, tag);
+            anexosAssignClientTarget(f, { autoDefault: true });
+          } else {
+            if (f._pendingMemory) anexosSaveTagMemory({ ...f._pendingMemory, originalName: f.originalName || '' });
+            f.status = 'Revisar';
+          }
+          this.renderFilesList();
+          this.checkCanSend();
+          await new Promise((r) => setTimeout(r, 150));
+        }
+      } finally {
+        this._ocrFilaRodando = false;
+      }
+    };
+    setTimeout(rodar, 300);
   },
 
   tagDestino(tag) {
@@ -4641,7 +4816,10 @@ const AnexosApp = {
               return `<span class="badge badge-warning" style="white-space:nowrap;">Não foi possível conferir o QR</span>`;
             })()}
             <span class="badge ${badgeClass}" style="white-space: nowrap; display: inline-block;">${f.status}</span>
+            ${f._anterior && f._anterior.decisao !== 'nada' && !f.sentOk ? `<div class="anexos-aviso-anterior" style="font-size:0.74rem;text-align:right;max-width:300px;border-radius:6px;padding:4px 8px;${f._anterior.decisao === 'bloquear' ? 'background:#fee2e2;color:#991b1b;' : (f._anterior.decisao === 'informar' ? 'background:#ecfdf5;color:#065f46;' : 'background:#fef3c7;color:#92400e;')}">${escTag(anexosTextoAnterior(f._anterior))}</div>` : ''}
+            ${(f._iaResumo || f._iaNome || f._iaErro) ? `<div style="font-size:0.72rem;color:${f._iaErro ? '#b45309' : '#475569'};text-align:right;max-width:260px;" title="O que a leitura do documento encontrou">${f._iaErro ? 'Não consegui ler: ' + escTag(f._iaErro) : 'Lido: ' + escTag(f._iaResumo || '') + (f._iaNome ? ' · titular: ' + escTag(f._iaNome) : '')}${f._sugestaoMemoria ? ' · TAG sugerida pela memória, confira' : ''}</div>` : ''}
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+              ${!f.sentOk && f.file && ['pdf', 'jpg', 'jpeg', 'png'].includes(String(f.ext || '').toLowerCase()) && f.status !== 'Processando' ? `<button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:0.72rem;height:auto;" onclick="AnexosApp.lerDocumento('${f.id}')" title="Ler o documento e sugerir a TAG e o cliente titular" ${f._lendo ? 'disabled' : ''}><i data-lucide="scan-text" style="width:13px;"></i> ${f._lendo ? 'Lendo…' : 'Ler documento'}</button>` : ''}
               ${isModal ? '' : `
               <div class="anexos-file-date">
                 <label style="font-size: 0.8rem; color: var(--color-text-muted); margin: 0; white-space: nowrap; align-self:flex-start;">Data Documento</label>
@@ -4748,6 +4926,8 @@ const AnexosApp = {
     file._tcdData = "";
     file._tcdRotulo = "";
     file._arquivoHash = "";
+    file._anteriorPronto = false;
+    file._anterior = null;
     if (file.tagFeedback === 'pending') file.tagFeedback = 'changed';
     this.evalFileStatus(file);
     this.renderFilesList();
@@ -4968,6 +5148,7 @@ const AnexosApp = {
     let hasTcdSemData = false;
     let hasTcdNaUnidade = false;
     let hasMissingTarget = false;
+    let comprovanteRepetido = false;
     const prontos = AnexosState.files.filter(f => f.status === 'Pronto' || f.status === 'Enviado' || isModal);
     const cessoes = prontos.filter(f => anexosTagEhCessao(f.tags));
     const comparaCessao = cessoes.length > 1;
@@ -5024,6 +5205,12 @@ const AnexosApp = {
           if (!ids.length) hasMissingTarget = true;
           ids.forEach(cid => {
             const uniqueKey = `${f.tags.join('-')}__${cid}`;
+            // 22/12/2026: comprovante de endereço/residência pode repetir (atualização de endereço do cliente).
+            if (anexosTagEhComprovanteEndereco(f.tags)) {
+              if (seenKeys.has(uniqueKey)) comprovanteRepetido = true;
+              seenKeys.add(uniqueKey);
+              return;
+            }
             if (seenKeys.has(uniqueKey)) hasDuplicates = true;
             seenKeys.add(uniqueKey);
           });
@@ -5035,6 +5222,15 @@ const AnexosApp = {
       }
     });
 
+    // 23/12/2026: documento enviado antes (arquivo, texto e assinatura).
+    let anteriorPendente = false, anteriorBloqueia = false, anteriorAvisos = 0;
+    if (!isModal) AnexosState.files.forEach((f) => {
+      if (f.status !== 'Pronto' || f.sentOk) return;
+      if (!f._anteriorPronto) { anexosConferirAnterior(f); anteriorPendente = true; return; }
+      const a = f._anterior;
+      if (a && a.decisao === 'bloquear') anteriorBloqueia = true;
+      else if (a && a.decisao === 'avisar') anteriorAvisos++;
+    });
     const needsTagConfirm = !isModal && AnexosState.files.some(anexosFileNeedsTagConfirm);
     const hasMissingLegalFileContent = isModal && AnexosState.files.some((f) => !anexosHasFileContent(f));
 
@@ -5042,6 +5238,8 @@ const AnexosApp = {
 
     const canSend = AnexosState.files.length > 0 && 
                     !hasDuplicates && 
+                    !anteriorPendente &&
+                    !anteriorBloqueia &&
                     !cessaoPendente &&
                     !tcdPendente &&
                     !hasTcdSemData &&
@@ -5059,7 +5257,15 @@ const AnexosApp = {
     if (canSend) {
       btn.removeAttribute('disabled');
       btn.innerHTML = `<i data-lucide="${isModal ? 'save' : 'send'}" style="width:20px"></i> ${isModal ? 'Enviar para Jurídico' : 'Enviar ' + AnexosState.files.filter(f => f.status === 'Pronto').length + ' para o Sienge'}`;
-      if (hint) hint.style.display = 'none';
+      if (hint) {
+        if (anteriorAvisos) {
+          hint.innerText = anteriorAvisos + ' arquivo(s) parecem já ter sido enviados antes. Confira se o anterior foi excluído no Sienge (aviso em cada arquivo).';
+          hint.style.display = 'block';
+        } else if (comprovanteRepetido) {
+          hint.innerText = 'Já há um comprovante de endereço deste cliente: o novo entra como atualização de endereço.';
+          hint.style.display = 'block';
+        } else hint.style.display = 'none';
+      }
       lucide.createIcons();
     } else {
       btn.setAttribute('disabled', 'true');
@@ -5073,6 +5279,10 @@ const AnexosApp = {
           hint.innerText = 'Preencha a data em todos os arquivos para enviar';
         } else if (hasMissingTarget) {
           hint.innerText = 'Selecione ao menos um cliente alvo para os documentos de Pessoa/Cliente';
+        } else if (anteriorPendente) {
+          hint.innerText = 'Conferindo documentos enviados antes (arquivo, texto e assinatura)...';
+        } else if (anteriorBloqueia) {
+          hint.innerText = 'O mesmo documento já está nos anexos do Sienge. Veja o aviso no arquivo.';
         } else if (cessaoPendente) {
           hint.innerText = 'Conferindo cedentes e cessionários das cessões...';
         } else if (tcdPendente) {
@@ -5151,9 +5361,11 @@ const AnexosApp = {
     else if (AnexosState.contexto === 'Cliente') msg += `\nDestino: Cliente ${idCliente}`;
     else msg += `\nOs destinos (Unidade ou Cliente) serão definidos automaticamente pelas TAGs selecionadas.`;
 
-    if (confirm(msg + `\nDeseja continuar?`)) {
-      this.iniciarUploadSequencial();
-    }
+    // 23/12/2026: documentos enviados antes: a pessoa confirma que conferiu a exclusão do anterior no Sienge.
+    const avisos = filesToSend.filter((f) => f._anterior && f._anterior.decisao === 'avisar').map((f) => '• ' + anexosTextoAnterior(f._anterior));
+    if (avisos.length) msg += `\n\nAtenção, documento(s) enviado(s) antes:\n${avisos.join('\n')}\n\nConfirme que o anterior foi excluído no Sienge (ou que não é duplicado).`;
+    const perguntar = typeof window.mouraConfirm === 'function' ? window.mouraConfirm : (m) => Promise.resolve(confirm(m));
+    Promise.resolve(perguntar(msg + `\nDeseja continuar?`)).then((ok) => { if (ok) this.iniciarUploadSequencial(); });
   },
 
   cancelarUpload() {
@@ -5408,8 +5620,8 @@ const AnexosApp = {
             }
           };
 
-          xhr.onload = () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
+          const tratarResposta = (alvo) => {
+            if (alvo.status >= 200 && alvo.status < 300) {
               sentFiles++;
               const summaryEl = document.getElementById('upload-summary');
               let custName = '';
@@ -5450,14 +5662,33 @@ const AnexosApp = {
                     costCenterId: cc,
                     contractId: AnexosState.activeContract && AnexosState.activeContract.id,
                     contractNumber: AnexosState.activeContract && AnexosState.activeContract.contractNumber,
-                    httpStatus: xhr.status
+                    httpStatus: alvo.status
                   }
                 });
               }
               resolve();
             } else {
-              reject(new Error(anexosMensagemErroXhr(xhr)));
+              reject(new Error(anexosMensagemErroXhr(alvo)));
             }
+          };
+          // 23/12/2026: 403 em texto puro com código gru1::… é a Vercel barrando o envio antes do Integra
+          // (o arquivo no corpo da requisição foi tomado como suspeito). Reenvia pelo armazenamento temporário,
+          // que manda só o link do arquivo; o /api/sienge-upload leva ao Sienge.
+          xhr.onload = () => {
+            if (!grande && xhr.status === 403 && anexosBarradoNaVercel(xhr.responseText)) {
+              const st = document.getElementById('upload-status-text');
+              if (st) st.innerText = 'A Vercel barrou o envio direto. Reenviando por outro caminho...';
+              anexosEnviarPeloStorage(apiUrl, fileBlob, multipart.fileName, (t) => { if (st) st.innerText = t; })
+                .then(async (res) => {
+                  if (res.ok) { tratarResposta({ status: res.status }); return; }
+                  let msg = '';
+                  try { const j = await res.json(); msg = j.error || j.clientMessage || j.developerMessage || ''; } catch (e) {}
+                  reject(new Error(`A Vercel barrou o envio (${anexosCodigoVercel(xhr.responseText)}) e o reenvio pelo armazenamento falhou: HTTP ${res.status}${msg ? ' - ' + msg : ''}`));
+                })
+                .catch((e) => reject(new Error(`A Vercel barrou o envio (${anexosCodigoVercel(xhr.responseText)}) e o reenvio pelo armazenamento falhou: ${(e && e.message) || e}`)));
+              return;
+            }
+            tratarResposta(xhr);
           };
 
           xhr.onerror = () => reject(new Error("Erro de Rede"));
@@ -5480,7 +5711,10 @@ const AnexosApp = {
             description: descricaoSienge,
             fileName: nomeFinalArquivo,
             sentAt: new Date().toISOString(),
-            sentBy: (window.AppState && AppState.user && (AppState.user.email || AppState.user.name)) || '',
+            sentBy: (window.AppState && ((AppState.user && (AppState.user.email || AppState.user.name)) || (AppState.currentUser && (AppState.currentUser.name || AppState.currentUser.email)))) || '',
+            hash: (fileObj._imp && fileObj._imp.hash) || fileObj._arquivoHash || '',
+            amostra: (fileObj._imp && fileObj._imp.amostra) || [],
+            assinado: fileObj._imp ? fileObj._imp.assinado : null,
             _file: (ehTermo && !fileObj._copiaTermoFeita) ? fileBlob : null
           });
           if (ehTermo) fileObj._copiaTermoFeita = true;
@@ -5710,15 +5944,7 @@ window.anexosUploadCustomerAttachment = async function(customerId, file, tagLabe
   const auth = (typeof getBasicAuthHeader === "function") ? getBasicAuthHeader() : "";
   const res = multipart.body.length > ANEXOS_LIMITE_PROXY
     ? await anexosEnviarPeloStorage(apiUrl, file, multipart.fileName)
-    : await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        Authorization: auth,
-        Accept: "application/json",
-        "Content-Type": multipart.contentType
-      },
-      body: multipart.body
-    });
+    : await anexosPostarDireto(apiUrl, file, multipart, auth);
   if (!res.ok) {
     const erroHttp = await anexosMensagemErroHttp(res);
     if (typeof window.logCrmAudit === "function") {
@@ -5760,6 +5986,8 @@ window.anexosResolveTagName = async function(preferred) {
     .map((s) => String(s || "").trim())
     .filter(Boolean);
   if (!wants.length) return "DOC";
+  // 21/12/2026: nome fixo ("=NOME"): sobe exatamente assim, sem procurar parecido na lista de tags do Sienge.
+  if (wants[0].charAt(0) === "=") return wants[0].slice(1).trim() || "DOC";
   try {
     if ((!AnexosState.tagsAtivas || !AnexosState.tagsAtivas.length) && window.AnexosApp && typeof AnexosApp.loadTagsAtivas === "function") {
       await AnexosApp.loadTagsAtivas();
@@ -5780,6 +6008,18 @@ window.anexosResolveTagName = async function(preferred) {
     if (hit && hit.name) return String(hit.name).trim();
   }
   return wants[0];
+};
+
+/* 21/12/2026: nome do anexo da certidão da prefeitura na unidade. Antes as dicas "CND..." casavam por aproximação
+   com outra tag do Sienge ("CND ADMINISTRADORA"). Negativa sobe como CND IPTU (tag do Sienge); positiva (ou positiva com efeito
+   de negativa) como CPD IPTU. Sem a leitura do arquivo, lê o PDF (FollowupCndApp.classificarArquivo). */
+window.tagCndPrefeitura = async function(file, classe) {
+  let c = classe || null;
+  if (!c && file && window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function") {
+    try { c = await FollowupCndApp.classificarArquivo(file); } catch (e) { c = null; }
+  }
+  const t = c && c.tipo;
+  return [t === "cpd" || t === "cpen" ? "=CPD IPTU" : "=CND IPTU"];
 };
 
 async function anexosFindSiengeUnitId(sale, costCenterId, unitName) {
@@ -5851,6 +6091,137 @@ async function anexosMapaTemArquivo(cc, contractId, tag, fileName) {
   return !!(rec && rec.fileName && anexosFoldTag(rec.fileName) === nome);
 }
 
+/* 23/12/2026: documento enviado antes, reconhecido pelo arquivo, pelo texto e pela assinatura (js/cobranca/anexos-duplicidade.js).
+   TIME e SUPERVISOR RELACIONAMENTO (podem excluir anexos da unidade no Sienge) só recebem o alerta para conferir se o
+   anterior foi excluído; para os demais, o mesmo documento que ainda está no Sienge bloqueia. Só lê o Sienge. */
+function anexosPerfilAtual() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  const rec = typeof window.findCrmRegisteredUser === 'function' ? window.findCrmRegisteredUser(u) : null;
+  return String((rec && (rec.profile_name || rec.perfil)) || u.profile_name || u.perfil || u.profile || '');
+}
+function anexosEhRelacionamento() {
+  return !!(window.AnexosDup && window.AnexosDup.ehRelacionamento(anexosPerfilAtual()));
+}
+async function anexosImpressaoDeBytes(buf, ext, textoExtra) {
+  const D = window.AnexosDup;
+  if (!D || !buf) return null;
+  const pdf = String(ext || '').toLowerCase() === 'pdf';
+  let hash = '';
+  try { hash = await AnexosApp.sha256Arquivo(buf); } catch (e) {}
+  let texto = String(textoExtra || '');
+  if (pdf) { try { texto = (await anexosTextoPdf(buf, 6)) || texto; } catch (e) {} }
+  let bytesLatin1 = '';
+  if (pdf) {
+    // o campo de assinatura costuma estar no fim do PDF; lê o começo e o fim
+    const pedaco = (a, b) => { let t = ''; for (let i = a; i < b; i++) t += String.fromCharCode(buf[i]); return t; };
+    const n = buf.length;
+    bytesLatin1 = pedaco(0, Math.min(n, 200000)) + (n > 200000 ? pedaco(Math.max(200000, n - 400000), n) : '');
+  }
+  return { hash, amostra: D.amostraTexto(texto), assinado: D.assinado({ pdf, texto, bytesLatin1 }) };
+}
+async function anexosImpressaoArquivo(f) {
+  if (f._imp !== undefined) return f._imp;
+  if (!f.file || !f.file.size) { f._imp = null; return null; }
+  const buf = new Uint8Array(await f.file.arrayBuffer());
+  f._imp = await anexosImpressaoDeBytes(buf, f.ext, f._iaResumo || '');
+  return f._imp;
+}
+async function anexosImpressaoDoSienge(att) {
+  const id = anexosAttId(att);
+  if (!id) return null;
+  AnexosState._impSienge = AnexosState._impSienge || {};
+  if (AnexosState._impSienge[id] !== undefined) return AnexosState._impSienge[id];
+  let url = '';
+  if (att.isCustomerAttachment && att.customerId) url = `/sienge-proxy/customers/${encodeURIComponent(att.customerId)}/attachments/${encodeURIComponent(id)}/file`;
+  else if (att.isUnitAttachment) url = `/sienge-proxy/units/${encodeURIComponent(att.unitId || AnexosState.selectedUnidade)}/attachments/${encodeURIComponent(id)}/file`;
+  else if (AnexosState.activeContract && AnexosState.activeContract.id) url = `/sienge-proxy/sales-contracts/${encodeURIComponent(AnexosState.activeContract.id)}/attachments/${encodeURIComponent(id)}`;
+  let imp = null;
+  try {
+    const r = await fetch(anexosApiUrl(url), { headers: { Authorization: typeof getBasicAuthHeader === 'function' ? getBasicAuthHeader() : '' } });
+    const tipo = String(r.headers.get('content-type') || '');
+    if (r.ok && !/json|text\/html/i.test(tipo)) {
+      const nome = String(att.name || att.fileName || att.filename || '');
+      const ext = (nome.match(/\.([a-z0-9]{2,4})$/i) || [])[1] || (/pdf/i.test(tipo) ? 'pdf' : '');
+      imp = await anexosImpressaoDeBytes(new Uint8Array(await r.arrayBuffer()), ext, '');
+    }
+  } catch (e) { imp = null; }
+  AnexosState._impSienge[id] = imp;
+  return imp;
+}
+function anexosTagChave(f) {
+  return String((f && f.tags && f.tags[0]) || '').toUpperCase().split('-')[0].trim();
+}
+function anexosNoSiengeComTag(tagChave) {
+  const alvo = anexosFoldTag(tagChave);
+  if (!alvo) return [];
+  return (AnexosState.contractAttachments || []).filter((a) => {
+    const blob = anexosFoldTag(String(a.name || a.fileName || a.filename || '') + ' ' + String(a.description || ''));
+    return blob.indexOf(alvo) >= 0;
+  });
+}
+const ANEXOS_PESO_RESULTADO = { 'igual': 5, 'mesmo-texto': 4, 'versao-sem-assinatura': 3, 'diferente': 2, 'sem-leitura': 1, 'versao-assinada': 0 };
+async function anexosConferirAnterior(f) {
+  if (!f || f._anteriorLendo || f._anteriorPronto) return;
+  if (anexosTagEhTcd(f.tags) || anexosTagEhCessao(f.tags)) { f._anteriorPronto = true; return; }
+  const tagChave = anexosTagChave(f);
+  if (!tagChave || tagChave === 'DOC') { f._anteriorPronto = true; return; }
+  f._anteriorLendo = true;
+  try {
+    const novo = await anexosImpressaoArquivo(f);
+    const achados = [];
+    // 1) enviado antes pelo Integra (contrato + TAG), ainda no Sienge ou não
+    const contrato = AnexosState.activeContract && AnexosState.activeContract.id;
+    let byKey = AnexosState.mapaEnvios;
+    if ((!byKey || !Object.keys(byKey).length) && AnexosState.cc) { try { byKey = await anexosLoadMapaEnvios(AnexosState.cc); } catch (e) { byKey = {}; } }
+    const rec = contrato && byKey ? byKey[anexosEnvioKey(contrato, tagChave)] : null;
+    const noSienge = anexosNoSiengeComTag(tagChave);
+    if (rec) {
+      const nome = anexosFoldTag(rec.fileName);
+      const ainda = noSienge.some((a) => anexosFoldTag(a.name || a.fileName || a.filename) === nome);
+      achados.push({ onde: 'integra', quando: rec.sentAt, por: rec.sentBy || '', nome: rec.fileName || '', aindaNoSienge: ainda,
+        resultado: rec.hash || (rec.amostra && rec.amostra.length) ? AnexosDup.comparar(novo, rec) : 'sem-leitura' });
+    }
+    // 2) o que ainda está no Sienge com a mesma TAG (no máximo 3 lidos)
+    for (const att of noSienge.slice(0, 3)) {
+      const imp = await anexosImpressaoDoSienge(att);
+      achados.push({ onde: 'sienge', quando: att.createdAt || att.date || att.uploadDate || '', por: '', nome: String(att.name || att.fileName || ''), aindaNoSienge: true,
+        resultado: imp ? AnexosDup.comparar(novo, imp) : 'sem-leitura' });
+    }
+    // Conteúdo diferente só avisa quando é o envio anterior da mesma TAG no contrato e o destino é a unidade.
+    // Nos anexos do Sienge (ex.: RG do cônjuge) e no comprovante de endereço, só conta o mesmo documento.
+    const tagObj = (AnexosState.tagsAtivas || []).find((t) => t.name === f.tags[0]);
+    const doCliente = !!(tagObj && tagObj.destino === 'Cliente');
+    const mesmo = (a) => a.resultado === 'igual' || a.resultado === 'mesmo-texto' || a.resultado === 'versao-assinada' || a.resultado === 'versao-sem-assinatura';
+    const lista = achados.filter((a) => mesmo(a) || (a.onde === 'integra' && !doCliente && !anexosTagEhComprovanteEndereco(f.tags)));
+    lista.sort((a, b) => (ANEXOS_PESO_RESULTADO[b.resultado] || 0) - (ANEXOS_PESO_RESULTADO[a.resultado] || 0) || (b.aindaNoSienge ? 1 : 0) - (a.aindaNoSienge ? 1 : 0));
+    f._anterior = lista[0] || null;
+    if (f._anterior) {
+      f._anterior.tag = tagChave;
+      f._anterior.decisao = AnexosDup.decisao({ resultado: f._anterior.resultado, relacionamento: anexosEhRelacionamento(), aindaNoSienge: f._anterior.aindaNoSienge });
+    }
+  } catch (e) {
+    console.warn('[Anexos] conferência de documento enviado antes', e);
+    f._anterior = null;
+  } finally {
+    f._anteriorLendo = false;
+    f._anteriorPronto = true;
+    if (window.AnexosApp) { try { AnexosApp.renderFilesList(); AnexosApp.checkCanSend(); } catch (e) {} }
+  }
+}
+function anexosTextoAnterior(a) {
+  if (!a) return '';
+  const br = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+  const como = { 'igual': 'arquivo igual', 'mesmo-texto': 'mesmo conteúdo (texto igual)', 'versao-sem-assinatura': 'mesmo texto, mas o anterior estava assinado e este não',
+    'diferente': 'mesma TAG, conteúdo diferente', 'sem-leitura': 'mesma TAG (não consegui ler o conteúdo)', 'versao-assinada': 'versão assinada do documento enviado antes' }[a.resultado] || a.resultado;
+  const quem = a.onde === 'integra'
+    ? 'Enviado antes pelo Integra' + (a.quando ? ' em ' + br(a.quando) : '') + (a.por ? ' por ' + a.por : '')
+    : 'Está nos anexos do Sienge' + (a.quando ? ' desde ' + br(a.quando) : '');
+  const situacao = a.onde === 'integra' ? (a.aindaNoSienge ? ' · ainda aparece no Sienge' : ' · não aparece mais no Sienge (excluído?)') : '';
+  if (a.decisao === 'informar') return `${a.tag}: ${como}. ${quem}.`;
+  if (a.decisao === 'bloquear') return `${a.tag}: ${como}. ${quem}${situacao}. O mesmo documento já está no Sienge: não envie de novo.`;
+  return `Identifiquei um documento enviado antes · ${a.tag}: ${como}. ${quem}${situacao}. Confira se o anterior foi excluído no Sienge para não ficar duplicado.`;
+}
+
 /* "enviar" reserva o nome. "ja" não pode postar, e quem chamou não solta a reserva. */
 async function anexosReservarEnvioUnidade(unitId, fileName, ctx) {
   const chave = anexosChaveEnvioUnidade(unitId, fileName);
@@ -5859,7 +6230,7 @@ async function anexosReservarEnvioUnidade(unitId, fileName, ctx) {
   const o = ctx || {};
   const tem = await anexosUnidadeTemArquivo(unitId, fileName);
   if (tem === "sim") return "ja";
-  if (tem === "nao") return "enviar";
+  if (tem === "nao" || tem === "vazio") return "enviar"; // 23/12/2026: unidade vazia (anexo excluído no Sienge) envia
   const noMapa = await anexosMapaTemArquivo(o.costCenterId, o.contractId, o.tag, fileName);
   if (noMapa) return "ja";
   return "enviar";
@@ -5868,6 +6239,70 @@ async function anexosReservarEnvioUnidade(unitId, fileName, ctx) {
 function anexosSoltarEnvioUnidade(unitId, fileName) {
   anexosEnvioUnidade.delete(anexosChaveEnvioUnidade(unitId, fileName));
 }
+
+/* 17/12/2026: abre no Integra um arquivo que está na unidade do Sienge (ex.: Financiamento › Documentos gerados e anexados),
+   sem precisar entrar no Sienge. Acha o anexo pelo nome do arquivo na lista da unidade e baixa pelo proxy (só leitura).
+   opts: { unitId?, sale?, costCenterId?, unitName?, fileName, janela? } → abre numa aba nova. */
+window.anexosAbrirArquivoDaUnidade = async function(opts) {
+  const o = opts || {};
+  const janela = o.janela || window.open("", "_blank");
+  const fechar = (msg) => { try { if (janela) janela.close(); } catch (e) {} if (msg) alert(msg); return false; };
+  try {
+    if (janela) { try { janela.document.write('<p style="font-family:sans-serif;padding:24px;color:#105436">Abrindo o arquivo da unidade…</p>'); } catch (e) {} }
+    let unitId = String(o.unitId || "").trim();
+    if (!unitId) {
+      const cc = String(o.costCenterId || "").trim(), un = String(o.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim();
+      if (!cc || !un) return fechar("Não identifiquei a unidade deste arquivo.");
+      unitId = String(await anexosFindSiengeUnitId(o.sale || {}, cc, un) || "");
+    }
+    if (!unitId) return fechar("Não achei a unidade no Sienge.");
+    const auth = (typeof getBasicAuthHeader === "function") ? getBasicAuthHeader() : "";
+    const lr = await fetch(anexosApiUrl("/sienge-proxy/units/" + encodeURIComponent(unitId) + "/attachments?limit=200&offset=0"), { headers: { Authorization: auth, Accept: "application/json" }, cache: "no-store" });
+    if (!lr.ok) return fechar("Não consegui ler os anexos da unidade no Sienge (" + lr.status + ").");
+    const data = await lr.json();
+    const rows = Array.isArray(data) ? data : (data.results || data.data || data.attachments || []);
+    const nomeDe = (a) => anexosFoldTag(a && (a.name || a.fileName || a.filename));
+    const alvo = anexosFoldTag(o.fileName);
+    const semExt = (x) => x.replace(/\.[a-z0-9]{2,4}$/, "");
+    const att = (rows || []).find((a) => nomeDe(a) === alvo)
+      || (rows || []).find((a) => semExt(nomeDe(a)) === semExt(alvo))
+      || (rows || []).find((a) => alvo && (nomeDe(a).includes(semExt(alvo)) || semExt(alvo).includes(semExt(nomeDe(a))) && semExt(nomeDe(a)).length > 10));
+    const attId = anexosAttId(att);
+    if (!attId) return fechar("O arquivo não está mais na unidade do Sienge.");
+    const base = anexosApiUrl("/sienge-proxy/units/" + encodeURIComponent(unitId) + "/attachments/" + encodeURIComponent(attId));
+    let res = null;
+    for (const url of [base + "/file", base]) {
+      try { const r = await fetch(url, { headers: { Authorization: auth } }); if (r.ok) { res = r; break; } } catch (e) {}
+    }
+    if (!res) return fechar("Não consegui baixar o arquivo do Sienge.");
+    const blob = await res.blob();
+    const ctype = String(res.headers.get("content-type") || blob.type || "");
+    if (/json|text\/html/i.test(ctype) && blob.size < 5000) return fechar("O Sienge não devolveu o arquivo.");
+    const nome = String((att && (att.name || att.fileName)) || o.fileName || "arquivo");
+    const tipo = /\.pdf$/i.test(nome) ? "application/pdf" : /\.(jpe?g)$/i.test(nome) ? "image/jpeg" : /\.png$/i.test(nome) ? "image/png" : (blob.type || "application/octet-stream");
+    const url = URL.createObjectURL(new Blob([blob], { type: tipo }));
+    if (janela) janela.location.href = url; else window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    return true;
+  } catch (e) {
+    return fechar((e && e.message) || "Não foi possível abrir o arquivo.");
+  }
+};
+
+/* 21/12/2026: nome padrão do arquivo na unidade (Assistente de Anexos): "CC UNIDADE - TAG dd.mm.aaaa.ext".
+   Usado no envio ao Sienge e no botão "Baixar PDF" da janela de documento. */
+window.anexosNomePadraoArquivo = function(o) {
+  const x = o || {};
+  const cc = String(x.costCenterId || "").trim();
+  const unidade = String(x.unitName || "").replace(/^Quadra-Lote:\s*/i, "").replace(/-/g, " ").trim();
+  const tag = String(x.tag || "DOC").replace(/[\\/]+/g, " ").trim();
+  const iso = String(x.dateIso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const hoje = new Date();
+  const data = iso ? `${iso[3]}.${iso[2]}.${iso[1]}` : `${String(hoje.getDate()).padStart(2, "0")}.${String(hoje.getMonth() + 1).padStart(2, "0")}.${hoje.getFullYear()}`;
+  const ext = String(x.ext || "pdf").toLowerCase();
+  const base = [cc, unidade].filter(Boolean).join(" ");
+  return anexosSafeFileName(`${base ? base + " - " : ""}${tag} ${data}.${ext}`);
+};
 
 window.anexosUploadUnitAttachment = async function(opts) {
   const o = opts || {};
@@ -5907,10 +6342,11 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const dataSuffix = ` ${d}.${m}.${y}`;
   const extRaw = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : (file.type === "application/pdf" ? "pdf" : "pdf");
   const extFinal = String(extRaw || "pdf").toLowerCase() === "jpeg" ? "jpg" : String(extRaw || "pdf").toLowerCase();
-  const unitNameStr = String(unitName).replace(/-/g, " ");
-  const nomeOriginal = context === "financiamento" ? String(file.name || "").replace(/\.[^.]+$/, "").trim() : "";
-  const tagArquivo = nomeOriginal ? `${tag} - ${nomeOriginal}` : tag;
-  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tagArquivo}${dataSuffix}.${extFinal}`);
+  // 21/12/2026: nome no padrão do Assistente de Anexos (sem o nome original/cliente). Vários arquivos da mesma tag no
+  // mesmo envio ganham " (2)", " (3)" para não serem tomados como repetidos.
+  const seq = Number(o.sequencia) || 0;
+  const tagArquivo = seq >= 2 ? `${tag} (${seq})` : tag;
+  const nomeFinalArquivo = window.anexosNomePadraoArquivo({ costCenterId: cc, unitName: unitName, tag: tagArquivo, dateIso: `${y}-${m}-${d}`, ext: extFinal });
   const descricaoSienge = `${dataIsoDot} - ${tag}`.replace(/\s+/g, " ").trim();
   const apiUrl = anexosApiUrl(`/sienge-proxy/units/${encodeURIComponent(siengeUnitId)}/attachments?description=${encodeURIComponent(descricaoSienge)}`);
   const reserva = await anexosReservarEnvioUnidade(siengeUnitId, nomeFinalArquivo, {
@@ -5927,15 +6363,7 @@ window.anexosUploadUnitAttachment = async function(opts) {
     const multipart = await anexosMultipartBody(file, nomeFinalArquivo);
     res = multipart.body.length > ANEXOS_LIMITE_PROXY
       ? await anexosEnviarPeloStorage(apiUrl, file, multipart.fileName)
-      : await fetch(apiUrl, {
-        method: "POST",
-        headers: {
-          Authorization: auth,
-          Accept: "application/json",
-          "Content-Type": multipart.contentType
-        },
-        body: multipart.body
-      });
+      : await anexosPostarDireto(apiUrl, file, multipart, auth);
   } catch (eRede) {
     anexosSoltarEnvioUnidade(siengeUnitId, nomeFinalArquivo);
     throw eRede;

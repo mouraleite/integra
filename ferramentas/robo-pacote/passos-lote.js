@@ -36,8 +36,13 @@ async function quadro(page, teste, ms = 30000) {
 }
 
 // Avisos do Sienge (alert/confirm) são aceitos e guardados para aparecer no log e no erro.
+// Um ouvinte só por página: antes cada lote somava mais um e todos tentavam aceitar o mesmo aviso.
+const avisosDaPagina = new WeakMap();
 function vigiarAvisos(page) {
-  const avisos = [];
+  let avisos = avisosDaPagina.get(page);
+  if (avisos) return avisos;
+  avisos = [];
+  avisosDaPagina.set(page, avisos);
   page.on("dialog", (d) => {
     avisos.push(d.message().replace(/\s+/g, " ").trim());
     d.accept().catch(() => {});
@@ -46,8 +51,10 @@ function vigiarAvisos(page) {
 }
 
 // Clica num botão que recarrega o quadro e espera a página nova terminar de carregar.
+// Se o Sienge trocar o quadro por um novo (mesmo endereço), o novo carregado também vale. Devolve o quadro pronto.
 async function clicarERecarregar(page, frame, seletor, avisos, ms = 60000) {
   const antes = avisos.length;
+  const base = String(frame.url() || "").split("?")[0];
   await frame.evaluate(() => { window.__roboAntes = 1; });
   await frame.locator(seletor).filter({ visible: true }).first().click();
   const fim = Date.now() + ms;
@@ -55,7 +62,11 @@ async function clicarERecarregar(page, frame, seletor, avisos, ms = 60000) {
   while (Date.now() < fim) {
     await page.waitForTimeout(500);
     const pronto = await frame.evaluate(() => !window.__roboAntes && document.readyState === "complete").catch(() => false);
-    if (pronto) return;
+    if (pronto) return frame;
+    if (frame.isDetached() && base) {
+      const novo = page.frames().find((x) => x !== frame && String(x.url() || "").split("?")[0] === base);
+      if (novo && (await novo.evaluate(() => !window.__roboAntes && document.readyState === "complete").catch(() => false))) return novo;
+    }
     if (avisos.length > antes && !avisoEm) avisoEm = Date.now();
     if (avisoEm && Date.now() - avisoEm > 6000) throw new Error("O Sienge avisou: " + avisos.slice(antes).join(" | "));
   }
@@ -139,7 +150,13 @@ async function botaoLimpar(frame) {
 // Limpa filtros e a grade na mesma tela. Não reabre o Sienge nem a página 1806.
 async function limparTela(page, frame) {
   const botao = await botaoLimpar(frame);
-  if (!botao) throw new Error("Não achei o botão Limpar em Programações de Pagamento.");
+  if (!botao) {
+    // Sem o Limpar: volta à Programação só pelo endereço interno (não recarrega a página, não perde o login).
+    await page.evaluate((h) => { window.location.hash = h; }, "#/common/page/1806").catch(() => {});
+    const novo = await quadro(page, (u) => /gridPagtoEscProgPagamento\.do/.test(u), 20000);
+    if (!novo) throw new Error("Não achei o botão Limpar em Programações de Pagamento.");
+    return novo;
+  }
   await frame.evaluate(() => { window.__roboAntes = 1; }).catch(() => {});
   await botao.click();
   const fim = Date.now() + 8000;
@@ -215,7 +232,7 @@ module.exports = {
     log(`Conta de pagamento: ${await valorDe(frame, "entity.lote.contaCorrente.contaCorrentePK.nuConta")} ${nomeConta}`);
 
     log("Consultando as parcelas");
-    await clicarERecarregar(page, frame, 'input[name="btFiltrar"]', avisos);
+    frame = await clicarERecarregar(page, frame, 'input[name="btFiltrar"]', avisos);
 
     const linhas = await frame.evaluate(() => [...document.querySelectorAll('input[type="checkbox"][name$=".flSelecionar"]')].map((cb) => {
       const tr = cb.closest("tr");
@@ -267,20 +284,32 @@ module.exports = {
 
     log(`Salvando o lote (${moeda(total)})`);
     const antes = avisos.length;
-    await clicarERecarregar(page, frame, 'input[name="btSalvar"]', avisos, 120000);
-    const texto = await frame.evaluate(() => document.body.innerText || "");
-    const m = texto.match(/lote de pagamento escritural n[úu]mero\s+(\d+)/i);
+    frame = await clicarERecarregar(page, frame, 'input[name="btSalvar"]', avisos, 120000);
+    // A confirmação pode vir num quadro novo da Programação: procura em todos por até 20 s.
+    const reNumero = /lote de pagamento escritural n[úu]mero\s+(\d+)/i;
+    let texto = "";
+    let m = null;
+    const fimConf = Date.now() + 20000;
+    while (!m && Date.now() < fimConf) {
+      const quadros = [frame].concat(page.frames().filter((x) => x !== frame && ehProgramacao(x.url())));
+      for (const q of quadros) {
+        const t = await q.evaluate(() => document.body.innerText || "").catch(() => "");
+        if (q === frame || !texto) texto = t || texto;
+        const achou = t.match(reNumero);
+        if (achou) { m = achou; frame = q; break; }
+      }
+      if (!m) await page.waitForTimeout(700);
+    }
     if (!m) {
       const msg = (avisos.slice(antes).join(" ") + " " + texto.slice(0, 400)).replace(/\s+/g, " ").trim();
       throw new Error("O Sienge não confirmou a criação do lote. Confira em Programações de Pagamento antes de tentar de novo. " + msg);
     }
     if (avisos.length > antes) log("Avisos do Sienge: " + avisos.slice(antes).join(" | "));
     log(`Gerado lote de pagamento escritural nº ${m[1]}`);
-    const frameLimpo = await quadro(page, ehProgramacao, 8000);
-    if (frameLimpo) {
-      log("Limpando a tela para o próximo lote");
-      await limparTela(page, frameLimpo).catch((e) => log(e.message));
-    }
+    // Salvou: clica em Limpar e fica na Programação de Pagamento, pronta para o próximo lote.
+    const frameLimpo = (await quadro(page, ehProgramacao, 8000)) || frame;
+    log("Limpando a tela para o próximo lote");
+    await limparTela(page, frameLimpo).catch((e) => log(e.message));
     return { numeroSienge: m[1] };
   },
 

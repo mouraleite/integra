@@ -73,5 +73,5 @@ Nessa branch o `vercel.json` está sem `crons`, para as rotinas diárias não ro
 Plano: `docs/MIGRACAO_SUPABASE.md`.
 
 ## Cópias antigas de deploy
-- `arquivo/legado/deploy_vercel.bat` — substituído por `deploy.bat`
-- `arquivo/legado/deploy_vercel_direto.bat` — substituído por `deploy_emergencia.bat`
+Os antigos `deploy_vercel.bat` (substituído por `deploy.bat`) e `deploy_vercel_direto.bat` (substituído por
+`deploy_emergencia.bat`) saíram do repositório em 15/12/2026 e continuam no histórico do Git.

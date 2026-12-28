@@ -893,7 +893,7 @@ const FiscalApp = {
       <label class="fim-chk"><input id="fim-fin-pis" type="checkbox" ${a.financNoPis ? "checked" : ""}> Aplicações financeiras entram na base do PIS e da COFINS</label>
       <p class="fim-muted">IRPJ e CSLL: janeiro a março pagam em abril, abril a junho em julho, julho a setembro em outubro, outubro a dezembro em janeiro. Fora desses meses a tela mostra a provisão do mês.</p>
       <div class="fim-pop-acoes">
-        <button type="button" class="btn btn-cancel" onclick="FiscalApp.fecharAliquotas()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="FiscalApp.fecharAliquotas()">Cancelar</button>
         <button type="button" class="btn btn-outline" onclick="FiscalApp.restaurarAliquotas()">Restaurar padrão</button>
         <button type="button" class="btn btn-primary" onclick="FiscalApp.salvarAliquotas()">Salvar</button>
       </div>

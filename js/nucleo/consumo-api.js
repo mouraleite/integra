@@ -90,7 +90,33 @@ const ConsumoApiApp = {
       .capi-total { font-weight: 800; }
       .capi-empty { padding: 16px; color: #94a3b8; text-align: center; }
       .capi-note { margin: 8px 0 0; font-size: 0.75rem; color: #94a3b8; }
+      .capi-barra { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #e2e8f0; }
+      .capi-barra input { max-width: 300px; height: 36px; }
+      .capi-chips { display: flex; gap: 6px; }
+      .capi-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 4px 12px; font-size: .78rem; font-weight: 700; color: #334155; cursor: pointer; }
+      .capi-chip.on { background: #105436; border-color: #105436; color: #fff; }
+      .capi-conta { margin-left: auto; font-size: .78rem; color: #64748b; font-weight: 600; }
+      .capi-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .capi-nome { font-weight: 700; color: #0f172a; }
+      .capi-t .capi-path { margin-top: 2px; font-size: .7rem; color: #64748b; word-break: normal; }
+      .capi-tot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+      .capi-tot small { color: #64748b; min-width: 42px; text-align: right; }
+      .capi-bar { flex: 1; max-width: 90px; height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+      .capi-bar i { display: block; height: 100%; background: #1b8253; border-radius: 999px; }
+      .capi-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+      .capi-top .capi-ell { min-width: 0; }
+      .capi-mais { color: #64748b; white-space: nowrap; }
+      .capi-row.on td { background: #ecfdf5; }
+      .capi-det td { background: #f8fafc; padding: 12px 16px !important; }
+      .capi-det-g { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+      .capi-lista h5 { margin: 0 0 6px; font-size: .78rem; color: #105436; text-transform: uppercase; letter-spacing: .03em; }
+      .capi-lista h5 small { color: #64748b; font-weight: 600; }
+      .capi-li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 56px; gap: 8px; align-items: center; padding: 3px 0; font-size: .8rem; }
+      .capi-li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .capi-li b { text-align: right; font-variant-numeric: tabular-nums; }
+      .capi-li .capi-bar { max-width: none; }
       @media (max-width: 900px) {
+        .capi-det-g { grid-template-columns: 1fr; }
         .capi-kpis, .capi-grid { grid-template-columns: 1fr; }
       }
     `;
@@ -179,31 +205,14 @@ const ConsumoApiApp = {
       </tr>`;
     }).join("");
 
-    const apiRows = apis.map((a) => {
-      const quemTxt = quemDe(a).map((q) => q.label + " " + this.fmt(q.total)).join(" · ");
-      return `<tr class="capi-api">
-        <td>
-          <div class="capi-path">${this.esc(a.key.replace(/__/g, "/"))}</div>
-          ${quemTxt ? `<div class="capi-sub">Quem chamou · ${this.esc(quemTxt)}</div>` : ""}
-        </td>
-        <td>${tipoBadge(a.rest, a.bulk)}</td>
-        <td>${telasHtml(a)}</td>
-        <td class="capi-num">${this.fmt(a.rest)}</td>
-        <td class="capi-num">${this.fmt(a.bulk)}</td>
-        <td class="capi-num capi-total">${this.fmt(a.total)}</td>
-      </tr>`;
-    }).join("");
-
-    const semApi = `<tr><td class="capi-empty" colspan="6">${total ? "Detalhamento antigo sem caminho da API. Novas chamadas passam a aparecer aqui." : "Nenhuma chamada neste dia."}</td></tr>`;
-    const quemDia = users.length ? `<tr class="capi-split"><td colspan="6">Quem chamou</td></tr>` + users.map((u) => `<tr class="capi-who">
-      <td>${this.esc(u.label)}</td>
-      <td><span class="capi-badge ${u.kind === "system" ? "capi-badge-sys" : "capi-badge-user"}">${u.kind === "system" ? "Sistema" : "Usuário"}</span></td>
-      <td></td>
-      <td class="capi-num">${this.fmt(u.rest)}</td>
-      <td class="capi-num">${this.fmt(u.bulk)}</td>
-      <td class="capi-num capi-total">${this.fmt(u.total)}</td>
-    </tr>`).join("") : "";
-
+    // 14/12/2026: tabela das APIs organizada (uma linha por API, detalhe ao tocar, busca e filtro de tipo).
+    this._apis = apis.map((a) => Object.assign(a, {
+      caminho: this.caminho(a.key),
+      nome: this.nomeApi(a.key),
+      quemL: quemDe(a),
+      telasL: a.telas.map((x) => ({ label: nomeTela(x.t), total: x.n }))
+    }));
+    this._users = users;
     root.innerHTML = `
       <div class="capi-page">
         <div class="capi-head">
@@ -242,23 +251,93 @@ const ConsumoApiApp = {
             </table>
           </div>
 
-          <div class="crm-card capi-card">
-            <div class="capi-card-h">APIs chamadas · ${dia}</div>
-            <table class="capi-table">
-              <thead><tr>
-                <th>API</th>
-                <th>Tipo</th>
-                <th>Telas que chamaram</th>
-                <th class="capi-num">REST</th>
-                <th class="capi-num">Bulk</th>
-                <th class="capi-num">Total</th>
-              </tr></thead>
-              <tbody>${apiRows || semApi}${quemDia}</tbody>
-            </table>
+          <div>
+            <div class="crm-card capi-card">
+              <div class="capi-card-h">APIs chamadas · ${dia}</div>
+              <div class="capi-barra">
+                <input type="search" id="capi-busca" class="form-control" placeholder="Buscar API, tela ou pessoa" value="${this.esc(this.busca || "")}">
+                <div class="capi-chips">${[["", "Todas"], ["rest", "REST"], ["bulk", "Bulk"]].map(([k, r]) => `<button type="button" class="capi-chip${(this.tipo || "") === k ? " on" : ""}" data-capitipo="${k}">${r}</button>`).join("")}</div>
+                <span class="capi-conta" id="capi-conta"></span>
+              </div>
+              <div class="cc-scroll" id="capi-apis"></div>
+            </div>
+            <div class="crm-card capi-card" style="margin-top:12px">
+              <div class="capi-card-h">Quem chamou no dia · ${dia}</div>
+              <div class="cc-scroll">${this.htmlQuem(users, total)}</div>
+            </div>
           </div>
         </div>
       </div>`;
+    this.pintarApis();
+    const busca = root.querySelector("#capi-busca");
+    if (busca) busca.oninput = () => { this.busca = busca.value; this.aberta = null; this.pintarApis(); };
+    root.querySelectorAll("[data-capitipo]").forEach((b) => { b.onclick = () => {
+      this.tipo = b.getAttribute("data-capitipo"); this.aberta = null;
+      root.querySelectorAll("[data-capitipo]").forEach((x) => x.classList.toggle("on", x === b)); this.pintarApis();
+    }; });
     try { if (window.lucide) lucide.createIcons(); } catch (e) {}
+  },
+
+  NOMES: {
+    "/customers/{id}": "Cliente (cadastro)", "/customers": "Clientes (busca)",
+    "/customer-financial-statements": "Extrato financeiro do cliente", "/customer-extract-history": "Histórico do extrato do cliente",
+    "/bulk-data/v1/bank-movement": "Movimento bancário", "/bulk-data/v1/income": "Contas a receber (bulk)", "/bulk-data/v1/outcome": "Contas a pagar (bulk)",
+    "/sales-contracts": "Contratos de venda", "/sales-contracts/{id}": "Contrato de venda",
+    "/bills": "Títulos a pagar", "/bills/{id}": "Título a pagar", "/bills/{id}/installments": "Parcelas do título a pagar",
+    "/accounts-receivable/receivable-bills/{id}": "Título a receber", "/accounts-receivable/receivable-bills/{id}/installments": "Parcelas do título a receber",
+    "/units": "Unidades", "/units/{id}/attachments": "Anexos da unidade", "/creditors/{id}": "Credor",
+    "/current-debit-balance": "Saldo devedor", "/defaulters-receivable-bills": "Inadimplentes", "/payment-slip-notification": "Boleto (2ª via)"
+  },
+  caminho(key) {
+    return ("/" + String(key || "").replace(/_id_/g, "/{id}/").replace(/_id$/, "/{id}").replace(/_/g, "/")).replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+  },
+  nomeApi(key) { return this.NOMES[this.caminho(key)] || ""; },
+  nomeCurto(label) {
+    const base = String(label || "").split(" no usuário ")[0].split(" | ")[0].trim();
+    if (/^sistema/i.test(base)) return "Sistema";
+    const w = base.split(/\s+/).filter(Boolean);
+    const t = (x) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
+    return w.length > 1 ? t(w[0]) + " " + t(w[w.length - 1]) : t(w[0] || base);
+  },
+  barra(n, max) { return `<span class="capi-bar"><i style="width:${max ? Math.max(3, Math.round((n / max) * 100)) : 0}%"></i></span>`; },
+  lista(titulo, L, curto) {
+    const max = L.length ? L[0].total : 0;
+    return `<div class="capi-lista"><h5>${titulo} <small>${L.length}</small></h5>${L.length ? L.map((x) => `<div class="capi-li"><span title="${this.esc(x.label)}">${this.esc(curto ? this.nomeCurto(x.label) : x.label)}</span>${this.barra(x.total, max)}<b>${this.fmt(x.total)}</b></div>`).join("") : `<div class="capi-sub">—</div>`}</div>`;
+  },
+  htmlQuem(users, total) {
+    if (!users.length) return `<div class="capi-empty">Nenhuma chamada neste dia.</div>`;
+    const max = users[0].total;
+    return `<table class="cc-table"><colgroup><col style="width:46%"><col style="width:16%"><col style="width:38%"></colgroup>
+      <thead><tr><th>Pessoa</th><th>Tipo</th><th class="is-right">Chamadas</th></tr></thead><tbody>${users.map((u) => `<tr>
+        <td title="${this.esc(u.label)}"><div class="capi-ell">${this.esc(u.label)}</div></td>
+        <td><span class="capi-badge ${u.kind === "system" ? "capi-badge-sys" : "capi-badge-user"}">${u.kind === "system" ? "Sistema" : "Usuário"}</span></td>
+        <td class="is-right"><div class="capi-tot">${this.barra(u.total, max)}<b>${this.fmt(u.total)}</b><small>${total ? (u.total / total * 100).toFixed(1).replace(".", ",") + "%" : ""}</small></div></td></tr>`).join("")}</tbody></table>`;
+  },
+  pintarApis() {
+    const box = document.getElementById("capi-apis"); if (!box) return;
+    const norm = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const q = norm(this.busca).trim(), tipo = this.tipo || "";
+    const todas = this._apis || [];
+    const L = todas.filter((a) => (!tipo || (tipo === "rest" ? a.rest > 0 : a.bulk > 0))
+      && (!q || norm([a.nome, a.caminho, a.key].concat(a.quemL.map((x) => x.label), a.telasL.map((x) => x.label)).join(" ")).indexOf(q) >= 0));
+    const conta = document.getElementById("capi-conta");
+    if (conta) conta.textContent = L.length + " APIs · " + this.fmt(L.reduce((s, a) => s + a.total, 0)) + " chamadas";
+    if (!L.length) { box.innerHTML = `<div class="capi-empty">${todas.length ? "Nada encontrado com esse filtro." : "Nenhuma chamada neste dia."}</div>`; return; }
+    const max = Math.max.apply(null, todas.map((a) => a.total));
+    const top = (arr, curto, um) => arr.length ? `<span class="capi-ell" title="${this.esc(arr[0].label)}">${this.esc(curto ? this.nomeCurto(arr[0].label) : arr[0].label)} <b>${this.fmt(arr[0].total)}</b></span>${arr.length > 1 ? `<small class="capi-mais">+${arr.length - 1} ${um}</small>` : ""}` : `<span class="capi-sub">—</span>`;
+    box.innerHTML = `<table class="cc-table capi-t"><colgroup><col style="width:32%"><col style="width:8%"><col style="width:18%"><col style="width:21%"><col style="width:21%"></colgroup>
+      <thead><tr><th>API</th><th>Tipo</th><th class="is-right">Chamadas</th><th>Quem mais chamou</th><th>Tela principal</th></tr></thead><tbody>${L.map((a) => {
+        const on = this.aberta === a.key;
+        const tp = (a.rest > 0 ? `<span class="capi-badge capi-badge-rest">REST</span>` : "") + (a.bulk > 0 ? `<span class="capi-badge capi-badge-bulk">Bulk</span>` : "");
+        return `<tr class="is-clicavel capi-row${on ? " on" : ""}" data-capiapi="${this.esc(a.key)}">
+          <td><div class="capi-ell capi-nome">${on ? "▾" : "▸"} ${this.esc(a.nome || a.caminho)}</div>${a.nome ? `<div class="capi-ell capi-path">${this.esc(a.caminho)}</div>` : ""}</td>
+          <td>${tp || "—"}</td>
+          <td class="is-right"><div class="capi-tot">${this.barra(a.total, max)}<b>${this.fmt(a.total)}</b></div></td>
+          <td><div class="capi-top">${top(a.quemL, true, a.quemL.length - 1 === 1 ? "pessoa" : "pessoas")}</div></td>
+          <td><div class="capi-top">${top(a.telasL, false, a.telasL.length - 1 === 1 ? "tela" : "telas")}</div></td>
+        </tr>${on ? `<tr class="capi-det"><td colspan="5"><div class="capi-det-g">${this.lista("Quem chamou", a.quemL, false)}${this.lista("Telas que chamaram", a.telasL, false)}</div></td></tr>` : ""}`;
+      }).join("")}</tbody></table>`;
+    box.querySelectorAll("[data-capiapi]").forEach((tr) => { tr.onclick = () => { const k = tr.getAttribute("data-capiapi"); this.aberta = this.aberta === k ? null : k; this.pintarApis(); }; });
   },
 
   init() {

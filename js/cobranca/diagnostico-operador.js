@@ -1,5 +1,5 @@
 /* Diagnóstico da operadora de cobrança (últimos 30 dias), aberto pelo botão "Rodar diagnóstico" da home.
-   03/12/2026: por enquanto só o administrador vê o botão (home-dashboard.js). Gera 3 páginas A4 numa janela nova,
+   03/12/2026: por enquanto só o administrador vê o botão (home-dashboard.js). Gera 4 páginas A4 numa janela nova,
    prontas para imprimir ou salvar em PDF:
      1. Seu resultado: o que saiu pago (com e sem ação), conversão e 5 perguntas simples (procura, promessa, contato,
         ligação, atendimento);
@@ -7,7 +7,11 @@
      3. Clientes para olhar: os maiores valores de cada grupo (negociar, promessa vencida, pulou parcela, mais de um
         contrato, sem contato, terceirizada ou demais).
    Fontes: Fila pronta de cada dia (sienge_defaulters_history), ocorrências (customer_notes) e distratos enviados
-   (relacionamento_docs_assinatura). Carregado sob demanda (grupo "diagnostico-operador" no index.html). */
+   (relacionamento_docs_assinatura). Carregado sob demanda (grupo "diagnostico-operador" no index.html).
+   11/12/2026: nova página 3, "O que ficou pendente" (documentos sem assinar, CND/CPD do distrato, contratos para
+   suspender, boletos do Integra vencidos sem baixa, pedidos do gestor). A página de clientes passou a ser a 4.
+   O mesmo arquivo roda no servidor (api/_lib/diagnostico-semanal.js: e-mail de segunda com o PDF). Por isso as
+   leituras recebem "env" ({ sb, DadosCobranca, DadosBase }); no navegador é o window. */
 (function () {
   "use strict";
 
@@ -33,12 +37,18 @@
   const umEm = (a, b) => { if (!a || !b) return "0 de " + b; const r = Math.round(b / a); return r >= 2 && Math.abs(b / a - r) < 0.35 ? "1 em " + r : a + " de " + b; };
   const deDez = (a, b) => { const r = Math.round((a / Math.max(b, 1)) * 10); return r + " em 10"; };
 
-  function sb() {
-    if (!window.sb) throw new Error("Supabase não inicializado.");
-    return window.sb;
+  // 18/12/2026: o período vem de fora (do último diagnóstico até hoje). r.nDias = dias do período (padrão 30).
+  // Textos dizem "no mês" quando são 30 dias e "no período" nos outros; metas que são contagem do mês ficam proporcionais.
+  const noP = (r) => ((r && r.nDias && r.nDias !== DIAS) ? "no período" : "no mês");
+  const meta = (r, n) => Math.max(1, Math.round(n * ((r && r.nDias) || DIAS) / DIAS));
+
+  const envNavegador = () => ({ sb: window.sb, DadosCobranca: window.DadosCobranca, DadosBase: window.DadosBase });
+  function sb(env) {
+    if (!env || !env.sb) throw new Error("Supabase não inicializado.");
+    return env.sb;
   }
-  async function lerTudo(montar) {
-    if (window.DadosBase && typeof window.DadosBase.lerTudo === "function") return window.DadosBase.lerTudo(montar, 1000);
+  async function lerTudo(env, montar) {
+    if (env && env.DadosBase && typeof env.DadosBase.lerTudo === "function") return env.DadosBase.lerTudo(montar, 1000);
     const r = await montar();
     if (r.error) throw r.error;
     return r.data || [];
@@ -46,7 +56,7 @@
 
   // ---------------------------------------------------------------------------------------------
   // Coleta
-  async function lerFila(dias, aoPasso) {
+  async function lerFila(env, dias, aoPasso) {
     const out = {};
     let i = 0;
     let feitos = 0;
@@ -54,7 +64,7 @@
       while (i < dias.length) {
         const d = dias[i++];
         try {
-          const r = await window.DadosCobranca.lerBlocosDia(d, "pronta");
+          const r = await env.DadosCobranca.lerBlocosDia(d, "pronta");
           if (r && Array.isArray(r.lista) && r.lista.length) out[d] = r.lista;
         } catch (e) { /* dia sem Fila: segue */ }
         feitos += 1;
@@ -69,20 +79,133 @@
     return out;
   }
 
-  async function lerNotas(desde) {
-    return lerTudo(() => sb().from("customer_notes")
-      .select("sale_id, date, author, canal, iniciativa, promise_date, promise_status, text, origem")
+  async function lerNotas(env, desde) {
+    return lerTudo(env, () => sb(env).from("customer_notes")
+      .select("id, sale_id, date, author, canal, iniciativa, promise_date, promise_status, status, text, origem, check_payment, boleto_due_date")
       .gte("date", desde).order("date", { ascending: true }));
   }
 
-  async function lerDistratos(desde) {
+  // 11/12/2026: Pendente/Cumprido/Quebrado só existe na promessa com boleto gerado pelo Integra.
+  function comBoleto(n) {
+    return !!(n && (n.check_payment || n.boleto_due_date || /^quitacao-boleto-/.test(String(n.id || ""))));
+  }
+
+  async function lerDistratos(env, desde) {
     try {
-      const l = await lerTudo(() => sb().from("relacionamento_docs_assinatura").select("titulo, tipo, created_at")
+      const l = await lerTudo(env, () => sb(env).from("relacionamento_docs_assinatura").select("titulo, tipo, created_at")
         .eq("tipo", "distrato").gte("created_at", desde));
       return new Set(l.map((r) => String(r.titulo || "").replace(/\D/g, "")).filter(Boolean));
     } catch (e) {
       return new Set();
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Pendências (página 3): o que a operadora deixou em aberto
+  const TIPO_DOC = { distrato: "Distrato", cessao: "TCD (cessão)", aditamento: "Aditamento", vencimento: "Alteração de vencimento", terceiros: "Pagamento por terceiros" };
+  const diasEntre = (a, b) => Math.round((new Date(String(b).slice(0, 10) + "T12:00:00") - new Date(String(a).slice(0, 10) + "T12:00:00")) / 86400000);
+  // Cláusula suspensiva do centro de custo (mesma regra de lib/risco-cancelamento-core.js configClausula).
+  function configClausula(centros, costCenterId, unitName) {
+    const ids = [];
+    const push = (v) => { const x = String(v == null ? "" : v).replace(/\D/g, ""); if (x && ids.indexOf(x) < 0) ids.push(x); };
+    String(Array.isArray(costCenterId) ? costCenterId.join(",") : costCenterId || "").split(",").forEach(push);
+    const m = String(unitName || "").match(/^(\d{4,6})/);
+    if (m) push(m[1]);
+    const todos = ids.slice();
+    ids.forEach((id) => { if (id.length >= 4) ["00", "01", "02"].forEach((suf) => { const c = id.slice(0, -2) + suf; if (todos.indexOf(c) < 0) todos.push(c); }); });
+    let melhor = null;
+    todos.forEach((id) => {
+      const row = centros[id] || centros[String(Number(id))];
+      if (row && (!melhor || row.at >= melhor.at)) melhor = row;
+    });
+    return melhor;
+  }
+  const ehSim = (v) => v === true || ["S", "SIM", "TRUE", "1"].indexOf(norm(v)) >= 0;
+
+  async function lerPendencias(env, ctx) {
+    const { user, opsPacote, fila, notas, autorOk, hoje, ini } = ctx;
+    const mail = String((user && user.email) || "").trim().toLowerCase();
+    const ehDoOp = (email, nome) => {
+      const m = String(email || "").trim().toLowerCase();
+      if (mail && m) return m === mail;
+      return autorOk(nome);
+    };
+    const datas = Object.keys(fila).sort();
+    const filaHoje = fila[datas[datas.length - 1]] || [];
+    const info = {};
+    datas.forEach((d) => fila[d].forEach((e) => { info[String(e.saleId)] = e; }));
+    const naFilaHoje = new Set(filaHoje.map((e) => String(e.saleId)));
+    const p = { docs: [], cnd: [], suspender: [], promessas: [], gestor: [], erros: [] };
+
+    // 1. Documentos para assinar em aberto (gerados pela operadora).
+    try {
+      const l = await lerTudo(env, () => sb(env).from("relacionamento_docs_assinatura")
+        .select("id, tipo, status, titulo, cliente, user_email, user_name, created_at").not("status", "in", "(lancado,baixado)"));
+      l.filter((r) => ehDoOp(r.user_email, r.user_name)).forEach((r) => {
+        const d = String(r.created_at || "").slice(0, 10);
+        const dias = d ? diasEntre(d, hoje) : 0;
+        p.docs.push({ nome: nomeBonito(r.cliente || ("Título " + r.titulo)), sid: String(r.titulo || ""), det: (TIPO_DOC[r.tipo] || r.tipo || "Documento") + " aguardando assinatura", desde: d, dias, grave: dias > 7 });
+      });
+    } catch (e) { p.erros.push("documentos"); }
+
+    // 2. CND do lote distratado: 10 dias corridos sem a certidão negativa (CPD sem regularizar).
+    try {
+      const r = await sb(env).from("configuracoes").select("valor").eq("chave", "config/followup_cnd").maybeSingle();
+      const itens = (r && r.data && r.data.valor && r.data.valor.itens) || [];
+      itens.filter((it) => it && !it.cndEntregue && String(it.prazo || "") <= hoje && ehDoOp(it.responsavelEmail, it.responsavelNome)).forEach((it) => {
+        const cpd = /\bCPD\b|POSITIVA/i.test(String(it.documento || ""));
+        p.cnd.push({ nome: nomeBonito(it.customerName || ""), sid: String(it.saleId || ""), un: it.unidade || "", det: cpd ? "CPD sem regularizar: falta a CND" : "CND não anexada", desde: it.prazo, dias: diasEntre(it.prazo, hoje), grave: true });
+      });
+    } catch (e) { p.erros.push("CND"); }
+
+    // 3. Contratos para suspender: 0% pago com a cláusula suspensiva vencida (mesma regra do insight da home).
+    try {
+      const l = await lerTudo(env, () => sb(env).from("centros_custo").select("id, clausula_suspensiva_ativa, clausula_suspensiva_dias, updated_at").eq("clausula_suspensiva_ativa", true));
+      const centros = {};
+      l.forEach((c) => { centros[String(c.id)] = { dias: Number(c.clausula_suspensiva_dias) || 30, at: Date.parse(c.updated_at || "") || 0 }; });
+      const vistos = new Set();
+      filaHoje.forEach((e) => {
+        if (opsPacote.indexOf(norm(e.assignedOperator)) < 0) return;
+        if (!e.isZeroPaid || ehSim(e.subjudice) || e.hasOverdueAgreement || e.isAcordoJudicialQuebrado || e.isInternalBrokenAgreement) return;
+        const cfg = configClausula(centros, e.costCenterId, e.unitName);
+        if (!cfg) return;
+        const dias = Math.max(Number(e.sinalDaysDelay) || 0, Number(e.maxDaysDelay) || 0);
+        if (dias < cfg.dias) return;
+        const k = String(e.customerId) + "|" + String(e.saleId);
+        if (vistos.has(k)) return;
+        vistos.add(k);
+        p.suspender.push({ nome: nomeBonito(e.customerName || ""), sid: String(e.saleId || ""), un: e.unitName || "", det: "0% pago, sinal vencido há " + dias + " dias (cláusula de " + cfg.dias + ")", dias, v: Number(e.overdueValue) || 0, grave: dias >= cfg.dias + 15 });
+      });
+      p.suspender.sort((a, b) => b.dias - a.dias);
+    } catch (e) { p.erros.push("suspensão"); }
+
+    // 4. Boletos do Integra que venceram no período e continuam "Pendente" (sem marcar pago ou não pago).
+    const porTitulo = {};
+    (notas || []).forEach((n) => {
+      if (!autorOk(n.author) || !comBoleto(n) || String(n.promise_status || "") !== "Pendente" || n.status === "Cancelada") return;
+      const pd = String(n.promise_date || "").slice(0, 10);
+      if (!pd || pd < ini || pd >= hoje) return;
+      const sid = String(n.sale_id || "");
+      if (!porTitulo[sid] || porTitulo[sid].desde < pd) porTitulo[sid] = { desde: pd };
+    });
+    Object.keys(porTitulo).forEach((sid) => {
+      const e = info[sid] || {};
+      const atr = naFilaHoje.has(sid);
+      p.promessas.push({ nome: nomeBonito(e.customerName || ("Título " + sid)), sid, un: e.unitName || "", det: atr ? "Boleto não pago: ligar e marcar não pago" : "Saiu da Fila: marcar o boleto como pago", desde: porTitulo[sid].desde, dias: diasEntre(porTitulo[sid].desde, hoje), grave: atr });
+    });
+    p.promessas.sort((a, b) => (b.grave - a.grave) || (b.dias - a.dias));
+
+    // 5. Pedidos de atualização do gestor sem resposta.
+    try {
+      const l = await lerTudo(env, () => sb(env).from("followup_gestor").select("sale_id, titulo, cliente, unidade, operador, pedido_por, pedido_em, status").eq("status", "aguardando"));
+      l.filter((r) => opsPacote.indexOf(norm(r.operador)) >= 0 || autorOk(r.operador)).forEach((r) => {
+        const d = String(r.pedido_em || "").slice(0, 10);
+        p.gestor.push({ nome: nomeBonito(r.cliente || ""), sid: String(r.titulo || r.sale_id || ""), un: r.unidade || "", det: "Pedido de " + nomeBonito(String(r.pedido_por || "gestor").split(" ")[0]) + " sem resposta", desde: d, dias: d ? diasEntre(d, hoje) : 0, grave: true });
+      });
+    } catch (e) { p.erros.push("pedidos do gestor"); }
+
+    p.total = p.docs.length + p.cnd.length + p.suspender.length + p.promessas.length + p.gestor.length;
+    return p;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -191,7 +314,7 @@
     const semanas = {};
     ativos.forEach((n) => { const d = new Date(String(n.date).slice(0, 10) + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const w = iso(d); semanas[w] = (semanas[w] || 0) + 1; });
     const semanaTop = Object.keys(semanas).sort((a, b) => semanas[b] - semanas[a])[0];
-    const promVenc = doPeriodo.filter((n) => n.promise_date && String(n.promise_date) < hoje);
+    const promVenc = doPeriodo.filter((n) => comBoleto(n) && n.promise_date && String(n.promise_date) < hoje);
     const promBaixa = promVenc.filter((n) => n.promise_status === "Cumprido" || n.promise_status === "Quebrado").length;
     const reunioes = new Set(notas.filter((n) => String(n.date).slice(0, 10) >= ini && n.canal === "Reunião Semanal Terceirizada").map((n) => String(n.date).slice(0, 10))).size;
 
@@ -250,7 +373,7 @@
     const fc = {};
     (fila[ultimo] || []).forEach((e) => { const c = String(e.customerId || ""); if (c) fc[c] = (fc[c] || 0) + 1; });
     const promPorSale = {};
-    notas.filter((n) => String(n.date).slice(0, 10) >= ini && n.promise_date && String(n.promise_date) < hoje && (n.promise_status === "Pendente" || n.promise_status === "Quebrado"))
+    notas.filter((n) => String(n.date).slice(0, 10) >= ini && n.promise_date && String(n.promise_date) < hoje && (!comBoleto(n) || n.promise_status === "Pendente" || n.promise_status === "Quebrado"))
       .forEach((n) => { const s = String(n.sale_id || ""); const p = promPorSale[s] || (promPorSale[s] = { n: 0, ult: "" }); p.n += 1; if (String(n.promise_date) > p.ult) p.ult = String(n.promise_date); });
     const ultNota = {};
     notas.forEach((n) => { if (n.origem === "relatorio-webro" || n.canal === "NEX") return; ultNota[String(n.sale_id || "")] = n; });
@@ -307,10 +430,10 @@
       dado: pct(m.registros, r.registros) + "% dos seus registros são mensagem enviada. De " + m.naFila + " clientes que receberam, <b>" + m.nao + " não pagaram</b>.",
       quote: (m.frase || "Mensagem de cobrança enviada") + " · " + m.registros + " vezes",
       faca: "na mensagem, cite a parcela, o valor e uma data limite. Registre o que o cliente respondeu. Sem resposta em 2 dias, ligue." });
-    if (r.promVenc >= 10 && pct(r.promBaixa, r.promVenc) < 50) c.push({ peso: r.promVenc - r.promBaixa, big: pct(r.promBaixa, r.promVenc) + "%", titulo: "A promessa vence e ninguém marca",
-      dado: r.promVenc + " promessas venceram no mês e só " + r.promBaixa + " foram marcadas como cumpridas ou quebradas. Sem marcar, você não sabe em quem voltar.",
-      quote: "Promessa \"Pendente\" depois do vencimento",
-      faca: "toda manhã, abra as promessas de ontem. Pagou: Cumprido. Não pagou: Quebrado, e ligue no mesmo dia." });
+    if (r.promVenc >= 10 && pct(r.promBaixa, r.promVenc) < 50) c.push({ peso: r.promVenc - r.promBaixa, big: pct(r.promBaixa, r.promVenc) + "%", titulo: "O boleto vence e ninguém confere",
+      dado: r.promVenc + " boletos gerados pelo Integra venceram " + noP(r) + " e só " + r.promBaixa + " foram marcados como pagos ou não pagos. Sem marcar, você não sabe em quem voltar.",
+      quote: "Boleto do Integra \"Pendente\" depois do vencimento",
+      faca: "toda manhã, abra os boletos que venceram ontem. Pagou: marque pago. Não pagou: marque não pago e ligue no mesmo dia." });
     const a = T("aguardando");
     if (a.naFila >= 8) c.push({ peso: a.nao, big: umEm(a.nao, a.naFila), titulo: "Você informa as parcelas e fica esperando",
       dado: "Em " + a.titulos + " atendimentos a conversa terminou com \"aguardando retorno\". " + a.nao + " desses clientes não pagaram.",
@@ -322,8 +445,8 @@
       quote: corta(r.negou[0] || d.frase || "Solicitou um reparcelamento", 90),
       faca: "em vez de negar, peça a liberação de acordo no Integra no mesmo dia." });
     const s = T("semSucesso");
-    if (s.naFila >= 4 || r.ligAtivas < 30) c.push({ peso: Math.max(s.nao, 30 - r.ligAtivas), big: s.naFila >= 4 ? s.nao + " de " + s.naFila : String(r.ligAtivas), titulo: s.naFila >= 4 ? "A ligação sem sucesso vira só mensagem" : "Quase não há ligação",
-      dado: "Foram " + r.ligAtivas + " ligações ativas no mês." + (s.naFila >= 4 ? " Dos " + s.naFila + " clientes com ligação sem sucesso, " + s.nao + " não pagaram." : " Atraso acima de 30 dias pede ligação."),
+    if (s.naFila >= 4 || r.ligAtivas < meta(r, 30)) c.push({ peso: Math.max(s.nao, meta(r, 30) - r.ligAtivas), big: s.naFila >= 4 ? s.nao + " de " + s.naFila : String(r.ligAtivas), titulo: s.naFila >= 4 ? "A ligação sem sucesso vira só mensagem" : "Quase não há ligação",
+      dado: "Foram " + r.ligAtivas + " ligações ativas " + noP(r) + "." + (s.naFila >= 4 ? " Dos " + s.naFila + " clientes com ligação sem sucesso, " + s.nao + " não pagaram." : " Atraso acima de 30 dias pede ligação."),
       quote: s.frase || "Tentei ligar e não atendeu",
       faca: "varie o horário (8h, 12h, depois das 18h) e tente os dois números. Não atendeu? Mande no WhatsApp na hora: \"acabei de te ligar\"." });
     const sem = r.semanaTop ? r.semanas[r.semanaTop] : 0;
@@ -341,8 +464,8 @@
       dado: j.titulos + " clientes do jurídico ou da Colenci procuraram você. Só receberam o contato de lá.",
       quote: j.frase || "Avisei que está no jurídico",
       faca: "avise o jurídico na mesma hora, com o nome e o telefone do cliente, e registre. Cliente que procura é cliente quente." });
-    if (r.terceirizadas.length && r.reunioes < 4) c.push({ peso: 20, big: String(r.reunioes), titulo: r.reunioes === 1 ? "Só uma reunião com a terceirizada no mês" : "Poucas reuniões com a terceirizada",
-      dado: "Foram " + r.reunioes + " reuniões registradas em 30 dias. Os títulos da terceirizada também são seus.",
+    if (r.terceirizadas.length && r.reunioes < meta(r, 4)) c.push({ peso: 20, big: String(r.reunioes), titulo: r.reunioes === 1 ? "Só uma reunião com a terceirizada " + noP(r) : "Poucas reuniões com a terceirizada",
+      dado: "Foram " + r.reunioes + " reuniões registradas em " + ((r.nDias) || DIAS) + " dias. Os títulos da terceirizada também são seus.",
       quote: "Reunião semanal com a terceirizada",
       faca: "faça a reunião toda semana, com a lista 6 da próxima página. Comece cobrando o retorno das promessas da semana anterior." });
     return c.sort((x, y) => y.peso - x.peso).slice(0, 6);
@@ -398,6 +521,19 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
 .grp th{background:#f1f3f2;color:#333;text-align:left;font-weight:700;padding:1px 6px}
 .grp td{padding:1.5px 6px;border-bottom:1px solid #eef0ef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grp .r{text-align:right;font-variant-numeric:tabular-nums}.grp td.ob{color:#444}
+.ptiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.pt{display:flex;gap:9px;align-items:center;border-radius:10px;background:#f6f7f6;border-top:4px solid var(--c);padding:10px 10px}
+.pt .pi{color:var(--c)}.pt.zero{border-top-color:#1b8253}.pt.zero .pi{color:#1b8253}.pt.zero .pn{color:#1b8253}
+.pt .pn{font-size:24px;font-weight:800;line-height:1;color:var(--c)}.pt .pl{font-size:10.5px;line-height:1.2;color:#333;margin-top:2px}
+.pi{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.plista{display:flex;flex-direction:column;gap:9px}
+.ps{border:1px solid #e5e8e6;border-left:4px solid var(--c);border-radius:8px;padding:7px 10px}
+.ps h3{margin:0;font-size:12.8px;display:flex;align-items:center;gap:7px;color:#191919}.ps h3 .pi{color:var(--c)}.ps h3 small{font-weight:400;color:var(--ink2);font-size:10.5px}
+.ps .como{font-size:10.8px;color:#444;margin:2px 0 4px}
+.ps table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10.4px}
+.ps th{background:#f1f3f2;color:#333;text-align:left;font-weight:700;padding:1px 6px}
+.ps td{padding:1.5px 6px;border-bottom:1px solid #eef0ef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps .r{text-align:right;font-variant-numeric:tabular-nums}.ps tr.gr td{color:#a51d1d}.ps tr.gr td:first-child{font-weight:700}
 .vazio{color:#5f6661;font-style:italic;padding:3px 6px}`;
 
   const CORES_GRUPO = { 1: "#b42318", 2: "#d97706", 3: "#9f1239", 4: "#1d5fb3", 5: "#4b5563", 6: "#6d4bb8" };
@@ -406,7 +542,48 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
     return `<div class="linha ${cls}"><div class="st">${simb}</div><div class="q">${q}<small>${sub}</small></div><div><div class="val">${val} <small>${unid}</small></div><div class="mini"><i style="width:${Math.max(2, Math.min(100, barra))}%"></i></div></div><div class="meta">${meta}</div></div>`;
   }
 
-  function montarHtml(nomeOp, r) {
+  // Ícones (SVG em linha: o PDF do servidor não tem fonte de emoji).
+  const SVG = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ICO = {
+    docs: SVG('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 18c1.5-2 3-2 4 0s2.5 2 4 0"/>'),
+    cnd: SVG('<path d="M3 21h18"/><path d="M5 21V10l7-5 7 5v11"/><path d="M9 21v-6h6v6"/>'),
+    suspender: SVG('<circle cx="12" cy="12" r="10"/><path d="M10 15V9"/><path d="M14 15V9"/>'),
+    promessas: SVG('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m10 14 4 4M14 14l-4 4"/>'),
+    gestor: SVG('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/>'),
+    ok: SVG('<path d="M20 6 9 17l-5-5"/>'),
+  };
+  const SECOES_PEND = [
+    { k: "docs", cor: "#6d4bb8", titulo: "Documentos sem assinatura", como: "Cobre a assinatura do cliente; o que passou de 7 dias trava o distrato e a cessão." },
+    { k: "cnd", cor: "#b42318", titulo: "CND do distrato / CPD sem regularizar", como: "Pesquise na prefeitura, regularize a CPD e anexe a CND no pop-up “Providenciar a CND”." },
+    { k: "suspender", cor: "#d97706", titulo: "Contratos para suspender", como: "0% pago e cláusula suspensiva vencida: suspenda o contrato pela Fila de cobrança." },
+    { k: "promessas", cor: "#1d5fb3", titulo: "Boletos do Integra vencidos sem baixa", como: "Marque pago ou não pago; quem não pagou recebe ligação no mesmo dia." },
+    { k: "gestor", cor: "#9f1239", titulo: "Pedidos do gestor sem resposta", como: "Responda o follow-up do gestor com o que foi feito e a próxima data." },
+  ];
+
+  function paginaPendencias(nomeOp, pend, hoje) {
+    const LIM = pend.total > 30 ? 5 : 7;
+    const tiles = SECOES_PEND.map((s) => {
+      const n = (pend[s.k] || []).length;
+      return `<div class="pt${n ? "" : " zero"}" style="--c:${s.cor}"><div class="pi">${n ? ICO[s.k] : ICO.ok}</div><div><div class="pn">${n}</div><div class="pl">${esc(s.titulo)}</div></div></div>`;
+    }).join("");
+    const secoes = SECOES_PEND.filter((s) => (pend[s.k] || []).length).map((s) => {
+      const l = pend[s.k];
+      const linhas = l.slice(0, LIM).map((x) => `<tr${x.grave ? ' class="gr"' : ""}><td>${esc(x.nome)}</td><td>${esc(x.sid)}${x.un ? " · " + esc(x.un) : ""}</td><td>${esc(x.det)}</td><td class="r">${x.desde ? br(x.desde) : ""}</td><td class="r">${x.dias != null ? x.dias + " d" : ""}</td></tr>`).join("");
+      return `<div class="ps" style="--c:${s.cor}"><h3><span class="pi">${ICO[s.k]}</span>${esc(s.titulo)} <small>${l.length} ${l.length === 1 ? "item" : "itens"}${l.length > LIM ? " · os " + LIM + " mais antigos abaixo" : ""}</small></h3>
+   <div class="como">${esc(s.como)}</div>
+   <table><colgroup><col style="width:24%"><col style="width:20%"><col><col style="width:9%"><col style="width:7%"></colgroup>
+   <tr><th>Cliente</th><th>Título · unid.</th><th>O que falta</th><th class="r">Desde</th><th class="r">Dias</th></tr>${linhas}</table></div>`;
+    }).join("");
+    return `<section class="page">
+ <div class="top"><div><h1>O que ficou pendente · ${esc(nomeOp)}</h1><div class="sub">Tudo o que está em aberto com você hoje. Resolva os itens em vermelho primeiro.</div></div><div class="per">Posição de<br><b>${br(hoje)}/${String(hoje).slice(0, 4)}</b></div></div>
+ <div class="ptiles">${tiles}</div>
+ ${pend.total ? `<div class="plista">${secoes}</div>` : `<div class="frase"><b>Nenhuma pendência em aberto.</b> Documentos, CND, suspensões, promessas e pedidos do gestor estão em dia.</div>`}
+ <div class="foot">Linhas em vermelho: documento parado há mais de 7 dias, CND com prazo vencido, suspensão 15 dias além da cláusula, boleto vencido com o cliente ainda em atraso e pedido do gestor.${pend.erros && pend.erros.length ? " Não foi possível ler: " + esc(pend.erros.join(", ")) + "." : ""}</div>
+</section>`;
+  }
+
+  function montarHtml(nomeOp, r, pend, o) {
+    o = o || {};
     const periodo = br(r.primeiro) + " a " + br(r.ultimo) + "/" + String(r.ultimo).slice(0, 4);
     const pacote = r.terceirizadas.length ? "Sua carteira + a da terceirizada" : "Sua carteira de cobrança";
     const res = r.res;
@@ -424,20 +601,20 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
     const sAt = status(pAtivo >= 45, pAtivo >= 30);
     const sPr = status(pProm >= 60, pProm >= 35);
     const sCo = status(pCont >= 75, pCont >= 55);
-    const sLi = status(r.ligAtivas >= 60, r.ligAtivas >= 30);
+    const sLi = status(r.ligAtivas >= meta(r, 60), r.ligAtivas >= meta(r, 30));
     const sRe = status(r.recept > 0, false);
     const tiposT = r.tipos;
     const msgPadrao = (tiposT.mensagem && tiposT.mensagem.registros) || 0;
 
     const bons = [];
     const mudar = [];
-    if (sRe[0] === "verd") bons.push("Você atende quem procura: " + r.recept + " atendimentos no mês.");
+    if (sRe[0] === "verd") bons.push("Você atende quem procura: " + r.recept + " atendimentos " + noP(r) + ".");
     if (sAt[0] === "verd") bons.push("Você procura o cliente: " + pAtivo + "% dos registros foram ativos.");
     if (sCo[0] === "verd") bons.push("Você fala com " + Math.round(pCont / 10) + " de cada 10 títulos da carteira.");
-    if (d3160 < 0) bons.push("O atraso de 31 a 60 dias caiu no mês (" + r.c0.fn[1] + " → " + r.c1.fn[1] + " títulos).");
+    if (d3160 < 0) bons.push("O atraso de 31 a 60 dias caiu " + noP(r) + " (" + r.c0.fn[1] + " → " + r.c1.fn[1] + " títulos).");
     if (sem >= 20 && r.ativos && sem / r.ativos >= 0.5) bons.push("Na semana de " + br(r.semanaTop) + " você fez " + sem + " contatos ativos: dá para repetir.");
     if (pct(res.comAcao, res.pago) >= 50) bons.push("Mais da metade do que saiu pago teve ação sua.");
-    if (sPr[0] !== "verd") mudar.push("Voltar no cliente e marcar a promessa quando ela vence.");
+    if (sPr[0] !== "verd") mudar.push("Conferir o boleto do Integra no dia seguinte ao vencimento.");
     if (sAt[0] !== "verd") mudar.push("Procurar o cliente todo dia, não só esperar ele chamar.");
     if (msgPadrao >= 30) mudar.push("Trocar a mensagem padrão por uma conversa com valor e data.");
     if (sLi[0] !== "verd") mudar.push("Ligar para quem passou de 30 dias de atraso.");
@@ -447,7 +624,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
       : "você conversa com muita gente, mas o cliente só paga quando é cobrado de novo.";
 
     const p1 = `<section class="page">
- <div class="top"><div><h1>Seu resultado · ${esc(nomeOp)}</h1><div class="sub">${pacote}</div></div><div class="per">Últimos 30 dias<br><b>${periodo}</b></div></div>
+ <div class="top"><div><h1>Seu resultado · ${esc(nomeOp)}</h1><div class="sub">${pacote}</div></div><div class="per">${r.nDias && r.nDias !== DIAS ? "Desde o último diagnóstico · " + r.nDias + " dias" : "Últimos 30 dias"}<br><b>${periodo}</b></div></div>
  <div class="nums">
   <div class="num"><div class="v">${mil(res.pago)}</div><div class="t">saíram pagos da carteira</div>
    <div class="bar"><i style="width:${Math.max(2, pAcao)}%;background:var(--op)"></i><i style="flex:1;background:#c4c9c6"></i></div>
@@ -456,14 +633,14 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
   <div class="num"><div class="v">${conv}</div><div class="t">clientes que você atendeu pagaram</div>
    <div class="x">Dos ${res.trab} clientes com quem você falou, ${res.trabPagou} pagaram. Conversar não basta: feche com uma data e volte no cliente.</div></div>
   <div class="num"><div class="v">${mil(r.c1.v)}</div><div class="t">em atraso hoje · <span style="color:${varCart > 0 ? "#b42318" : "#106b3d"}">${varCart > 0 ? "▲" : "▼"} ${Math.abs(varCart)}%</span></div>
-   <div class="x">${d6190 > 0 ? "O atraso de <b>61 a 90 dias</b> cresceu " + mil(d6190) + ". São os clientes que vão para o jurídico se nada for feito." : "O atraso de 61 a 90 dias não cresceu no mês."}${varCart > 10 ? " Inclui títulos que entraram na carteira." : ""}</div></div>
+   <div class="x">${d6190 > 0 ? "O atraso de <b>61 a 90 dias</b> cresceu " + mil(d6190) + ". São os clientes que vão para o jurídico se nada for feito." : "O atraso de 61 a 90 dias não cresceu " + noP(r) + "."}${varCart > 10 ? " Inclui títulos que entraram na carteira." : ""}</div></div>
  </div>
  <h2>Como você está</h2>
  <div class="placar">
-  ${linhaPlacar(sAt[0], sAt[1], "Você procura o cliente?", "contatos que você iniciou", pAtivo + "%", "dos registros", pAtivo, sAt[0] === "verd" ? "Bom: " + r.ativos + " contatos ativos no mês." + (msgPadrao >= 30 ? " Mas " + msgPadrao + " foram mensagem padrão." : "") : "O ideal é pelo menos metade. Foram " + r.ativos + " contatos ativos no mês.")}
-  ${linhaPlacar(sPr[0], sPr[1], "Você volta na promessa?", "promessas vencidas com baixa", pProm + "%", "baixadas", pProm, r.promVenc + " promessas venceram e só " + r.promBaixa + " foram marcadas como cumpridas ou quebradas.")}
-  ${linhaPlacar(sCo[0], sCo[1], "Você fala com todos?", "títulos com contato no mês", pCont + "%", "da carteira", pCont, (r.carteiraHoje - r.contatoN) + " títulos ficaram 30 dias sem nenhum contato.")}
-  ${linhaPlacar(sLi[0], sLi[1], "Você liga?", "ligações ativas no mês", r.ligAtivas, "no mês", pct(r.ligAtivas, 120), sLi[0] === "verd" ? "Bom: a ligação faz parte da rotina." : "Quase tudo foi por WhatsApp. Atraso acima de 30 dias pede ligação.")}
+  ${linhaPlacar(sAt[0], sAt[1], "Você procura o cliente?", "contatos que você iniciou", pAtivo + "%", "dos registros", pAtivo, sAt[0] === "verd" ? "Bom: " + r.ativos + " contatos ativos " + noP(r) + "." + (msgPadrao >= 30 ? " Mas " + msgPadrao + " foram mensagem padrão." : "") : "O ideal é pelo menos metade. Foram " + r.ativos + " contatos ativos " + noP(r) + ".")}
+  ${linhaPlacar(sPr[0], sPr[1], "Você confere o boleto?", "boletos vencidos com baixa", pProm + "%", "baixados", pProm, r.promVenc + " boletos do Integra venceram e só " + r.promBaixa + " foram marcados como pagos ou não pagos.")}
+  ${linhaPlacar(sCo[0], sCo[1], "Você fala com todos?", "títulos com contato " + noP(r), pCont + "%", "da carteira", pCont, (r.carteiraHoje - r.contatoN) + " títulos ficaram " + (r.nDias || DIAS) + " dias sem nenhum contato.")}
+  ${linhaPlacar(sLi[0], sLi[1], "Você liga?", "ligações ativas " + noP(r), r.ligAtivas, noP(r), pct(r.ligAtivas, meta(r, 120)), sLi[0] === "verd" ? "Bom: a ligação faz parte da rotina." : "Quase tudo foi por WhatsApp. Atraso acima de 30 dias pede ligação.")}
   ${linhaPlacar(sRe[0], sRe[1], "Você atende quem procura?", "atendimentos receptivos", r.recept, "atendimentos", 90, "Bom: o cliente que chama é atendido.")}
  </div>
  <div class="ce">
@@ -481,7 +658,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
  <div class="ins">${cs.map((c) => `<div class="card"><div class="hd"><div class="big">${esc(c.big)}</div><h3>${esc(c.titulo)}</h3></div>
    <div class="dado">${c.dado}</div><div class="quote">"${esc(c.quote)}"</div><div class="faca"><b>Faça assim:</b> ${esc(c.faca)}</div></div>`).join("")}</div>
  <div class="rot"><h3>Sua rotina a partir de agora</h3><ol>
-  <li><b>Primeira hora do dia:</b> promessas e boletos que venceram ontem. Marque cada promessa e ligue para quem não pagou.</li>
+  <li><b>Primeira hora do dia:</b> retornos de hoje e boletos do Integra que venceram ontem. Marque o boleto e ligue para quem não pagou.</li>
   <li><b>Todo dia, 15 contatos ativos</b>, nesta ordem: <span class="gp" style="background:${CORES_GRUPO[1]}">1</span> negociar, <span class="gp" style="background:${CORES_GRUPO[2]}">2</span> promessa vencida, <span class="gp" style="background:${CORES_GRUPO[5]}">5</span> sem contato.</li>
   <li><b>Uma conversa só</b> para quem <span class="gp" style="background:${CORES_GRUPO[3]}">3</span> pulou parcela ou tem <span class="gp" style="background:${CORES_GRUPO[4]}">4</span> mais de um contrato: mande tudo o que está em aberto junto.</li>
   <li>${r.terceirizadas.length ? `<b>Uma vez por semana:</b> reunião com a terceirizada <span class="gp" style="background:${CORES_GRUPO[6]}">6</span>, registrada no Integra.` : `<b>Pediu desconto ou reparcelamento?</b> Peça a liberação de acordo no mesmo dia.`}</li>
@@ -494,7 +671,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
       2: "Prometeu e não pagou",
       3: "Pulou uma parcela: pagou a nova, a antiga ficou",
       4: "Mais de um contrato: uma conversa só",
-      5: "Ninguém procurou no mês: dar um reforço",
+      5: "Ninguém procurou " + noP(r) + ": dar um reforço",
       6: r.terceirizadas.length ? "Com a terceirizada: levar para a reunião" : "Os demais: troque a mensagem padrão por ligação",
     };
     const tabela = (g) => {
@@ -511,9 +688,11 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
  <div class="foot">Cada título aparece em um grupo só, o primeiro que se aplica, na ordem de 1 a ${r.terceirizadas.length ? 5 : 6}.</div>
 </section>`;
 
+    const p4 = p3;
+    const pp = pend ? paginaPendencias(nomeOp, pend, o.hoje || r.ultimo) : "";
     return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Diagnóstico de cobrança · ${esc(nomeOp)}</title><style>${CSS}</style></head><body>
-<div class="barra"><button onclick="window.print()">Imprimir / salvar PDF</button><button onclick="window.close()">Fechar</button></div>
-${p1}${p2}${p3}</body></html>`;
+${o.paraPdf ? "" : '<div class="barra"><button onclick="window.print()">Imprimir / salvar PDF</button><button onclick="window.close()">Fechar</button></div>'}
+${p1}${p2}${pp}${p4}</body></html>`;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -531,58 +710,119 @@ ${p1}${p2}${p3}</body></html>`;
     try { const el = win.document.getElementById("m"); if (el) el.textContent = msg; } catch (e) {}
   }
 
+  const nomeCurto = (user) => nomeBonito(String((user && user.name) || "").split(" ")[0] + " " + String((user && user.name) || "").split(" ").slice(-1)[0]);
+
+  /** Monta o diagnóstico de uma operadora. user: { name, sienge_user, email }.
+      o: { env (padrão: window), aoPasso(msg), hoje ("aaaa-mm-dd"), paraPdf (sem a barra de botões) }.
+      Devolve { nomeOp, r, pend, html, resumo }. */
+  async function gerar(user, o) {
+    o = o || {};
+    const env = o.env || envNavegador();
+    const passo = typeof o.aoPasso === "function" ? o.aoPasso : () => {};
+    const nomeOp = nomeCurto(user);
+    if (!env.DadosCobranca) throw new Error("Os dados da cobrança ainda não carregaram.");
+    if (env.DadosCobranca.pronto) await env.DadosCobranca.pronto;
+    const hoje = o.hoje || iso(new Date());
+    // o.ini: início do período (do último diagnóstico). Sem ele, últimos 30 dias (e-mail de segunda).
+    const iniPedido = /^\d{4}-\d{2}-\d{2}$/.test(String(o.ini || "")) && o.ini <= hoje ? o.ini : "";
+    const ini = iniPedido && iniPedido < hoje ? iniPedido : mais(hoje, -(DIAS - 1));
+    const nDias = diasEntre(ini, hoje) + 1;
+    const dias = [];
+    for (let d = ini; d <= hoje; d = mais(d, 1)) dias.push(d);
+    dias.unshift(mais(ini, -1));
+
+    const fila = await lerFila(env, dias, passo);
+    if (!Object.keys(fila).length) throw new Error("Nenhuma Fila salva no período de " + br(ini) + " a " + br(hoje) + ".");
+
+    // Nome da operadora na Fila (ex.: "MICHELLE VIEIRA") a partir do usuário do Sienge.
+    const chaves = [user && user.sienge_user, user && user.name].filter(Boolean).map(norm);
+    const opsFila = new Set();
+    Object.keys(fila).forEach((d) => fila[d].forEach((e) => opsFila.add(norm(e.assignedOperator))));
+    const opPrincipal = Array.from(opsFila).find((op) => chaves.indexOf(op) >= 0)
+      || Array.from(opsFila).find((op) => { const p = op.split(" "); return p.length > 1 && chaves.some((c) => c.indexOf(p[0]) === 0 && c.split(" ").indexOf(p[p.length - 1]) >= 0); });
+    if (!opPrincipal) throw new Error("Não achei a carteira de " + nomeOp + " na Fila.");
+    const opsPacote = [opPrincipal].concat(PACOTE_TERCEIRIZADA[opPrincipal] || []);
+
+    const nomeCadastro = norm(user && user.name);
+    const partes = opPrincipal.split(" ");
+    const autorOk = (a) => {
+      const n = norm(a);
+      if (!n) return false;
+      if (nomeCadastro && n === nomeCadastro) return true;
+      const p = n.split(" ");
+      return p[0] === partes[0] && p.indexOf(partes[partes.length - 1]) >= 0;
+    };
+
+    passo("Lendo os registros de cobrança…");
+    const notas = await lerNotas(env, mais(ini, -40));
+    const distratos = await lerDistratos(env, mais(ini, -15));
+    passo("Cruzando registros com quem pagou…");
+    const r = calcular({ opsPacote, opPrincipal, autorOk, fila, notas, distratos, hoje, ini });
+    r.nDias = nDias;
+    r.ini = ini;
+    passo("Levantando o que ficou pendente…");
+    const pend = await lerPendencias(env, { user, opsPacote, fila, notas, autorOk, hoje, ini });
+    const html = montarHtml(nomeOp, r, pend, { paraPdf: !!o.paraPdf, hoje });
+    return { nomeOp, r, pend, html, ini, fim: hoje, nDias, resumo: resumo(nomeOp, r, pend) };
+  }
+
+  /** Destaques do e-mail de segunda: placar, resultado e pendências (texto curto, um ícone por linha). */
+  function resumo(nomeOp, r, pend) {
+    const res = r.res;
+    const pAtivo = pct(r.ativos, r.registros);
+    const pProm = pct(r.promBaixa, r.promVenc);
+    const pCont = pct(r.contatoN, r.carteiraHoje);
+    const tom = (bom, ok) => (bom ? "bom" : ok ? "atencao" : "ruim");
+    const placar = [
+      { ico: "📞", tom: tom(pAtivo >= 45, pAtivo >= 30), titulo: "Você procura o cliente?", valor: pAtivo + "%", texto: r.ativos + " contatos ativos " + noP(r) },
+      { ico: "🤝", tom: tom(pProm >= 60, pProm >= 35), titulo: "Você confere o boleto?", valor: pProm + "%", texto: r.promBaixa + " de " + r.promVenc + " boletos vencidos com baixa" },
+      { ico: "👥", tom: tom(pCont >= 75, pCont >= 55), titulo: "Você fala com todos?", valor: pCont + "%", texto: (r.carteiraHoje - r.contatoN) + " títulos " + (r.nDias || DIAS) + " dias sem contato" },
+      { ico: "☎️", tom: tom(r.ligAtivas >= meta(r, 60), r.ligAtivas >= meta(r, 30)), titulo: "Você liga?", valor: String(r.ligAtivas), texto: "ligações ativas " + noP(r) },
+    ];
+    const numeros = [
+      { ico: "💰", valor: mil(res.pago), texto: "saíram pagos da carteira (" + mil(res.comAcao) + " com ação sua)" },
+      { ico: "🎯", valor: umEm(res.trabPagou, res.trab), texto: "clientes que você atendeu pagaram" },
+      { ico: "📈", valor: mil(r.c1.v), texto: "em atraso hoje" },
+    ];
+    const pendencias = [
+      { ico: "✍️", n: pend.docs.length, texto: "documentos aguardando assinatura", graves: pend.docs.filter((x) => x.grave).length, grave: "há mais de 7 dias" },
+      { ico: "🏛️", n: pend.cnd.length, texto: "lotes distratados sem CND (CPD sem regularizar)", graves: pend.cnd.length, grave: "prazo vencido" },
+      { ico: "⏸️", n: pend.suspender.length, texto: "contratos 0% pago para suspender", graves: pend.suspender.filter((x) => x.grave).length, grave: "há mais de 15 dias do prazo" },
+      { ico: "📅", n: pend.promessas.length, texto: "boletos do Integra vencidos sem baixa", graves: pend.promessas.filter((x) => x.grave).length, grave: "com o cliente ainda em atraso" },
+      { ico: "💬", n: pend.gestor.length, texto: "pedidos do gestor sem resposta", graves: pend.gestor.length, grave: "aguardando você" },
+    ];
+    const acoes = [];
+    const nCnd = pend.cnd.length;
+    const nSus = pend.suspender.length;
+    if (nCnd) acoes.push((nCnd === 1 ? "Providencie a CND em atraso" : "Providencie as " + nCnd + " CND em atraso") + ": pesquise na prefeitura e anexe o PDF no pop-up.");
+    if (nSus) acoes.push((nSus === 1 ? "Suspenda o contrato 0% pago" : "Suspenda os " + nSus + " contratos 0% pago") + " com a cláusula vencida.");
+    if (pend.docs.filter((x) => x.grave).length) acoes.push("Cobre a assinatura dos documentos parados há mais de 7 dias.");
+    if (pend.promessas.length) acoes.push("Marque os boletos do Integra vencidos como pagos ou não pagos e ligue para quem não pagou.");
+    if (pend.gestor.length) acoes.push("Responda os pedidos de atualização do gestor.");
+    if (pProm < 60) acoes.push("Confira o boleto do Integra no dia seguinte ao vencimento.");
+    if (pAtivo < 45) acoes.push("Faça 15 contatos ativos por dia, começando pelos maiores valores.");
+    return { nomeOp, periodo: br(r.primeiro) + " a " + br(r.ultimo) + "/" + String(r.ultimo).slice(0, 4), placar, numeros, pendencias, totalPendencias: pend.total, acoes: acoes.slice(0, 5) };
+  }
+
   /** user: operadora (objeto do cadastro, com name e sienge_user). win: janela já aberta no clique (evita bloqueio de pop-up). */
-  async function abrir(user, win) {
+  async function abrir(user, win, opts) {
+    opts = opts || {};
     win = win || window.open("", "_blank");
     if (!win) { alert("O navegador bloqueou a janela do diagnóstico. Libere pop-ups para o Integra e tente de novo."); return; }
-    const nomeOp = nomeBonito(String((user && user.name) || "").split(" ")[0] + " " + String((user && user.name) || "").split(" ").slice(-1)[0]);
-    telaEspera(win, "Montando o diagnóstico de " + nomeOp + "…");
+    telaEspera(win, "Montando o diagnóstico de " + nomeCurto(user) + "…");
     try {
-      if (!window.DadosCobranca) throw new Error("Os dados da cobrança ainda não carregaram.");
-      await window.DadosCobranca.pronto;
-      const hojeD = new Date();
-      const hoje = iso(hojeD);
-      const ini = mais(hoje, -(DIAS - 1));
-      const dias = [];
-      for (let d = ini; d <= hoje; d = mais(d, 1)) dias.push(d);
-      dias.unshift(mais(ini, -1));
-
-      const fila = await lerFila(dias, (m) => passo(win, m));
-      if (!Object.keys(fila).length) throw new Error("Nenhuma Fila salva nos últimos 30 dias.");
-
-      // Nome da operadora na Fila (ex.: "MICHELLE VIEIRA") a partir do usuário do Sienge.
-      const chaves = [user && user.sienge_user, user && user.name].filter(Boolean).map(norm);
-      const opsFila = new Set();
-      Object.keys(fila).forEach((d) => fila[d].forEach((e) => opsFila.add(norm(e.assignedOperator))));
-      const opPrincipal = Array.from(opsFila).find((o) => chaves.indexOf(o) >= 0)
-        || Array.from(opsFila).find((o) => { const p = o.split(" "); return p.length > 1 && chaves.some((c) => c.indexOf(p[0]) === 0 && c.split(" ").indexOf(p[p.length - 1]) >= 0); });
-      if (!opPrincipal) throw new Error("Não achei a carteira de " + nomeOp + " na Fila.");
-      const opsPacote = [opPrincipal].concat(PACOTE_TERCEIRIZADA[opPrincipal] || []);
-
-      const nomeCadastro = norm(user && user.name);
-      const partes = opPrincipal.split(" ");
-      const autorOk = (a) => {
-        const n = norm(a);
-        if (!n) return false;
-        if (nomeCadastro && n === nomeCadastro) return true;
-        const p = n.split(" ");
-        return p[0] === partes[0] && p.indexOf(partes[partes.length - 1]) >= 0;
-      };
-
-      passo(win, "Lendo os registros de cobrança…");
-      const notas = await lerNotas(mais(ini, -40));
-      const distratos = await lerDistratos(mais(ini, -15));
-      passo(win, "Cruzando registros com quem pagou…");
-      const r = calcular({ opsPacote, opPrincipal, autorOk, fila, notas, distratos, hoje, ini });
-      const html = montarHtml(nomeOp, r);
+      const g = await gerar(user, { aoPasso: (m) => passo(win, m), ini: opts.ini });
       win.document.open();
-      win.document.write(html);
+      win.document.write(g.html);
       win.document.close();
+      return g;
     } catch (err) {
       console.error("[Diagnóstico]", err);
       telaEspera(win, "Não foi possível montar o diagnóstico: " + ((err && err.message) || err));
     }
   }
 
-  window.DiagnosticoOperador = { abrir, _calcular: calcular, _montarHtml: montarHtml };
+  const API = { abrir, gerar, resumo, _calcular: calcular, _montarHtml: montarHtml, _lerPendencias: lerPendencias };
+  if (typeof module === "object" && module.exports) module.exports = API;
+  if (typeof window !== "undefined") window.DiagnosticoOperador = API;
 })();

@@ -20,7 +20,7 @@ const OrcamentoApp = {
   CART_LS: "crm_orcamento_carteira_2027",
 
   /** Orçado 2027 = V2 do DFC 2027 (arquivo novo) quando existir; senão a base antiga embutida.
-   *  A classificação (carteira, vendas, antecipação, serviço…) vem de orcamento-origem.js, gerado do RECEITAS.xlsx. */
+   *  A classificação (carteira, vendas, antecipação, serviço…) vem de orcamento-origem.js, gerado do RECEITAS.xlsx (planilha fora do repositório desde 15/12/2026; fica no histórico do Git até a v1.0.2145). */
   data() {
     const base = window.ORCAMENTO_RECEITA_2027 || { year: 2027, months: [], reducers: [], names: {}, lines: [] };
     const v2 = this.linhasV2();

@@ -286,6 +286,8 @@ async function login() {
 }
 
 async function logout(opts) {
+  // 22/12/2026: a base da SCOD guardada no navegador (com nomes e documentos de proprietários) sai junto.
+  try { if (window.indexedDB) indexedDB.deleteDatabase("integra-scod"); } catch (e) {}
   // Acesso compartilhado: esta aba sai, as outras pessoas no mesmo login continuam.
   if (opts && opts.manterOutrasAbas) {
     try { sessionStorage.removeItem(USER_SESSION_KEY); } catch (e) {}

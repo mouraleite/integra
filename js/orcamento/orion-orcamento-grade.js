@@ -71,6 +71,14 @@ Object.assign(window.OrionOrcamentosApp, {
     if (!e || !e.linhas[i]) return;
     const C = this.C();
     const l = e.linhas[i];
+    const inp0 = document.querySelector(`#og-grade input[data-i="${i}"][data-m="${mes}"]`);
+    if (C.numeroValido && !C.numeroValido(valor)) {
+      // texto que não é número: mantém o valor anterior e marca a célula (antes virava zero sem aviso)
+      if (inp0) { inp0.value = l.m[mes] ? C.fmtReais(l.m[mes]) : ""; inp0.style.outline = "2px solid #dc2626"; inp0.title = `"${valor}" não é um número: ficou o valor anterior.`; }
+      if (typeof window.showToast === "function") window.showToast(`"${valor}" não é um número. Ficou o valor anterior.`, "error");
+      return;
+    }
+    if (inp0) { inp0.style.outline = ""; inp0.title = ""; }
     l.m[mes] = C.centavosDigitado(valor);
     l.total = C.somaMeses(l.m);
     this.atualizarTotais(i);
@@ -105,7 +113,7 @@ Object.assign(window.OrionOrcamentosApp, {
     td.title = antes !== (Number(l.m[mes]) || 0) ? `Versão anterior: ${this.C().fmtReais(antes, true)}` : "";
   },
 
-  replicar(i, mes) {
+  async replicar(i, mes) {
     const e = this.edicao;
     if (!e || !e.linhas[i]) return;
     const trav = this.mesesTravados(this.aberto.cab);
@@ -113,7 +121,7 @@ Object.assign(window.OrionOrcamentosApp, {
     const alvo = [];
     for (let m = mes + 1; m < 12; m++) if (trav.indexOf(m + 1) < 0) alvo.push(m);
     if (!alvo.length) return;
-    if (alvo.some((m) => l.m[m]) && !window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?")) return;
+    if (alvo.some((m) => l.m[m]) && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Repetir nos meses seguintes", texto: "Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?", botao: "Sobrescrever" }) : window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?"))) return;
     alvo.forEach((m) => this.setValor(i, m, this.C().fmtReais(l.m[mes])));
   },
 
@@ -213,20 +221,20 @@ Object.assign(window.OrionOrcamentosApp, {
     if (p) p.focus();
   },
 
-  removerLinha(i) {
+  async removerLinha(i) {
     const e = this.edicao;
     if (!e || !e.linhas[i]) return;
     const l = e.linhas[i];
-    if (l.total && !window.confirm(`Remover a linha ${l.plano} ${l.plano_nome} (total ${this.C().fmtReais(l.total, true)})?`)) return;
+    if (l.total && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Remover linha", texto: `Remover a linha ${l.plano} ${l.plano_nome} (total ${this.C().fmtReais(l.total, true)})? Só vale depois de Salvar.`, botao: "Remover", perigo: true }) : window.confirm(`Remover a linha ${l.plano} ${l.plano_nome} (total ${this.C().fmtReais(l.total, true)})? Só vale depois de Salvar.`))) return;
     e.linhas.splice(i, 1);
     this.render();
   },
 
-  removerEmpreendimento(cc) {
+  async removerEmpreendimento(cc) {
     const e = this.edicao;
     if (!e) return;
     const n = e.linhas.filter((l) => l.cc === cc).length;
-    if (!window.confirm(`Excluir o empreendimento ${cc} deste documento (${n} linha(s))? Só vale depois de Salvar.`)) return;
+    if (!(window.MlJanela ? await MlJanela.confirmar({ titulo: "Excluir empreendimento", texto: `Excluir o empreendimento ${cc} deste documento (${n} linha(s))? Só vale depois de Salvar.`, botao: "Excluir", perigo: true }) : window.confirm(`Excluir o empreendimento ${cc} deste documento (${n} linha(s))? Só vale depois de Salvar.`))) return;
     e.linhas = e.linhas.filter((l) => l.cc !== cc);
     this.render();
   },
@@ -270,9 +278,32 @@ Object.assign(window.OrionOrcamentosApp, {
     } catch (err) { e.excel = { erros: [{ linha: "", campo: "", codigo: "", mensagem: "Não consegui ler o arquivo: " + (err.message || err) }], linhas: null, arquivo: f.name }; }
     this.render();
   },
-  excelAplicar() {
+  /** O que a planilha muda na grade (proposta de orçamento, item 19): novas, alteradas (meses abertos ou observação) e que saem. */
+  excelDiferencas(planilha) {
+    const e = this.edicao, trav = this.mesesTravados(this.aberto.cab);
+    const k = (l) => String(l.cc) + "|" + String(l.plano);
+    const atual = new Map(e.linhas.map((l) => [k(l), l])), nova = new Map(planilha.map((l) => [k(l), l]));
+    const novas = [], alteradas = [], saem = [];
+    nova.forEach((l, key) => {
+      const x = atual.get(key);
+      if (!x) return novas.push(l);
+      const muda = l.m.some((v, i) => trav.indexOf(i + 1) < 0 && (Number(v) || 0) !== (Number(x.m[i]) || 0)) || String(l.obs || "") !== String(x.obs || "");
+      if (muda) alteradas.push({ l, x });
+    });
+    atual.forEach((x, key) => { if (!nova.has(key)) saem.push(x); });
+    return { novas, alteradas, saem, travComValor: saem.filter((x) => x.m.some((v, i) => v && trav.indexOf(i + 1) >= 0)) };
+  },
+  async excelAplicar() {
     const e = this.edicao;
     if (!e || !e.excel || !e.excel.linhas) return;
+    const dif = this.excelDiferencas(e.excel.linhas);
+    if (dif.saem.length) {
+      const C = this.C(), tot = dif.saem.reduce((t, x) => t + C.somaMeses(x.m), 0);
+      const texto = `${dif.saem.length} linha(s) da grade não estão na planilha e vão sair (${C.fmtReais(tot, true)} no ano):\n${dif.saem.slice(0, 8).map((x) => `${x.cc} · ${x.plano} ${x.plano_nome || ""}: ${C.fmtReais(C.somaMeses(x.m), true)}`).join("\n")}${dif.saem.length > 8 ? `\n… e mais ${dif.saem.length - 8}` : ""}\n\nAté você clicar em Salvar, dá para voltar com "Desfazer a planilha".`;
+      const ok = window.MlJanela ? await window.MlJanela.confirmar({ titulo: "Aplicar a planilha", texto, botao: "Aplicar", perigo: true }) : window.confirm(texto);
+      if (!ok) return;
+    }
+    e.antesExcel = JSON.parse(JSON.stringify(e.linhas));
     const trav = this.mesesTravados(this.aberto.cab);
     const atual = new Map(e.linhas.map((l) => [String(l.cc) + "|" + String(l.plano), l]));
     // meses travados (fechados) continuam com o valor de hoje, como na digitação
@@ -280,7 +311,15 @@ Object.assign(window.OrionOrcamentosApp, {
     e.linhas = novas.sort((x, y) => String(x.cc).localeCompare(String(y.cc), "pt-BR", { numeric: true }) || String(x.plano).localeCompare(String(y.plano), "pt-BR", { numeric: true }));
     const n = novas.length;
     e.excel = null;
-    e.aviso = `Planilha aplicada na grade: ${n} linha(s). Confira e clique em Salvar para gravar (nada foi gravado ainda).`;
+    e.aviso = `Planilha aplicada na grade: ${n} linha(s) (${dif.novas.length} nova(s), ${dif.alteradas.length} alterada(s), ${dif.saem.length} saíram). Confira e clique em Salvar para gravar (nada foi gravado ainda).`;
+    this.render();
+  },
+  /** Volta a grade como estava antes de aplicar a planilha (só até salvar). */
+  excelDesfazer() {
+    const e = this.edicao;
+    if (!e || !e.antesExcel) return;
+    e.linhas = e.antesExcel; e.antesExcel = null;
+    e.aviso = "A grade voltou a como estava antes da planilha. Nada foi gravado.";
     this.render();
   },
   htmlExcel() {
@@ -299,8 +338,18 @@ Object.assign(window.OrionOrcamentosApp, {
       ${x.erros.length ? `<div style="margin-top:8px;color:#991b1b;font-size:0.78rem"><b>${x.erros.length} erro(s) — nada será importado.</b> Corrija a planilha e envie de novo.</div>
         <div class="cc-scroll" style="max-height:240px;margin-top:6px"><table class="cc-table"><colgroup><col style="width:60px"><col style="width:160px"><col style="width:60px"><col></colgroup><thead><tr><th>Linha</th><th>Campo</th><th>Código</th><th>Mensagem</th></tr></thead>
         <tbody>${x.erros.map((r) => `<tr><td>${this.esc(r.linha)}</td><td>${this.esc(r.campo)}</td><td>${this.esc(r.codigo)}</td><td style="white-space:normal">${this.esc(r.mensagem)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${x.linhas ? `<div style="margin-top:8px;font-size:0.8rem;color:#105436"><b>Planilha válida:</b> ${x.linhas.length} linha(s), total ${C.fmtReais(tot, true)}. Ao aplicar, a grade passa a ter exatamente as linhas da planilha (as que não estão nela saem).
-        <button type="button" class="btn btn-primary" style="height:34px;margin-left:8px" onclick="OrionOrcamentosApp.excelAplicar()">Aplicar na grade</button></div>` : ""}</div>`;
+      ${x.linhas ? this.htmlExcelPrevia(x.linhas, tot) : ""}</div>`;
+  },
+  htmlExcelPrevia(linhas, tot) {
+    const C = this.C(), d = this.excelDiferencas(linhas), f = (v) => C.fmtReais(v, true);
+    const nome = (l) => `${this.esc(l.cc)} · ${this.esc(l.plano)} ${this.esc(l.plano_nome || "")}`;
+    const bloco = (tit, cor, itens, txt) => (itens.length ? `<details style="margin-top:4px"><summary style="cursor:pointer;color:${cor};font-weight:700">${itens.length} ${tit}</summary><div style="font-size:0.74rem;color:#334155;max-height:160px;overflow:auto;padding:4px 0 4px 14px">${itens.slice(0, 60).map(txt).join("<br>")}${itens.length > 60 ? `<br>… e mais ${itens.length - 60}` : ""}</div></details>` : `<div style="color:#64748b">0 ${tit}</div>`);
+    return `<div style="margin-top:8px;font-size:0.8rem;color:#105436"><b>Planilha válida:</b> ${linhas.length} linha(s), total ${f(tot)}. Antes de aplicar, o que muda na grade:
+      ${bloco("linha(s) nova(s)", "#166534", d.novas, (l) => `${nome(l)}: ${f(C.somaMeses(l.m))}`)}
+      ${bloco("linha(s) alterada(s)", "#1d4ed8", d.alteradas, (y) => `${nome(y.l)}: ${f(C.somaMeses(y.x.m))} → ${f(C.somaMeses(y.l.m))}`)}
+      ${bloco("linha(s) que vão sair (não estão na planilha)", "#b91c1c", d.saem, (l) => `${nome(l)}: ${f(C.somaMeses(l.m))}`)}
+      ${d.travComValor.length ? `<div style="color:#92400e;margin-top:4px">${d.travComValor.length} das linhas que saem têm valor em mês fechado.</div>` : ""}
+      <button type="button" class="btn btn-primary" style="height:34px;margin-top:8px" onclick="OrionOrcamentosApp.excelAplicar()">Aplicar na grade</button></div>`;
   },
 
   /* ---------- meses visíveis (Órion: seletor de meses da grade) ---------- */
@@ -365,7 +414,7 @@ Object.assign(window.OrionOrcamentosApp, {
         </div>
       </div>
       ${this.htmlExcel()}
-      ${e.aviso ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem">${this.esc(e.aviso)}</div>` : ""}
+      ${e.aviso ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem">${this.esc(e.aviso)}${e.antesExcel ? ` <button type="button" class="btn btn-outline" style="height:30px;margin-left:8px" onclick="OrionOrcamentosApp.excelDesfazer()">Desfazer a planilha</button>` : ""}</div>` : ""}
       <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:0.72rem;color:#64748b">Meses na tela:
         ${C.MESES.map((m, i) => `<button type="button" class="btn ${oc[i] ? "btn-secondary" : "btn-primary"}" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade(${i})">${m}</button>`).join("")}
         <button type="button" class="btn btn-secondary" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade('todos')">Todos</button></div>
@@ -601,7 +650,8 @@ Object.assign(window.OrionOrcamentosApp, {
       const vsoM = liq.map((x, m) => (ini[m] > 0 ? x / ini[m] : null)), vsoA = liq.map((x) => { ac += x; return ok && e0 > 0 ? ac / e0 : null; });
       const prim = ini.findIndex((v) => v != null), base = prim >= 0 ? ini[prim] : null;
       ac = 0;
-      const vsoA2 = liq.map((x, m) => { if (ini[m] == null) return null; ac += x; return base > 0 ? ac / base : null; });
+      // estoque negativo: o VSO acumulado passa de 100% e não diz nada; fica em branco dali em diante (18/12/2026)
+      const vsoA2 = liq.map((x, m) => { if (ini[m] == null) return null; ac += x; if (primeiroNeg >= 0 && m >= primeiroNeg) return null; return base > 0 ? ac / base : null; });
       return Object.assign(p, { e0, ponte: pt, ponteInfo: ponte, partida: ok ? e0 + (pt ? pt.d - pt.v : 0) : null, semUnidades, carregando: e0 === null || e0 === undefined, erro: e0 === "erro", ini, fim, liq, vsoM, vsoA: vsoA2, primeiroNeg });
     });
   },
@@ -649,12 +699,12 @@ Object.assign(window.OrionOrcamentosApp, {
     e.buscaVendas = v; this.render();
     const i = document.getElementById("og-busca-v"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); }
   },
-  replicarVenda(i, mi, campo) {
+  async replicarVenda(i, mi, campo) {
     const e = this.edicao; if (!e || !e.grade || !e.grade[i]) return;
     const trav = this.mesesTravados(this.aberto.cab), l = e.grade[i], v = l.meses[mi][campo];
     const alvo = []; for (let m = mi + 1; m < 12; m++) if (trav.indexOf(m + 1) < 0) alvo.push(m);
     if (!alvo.length) return;
-    if (alvo.some((m) => l.meses[m][campo]) && !window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?")) return;
+    if (alvo.some((m) => l.meses[m][campo]) && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Repetir nos meses seguintes", texto: "Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?", botao: "Sobrescrever" }) : window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?"))) return;
     alvo.forEach((m) => { l.meses[m][campo] = v; });
     e.aviso = `Valor de ${this.C().MESES[mi]} repetido nos meses seguintes. Clique em Salvar para gravar.`;
     this.render();
@@ -773,8 +823,8 @@ Object.assign(window.OrionOrcamentosApp, {
           <button type="button" class="btn btn-primary" style="height:36px" onclick="OrionOrcamentosApp.ipcaAplicar()">Aplicar</button></div>` : ""}
       <div style="display:flex;gap:6px;margin-bottom:8px">${tab("vendas", "Orçamento de vendas")}${tab("distratos", "Orçamento de distratos")}${tab("liquidas", "Vendas líquidas")}${tab("kardex", "Kardex")}${typeof this.htmlReceitaVendas === "function" ? tab("receita", "Receita das vendas") : ""}</div>
       ${avisoEstoque}${avisoReceita}
-      ${aba === "receita" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Receita de caixa das vendas orçadas, pela regra do Orçamento de empreendimento do Integra: a entrada entra no mês da venda e o saldo (ticket − entrada) vira parcelas pela tabela Price a partir do mês seguinte; cada distrato orçado tira uma parcela média dos meses seguintes. Condições de cada plano, nesta ordem: tabela vigente do empreendimento no mesmo prazo → contratos do Sienge dos últimos 12 meses (entrada e juros médios) → viabilidade aprovada ligada ao centro de custo → sem condição (aviso). Parcelas pelo nome do plano ("120x"); "À vista" recebe no mês da venda. Em azul, o orçamento de receitas 2027 do Integra na origem "Novas vendas", para comparar. Só mostra: não grava nada.</div>` : ""}
-      ${aba === "kardex" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Kardex em unidades. Estoque inicial de janeiro = unidades disponíveis hoje no Sienge (as vendas dos meses que ainda faltam neste ano não estão nesta grade). Estoque final = inicial − vendas + distratos. VSO do mês = vendas líquidas ÷ estoque inicial do mês; VSO acumulado = vendas líquidas de janeiro até o mês ÷ estoque inicial de janeiro. Estoque final negativo (vermelho) = vendas orçadas acima do estoque: ao salvar, o estoque é conferido de novo no Sienge e, se ficar negativo, o orçamento não é salvo. Meses travados (já realizados) ficam fora, porque o disponível de hoje já desconta essas vendas. Empreendimento sem unidades cadastradas no Sienge não é conferido. Só conta como estoque a unidade disponível (D); a linha "Unidades no Sienge" mostra quantas estão em cada situação e o botão lista as que estão reservadas, em proposta, permuta e outras situações (fora do disponível e não vendidas).</div>` : ""}
+      ${aba === "receita" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Receita de caixa das vendas orçadas, pela regra do Orçamento de empreendimento do Integra: a entrada entra no mês da venda e o saldo (ticket − entrada) vira parcelas pela tabela Price a partir do mês seguinte; cada distrato orçado tira uma parcela média dos meses seguintes. Condições de cada plano, nesta ordem: tabela vigente do empreendimento no mesmo prazo → contratos do Sienge dos últimos 12 meses (entrada e juros médios) → viabilidade aprovada ligada ao centro de custo → sem condição (aviso). Parcelas pelo nome do plano ("120x"); "À vista" recebe no mês da venda.${Number(this.aberto && this.aberto.cab && this.aberto.cab.ano) === 2027 ? ' Em azul, o orçamento de receitas 2027 do Integra na origem "Novas vendas", para comparar.' : ""} Só mostra: não grava nada.</div>` : ""}
+      ${aba === "kardex" ? `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px">Kardex em unidades. Estoque inicial do primeiro mês aberto (janeiro no orçamento; no forecast, o mês seguinte ao realizado) = unidades disponíveis hoje no Sienge (as vendas dos meses que ainda faltam neste ano não estão nesta grade). Estoque final = inicial − vendas + distratos. VSO do mês = vendas líquidas ÷ estoque inicial do mês; VSO acumulado = vendas líquidas do primeiro mês aberto até o mês ÷ estoque inicial desse mês (em branco quando o estoque fica negativo). Estoque final negativo (vermelho) = vendas orçadas acima do estoque: ao salvar, o estoque é conferido de novo no Sienge e, se ficar negativo, o orçamento não é salvo. Meses travados (já realizados) ficam fora, porque o disponível de hoje já desconta essas vendas. Empreendimento sem unidades cadastradas no Sienge não é conferido. Só conta como estoque a unidade disponível (D); a linha "Unidades no Sienge" mostra quantas estão em cada situação e o botão lista as que estão reservadas, em proposta, permuta e outras situações (fora do disponível e não vendidas).</div>` : ""}
       <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:0.72rem;color:#64748b">Meses na tela:
         ${C.MESES.map((m, i) => `<button type="button" class="btn ${oc[i] ? "btn-secondary" : "btn-primary"}" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade(${i})">${m}</button>`).join("")}
         <button type="button" class="btn btn-secondary" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade('todos')">Todos</button></div>

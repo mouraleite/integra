@@ -13,7 +13,7 @@
     RECEITAS: { o: ["Orçamento de Receitas", "Matriz de alocação de receitas por centro de custo."], f: ["Forecast de Receitas", "Receita de vendas entra ao salvar o Forecast de Vendas. As demais receitas podem ser lançadas aqui."] },
     VENDAS: { o: ["Orçamento de Vendas", "Matriz de previsão de VGV por produto e plano de pagamento."], f: ["Forecast de Vendas", "Matriz de previsão atualizada de VGV por produto e plano de pagamento."] }
   };
-  const TRAVADOS = ["Em aprovação", "Em Aprovação", "Aprovado", "Fechado", "Solicitação Reabertura", "Substituído"];
+  const TRAVADOS = ["Em aprovação", "Em Aprovação", "Aprovado", "Fechado", "Solicitação Reabertura", "Substituído", "Importado Sienge"];
   const norm = (s) => String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
   Object.assign(A, {
@@ -106,7 +106,7 @@
       return lista.map((c) => ({ c, rot: rot(c) + (vezes[rot(c)] > 1 ? " · " + c.status : "") }));
     },
     setDiretoria(v) { this.diretoria = v; this.docSel = null; this.aberto = null; this.edicao = null; this.render(); },
-    setDocSel(id) { if (this.edicao && !window.confirm("Trocar de documento sem salvar as alterações?")) return this.render(); this.docSel = id; this.aberto = null; this.edicao = null; this.render(); },
+    async setDocSel(id) { if (this.edicao && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Trocar de documento", texto: "Trocar de documento sem salvar as alterações? O que não foi salvo se perde.", botao: "Trocar sem salvar", perigo: true }) : window.confirm("Trocar de documento sem salvar as alterações? O que não foi salvo se perde."))) return this.render(); this.docSel = id; this.aberto = null; this.edicao = null; this.render(); },
     garantirDoc() {
       const docs = this.docsSeletor().map((x) => x.c);
       if (!docs.length || this._abrindo) return;

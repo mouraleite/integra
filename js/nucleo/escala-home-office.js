@@ -1,46 +1,20 @@
-/* Escala de home office da cobrança interna e do back office.
-   Segunda, quinta e sexta. O rodízio de três semanas está ancorado em 28/09/2026.
-   Feriado nesse dia passa para a quarta da mesma semana.
-   Ausência de uma colaboradora (férias, atestado, day off ou emenda) tira o home office de todo o time nesses dias. */
+/* Férias e ausências do time.
+   O home office acabou na empresa: ficou só o cadastro de ausências (férias, atestado, day off, emenda, licença)
+   e o calendário de feriados, que outras telas usam (EscalaHomeOffice.ehFeriado).
+   Gravado em configuracoes, chave "config/escala_home_office", campo "ausencias". */
 const EscalaHomeOffice = {
-  ANCORA: "2026-09-28",
-  ALMOCO_HO: "12h30–13h42",
   MOTIVOS: [
-    { id: "ferias", label: "Férias" },
-    { id: "atestado", label: "Atestado" },
-    { id: "dayoff", label: "Day off" },
-    { id: "emenda", label: "Emenda de feriado" }
+    { id: "ferias", label: "Férias", ico: "🏖️" },
+    { id: "atestado", label: "Atestado", ico: "🩺" },
+    { id: "dayoff", label: "Day off", ico: "🎈" },
+    { id: "emenda", label: "Emenda de feriado", ico: "📅" },
+    { id: "licenca", label: "Licença", ico: "👶" },
+    { id: "outro", label: "Outro", ico: "📝" }
   ],
-  OPERADORES: [
-    { id: "leticia", nome: "Letícia" },
-    { id: "michelle", nome: "Michelle" },
-    { id: "lucelia", nome: "Lucélia" }
-  ],
-  /* Cada semana: [segunda, quinta, sexta]. */
-  CICLO: [
-    ["leticia", "michelle", "lucelia"],
-    ["lucelia", "leticia", "michelle"],
-    ["michelle", "lucelia", "leticia"]
-  ],
-  state: { ferias: { leticia: [], michelle: [], lucelia: [] }, ajustes: {}, pronto: false },
-
-  nome(id) {
-    const op = this.OPERADORES.find((o) => o.id === id);
-    return op ? op.nome : "";
-  },
-
-  chaveNome(texto) {
-    const n = String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    if (n.indexOf("leticia") >= 0) return "leticia";
-    if (n.indexOf("michelle") >= 0) return "michelle";
-    if (n.indexOf("lucelia") >= 0) return "lucelia";
-    return "";
-  },
-
-  eu() {
-    const u = window.AppState && window.AppState.currentUser;
-    return this.chaveNome(u && (u.name || u.nome || u.email));
-  },
+  /* Nomes do cadastro antigo (escala), para as ausências já lançadas. */
+  LEGADO: { leticia: "Letícia", michelle: "Michelle", lucelia: "Lucélia" },
+  state: { ausencias: [], pronto: false },
+  filtro: "proximas",
 
   iso(d) {
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -118,200 +92,22 @@ const EscalaHomeOffice = {
     return d === 0 || d === 6;
   },
 
-  indiceSemana(segunda) {
-    const diff = Math.round((this.parse(segunda) - this.parse(this.ANCORA)) / 86400000);
-    return Math.floor(diff / 7);
-  },
-
   rotuloMotivo(id) {
     const m = this.MOTIVOS.find((item) => item.id === id);
     return m ? m.label : "Férias";
+  },
+
+  icoMotivo(id) {
+    const m = this.MOTIVOS.find((item) => item.id === id);
+    return m ? m.ico : "📝";
   },
 
   motivoValido(id) {
     return this.MOTIVOS.some((item) => item.id === id);
   },
 
-  ausenciaDe(id, iso) {
-    const lista = (this.state.ferias && this.state.ferias[id]) || [];
-    return lista.find((f) => f.inicio && f.fim && f.inicio <= iso && iso <= f.fim) || null;
-  },
-
-  emFerias(id, iso) {
-    return !!this.ausenciaDe(id, iso);
-  },
-
-  ausenciasNoDia(iso) {
-    const lista = [];
-    this.OPERADORES.forEach((op) => {
-      (this.state.ferias[op.id] || []).forEach((f) => {
-        if (f.inicio && f.fim && f.inicio <= iso && iso <= f.fim) {
-          lista.push({ id: op.id, motivo: f.motivo || "ferias" });
-        }
-      });
-    });
-    return lista;
-  },
-
-  textoBloqueio(lista) {
-    const nomes = (lista || []).map((a) => this.nome(a.id) + " (" + this.rotuloMotivo(a.motivo) + ")").join(", ");
-    return "Ausência de " + nomes + ". Nesse dia ninguém fica de home office.";
-  },
-
-  /* Quem cobre o almoço no escritório quando a outra pessoa está em home office. */
-  cobertura(ho) {
-    if (ho === "leticia") return { cedo: "lucelia", tarde: "michelle" };
-    if (ho === "michelle") return { cedo: "lucelia", tarde: "leticia" };
-    if (ho === "lucelia") return { cedo: "michelle", tarde: "leticia" };
-    return { cedo: "", tarde: "" };
-  },
-
-  /* Dias do rodízio entre duas datas, ainda com quem está de férias. */
-  escalaBase(de, ate) {
-    const dias = [];
-    let segunda = this.segundaDaSemana(de);
-    const limite = this.segundaDaSemana(ate);
-    while (segunda <= limite) {
-      const idx = ((this.indiceSemana(segunda) % 3) + 3) % 3;
-      const pessoas = this.CICLO[idx];
-      const usados = {};
-      const nominais = [0, 3, 4];
-      const daSemana = [];
-      nominais.forEach((off, i) => {
-        let data = this.addDias(segunda, off);
-        if (this.ehFeriado(data)) {
-          const alt = [2, 1].map((o) => this.addDias(segunda, o)).find((d) => !this.ehFeriado(d) && !usados[d]);
-          if (!alt) return;
-          data = alt;
-        }
-        usados[data] = true;
-        daSemana.push({ data, ho: pessoas[i] });
-      });
-      daSemana.sort((a, b) => a.data < b.data ? -1 : 1);
-      daSemana.forEach((item) => {
-        if (item.data < de || item.data > ate) return;
-        dias.push(item);
-      });
-      segunda = this.addDias(segunda, 7);
-    }
-    return dias;
-  },
-
-  mapa(de, ate) {
-    const map = {};
-    this.escalaBase(de, ate).forEach((d) => { map[d.data] = d.ho; });
-    const aj = this.state.ajustes || {};
-    Object.keys(aj).forEach((data) => {
-      if (data < de || data > ate) return;
-      if (!aj[data]) delete map[data];
-      else map[data] = aj[data];
-    });
-    return map;
-  },
-
-  mapaAmplo(extraDe, extraAte) {
-    let de = this.hoje();
-    let ate = this.addDias(de, 84);
-    Object.keys(this.state.ajustes || {}).forEach((d) => {
-      if (d < de) de = d;
-      if (d > ate) ate = d;
-    });
-    if (extraDe && extraDe < de) de = extraDe;
-    if (extraAte && extraAte > ate) ate = extraAte;
-    return this.mapa(de, ate);
-  },
-
-  gravarMapa(mapa) {
-    const chaves = Object.keys(mapa);
-    Object.keys(this.state.ajustes || {}).forEach((k) => chaves.push(k));
-    if (!chaves.length) {
-      this.state.ajustes = {};
-      return;
-    }
-    chaves.sort();
-    const base = {};
-    this.escalaBase(chaves[0], chaves[chaves.length - 1]).forEach((d) => { base[d.data] = d.ho; });
-    const todas = {};
-    Object.keys(base).forEach((k) => { todas[k] = true; });
-    Object.keys(mapa).forEach((k) => { todas[k] = true; });
-    const out = {};
-    Object.keys(todas).forEach((data) => {
-      const atual = mapa[data] || "";
-      const original = base[data] || "";
-      if (atual !== original) out[data] = atual;
-    });
-    Object.keys(this.state.ajustes || {}).forEach((data) => {
-      if (data < chaves[0] || data > chaves[chaves.length - 1]) out[data] = this.state.ajustes[data];
-    });
-    this.state.ajustes = out;
-  },
-
-  diaDe(data, ho) {
-    const ausencias = this.ausenciasNoDia(data);
-    if (ausencias.length) {
-      return { data, ho: "", cedo: "", tarde: "", ausencias, semHome: true };
-    }
-    if (!ho) return null;
-    const cob = this.cobertura(ho);
-    return { data, ho, cedo: cob.cedo, tarde: cob.tarde, ausencias: [], semHome: false };
-  },
-
-  /* Dias de home office e dias de semana com ausência. Ausência de uma pessoa zera o home office do time. */
-  escala(de, ate) {
-    const map = this.mapa(de, ate);
-    const datas = {};
-    Object.keys(map).forEach((data) => { datas[data] = true; });
-    this.OPERADORES.forEach((op) => {
-      (this.state.ferias[op.id] || []).forEach((f) => {
-        if (!f.inicio || !f.fim) return;
-        let d = f.inicio < de ? de : f.inicio;
-        const fim = f.fim > ate ? ate : f.fim;
-        while (d && d <= fim) {
-          if (!this.ehFimDeSemana(d)) datas[d] = true;
-          d = this.addDias(d, 1);
-        }
-      });
-    });
-    return Object.keys(datas).sort().map((data) => this.diaDe(data, map[data] || "")).filter(Boolean);
-  },
-
-  proximoDiaUtil(iso) {
-    let d = this.addDias(iso, 1);
-    let guarda = 0;
-    while ((this.ehFimDeSemana(d) || this.ehFeriado(d)) && guarda < 14) {
-      d = this.addDias(d, 1);
-      guarda += 1;
-    }
-    return d;
-  },
-
-  diaSeguinte() {
-    const amanha = this.proximoDiaUtil(this.hoje());
-    return this.escala(amanha, amanha)[0] || null;
-  },
-
-  semanaDe(segunda) {
-    const sexta = this.addDias(segunda, 4);
-    return { inicio: segunda, fim: sexta, dias: this.escala(segunda, sexta) };
-  },
-
-  semanaAtual() {
-    return this.semanaDe(this.segundaDaSemana(this.hoje()));
-  },
-
-  semanaQueVem() {
-    return this.semanaDe(this.addDias(this.segundaDaSemana(this.hoje()), 7));
-  },
-
-  papelNoDia(id, dia) {
-    if (!dia) return "";
-    const ausencia = this.ausenciaDe(id, dia.data);
-    if (ausencia) return this.rotuloMotivo(ausencia.motivo);
-    if (dia.semHome) return "Escritório";
-    if (dia.ho === id) return "Home office · almoço " + this.ALMOCO_HO;
-    if (dia.cedo === id) return "Escritório · 12h00–13h12";
-    if (dia.tarde === id) return "Escritório · 13h30–14h42";
-    return "";
+  esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },
 
   podeEditar() {
@@ -319,375 +115,265 @@ const EscalaHomeOffice = {
     return !!window.hasFinCrAction("regras_cobranca", "editar");
   },
 
-  esc(v) {
-    return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /* Pessoas ativas do cadastro de usuários, para escolher na ausência. */
+  time() {
+    const lista = typeof window.getCrmUsersCached === "function" ? window.getCrmUsersCached() : [];
+    const vistos = new Set();
+    return (lista || []).filter((u) => {
+      const st = String(u && (u.status || u.situacao) || "ATIVO").toUpperCase();
+      return u && (u.name || u.nome) && st.indexOf("INATIV") < 0;
+    }).map((u) => ({ id: String(u.email || u.name || u.nome).toLowerCase(), nome: String(u.name || u.nome).trim() }))
+      .filter((u) => !vistos.has(u.id) && vistos.add(u.id))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   },
 
-  feriasVazia() {
-    return { leticia: [], michelle: [], lucelia: [] };
+  normalizar(lista) {
+    return (Array.isArray(lista) ? lista : []).map((f) => ({
+      id: String((f && f.id) || ("aus-" + Math.random().toString(36).slice(2, 10))),
+      pessoa: String((f && f.pessoa) || "").toLowerCase(),
+      nome: String((f && f.nome) || "").trim(),
+      inicio: String((f && f.inicio) || "").slice(0, 10),
+      fim: String((f && f.fim) || "").slice(0, 10),
+      motivo: this.motivoValido(f && f.motivo) ? f.motivo : "ferias",
+      obs: String((f && f.obs) || "").slice(0, 200)
+    })).filter((f) => f.nome && /^\d{4}-\d{2}-\d{2}$/.test(f.inicio) && /^\d{4}-\d{2}-\d{2}$/.test(f.fim) && f.inicio <= f.fim);
   },
 
-  normalizarFerias(bruto) {
-    const base = this.feriasVazia();
-    const src = bruto && typeof bruto === "object" ? bruto : {};
-    this.OPERADORES.forEach((op) => {
-      const lista = Array.isArray(src[op.id]) ? src[op.id] : [];
-      base[op.id] = lista.map((f) => ({
-        inicio: String((f && f.inicio) || "").slice(0, 10),
-        fim: String((f && f.fim) || "").slice(0, 10),
-        motivo: this.motivoValido(f && f.motivo) ? f.motivo : "ferias"
-      })).filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.inicio) && /^\d{4}-\d{2}-\d{2}$/.test(f.fim) && f.inicio <= f.fim);
+  /* Converte o formato da escala antiga ({ leticia: [{inicio, fim, motivo}] }). */
+  doLegado(ferias) {
+    const out = [];
+    Object.keys(ferias || {}).forEach((k) => {
+      (Array.isArray(ferias[k]) ? ferias[k] : []).forEach((f, i) => {
+        out.push({ id: "leg-" + k + "-" + i, pessoa: k, nome: this.LEGADO[k] || k, inicio: f && f.inicio, fim: f && f.fim, motivo: f && f.motivo });
+      });
     });
-    return base;
+    return this.normalizar(out);
   },
 
-  normalizarAjustes(bruto) {
-    const out = {};
-    if (!bruto || typeof bruto !== "object") return out;
-    Object.keys(bruto).forEach((k) => {
-      const data = String(k).slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return;
-      const ho = bruto[k];
-      if (ho === "" || ho == null) {
-        out[data] = "";
-        return;
-      }
-      if (this.OPERADORES.some((o) => o.id === ho)) out[data] = ho;
-    });
-    return out;
-  },
-
-  pacote(ferias, ajustes) {
-    return { ferias: this.normalizarFerias(ferias), ajustes: this.normalizarAjustes(ajustes) };
-  },
-
-  lerLocal() {
-    try {
-      const raw = JSON.parse(localStorage.getItem("crm_escala_home_office") || "null");
-      if (!raw) return this.pacote(null, null);
-      return this.pacote(raw.ferias, raw.ajustes);
-    } catch (e) {
-      return this.pacote(null, null);
-    }
-  },
-
-  async lerRemoto() {
-    // Supabase: documento genérico, guardado inteiro em configuracoes (chave config/escala_home_office).
-    if (!window.DadosNucleo) return null;
-    try {
-      const snap = await window.DadosNucleo.lerConfig("escala_home_office");
-      const existe = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
-      if (!existe) return null;
-      const data = snap.data() || {};
-      return this.pacote(data.ferias, data.ajustes);
-    } catch (e) {
-      console.warn("[Escala HO] leitura", e);
-      return null;
-    }
+  doDoc(data) {
+    if (!data) return null;
+    if (Array.isArray(data.ausencias)) return this.normalizar(data.ausencias);
+    if (data.ferias) return this.doLegado(data.ferias);
+    return null;
   },
 
   async carregar() {
-    const local = this.lerLocal();
-    const remoto = await this.lerRemoto();
-    const fonte = remoto || local;
-    this.state.ferias = fonte.ferias;
-    this.state.ajustes = fonte.ajustes;
+    let local = null;
+    try { local = this.doDoc(JSON.parse(localStorage.getItem("crm_ausencias_time") || "null")); } catch (e) {}
+    let remoto = null;
+    if (window.DadosNucleo) {
+      try {
+        const snap = await window.DadosNucleo.lerConfig("escala_home_office");
+        const existe = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
+        if (existe) remoto = this.doDoc(snap.data() || {});
+      } catch (e) {
+        console.warn("[Ausências] leitura", e);
+      }
+    }
+    this.state.ausencias = remoto || local || [];
     this.state.pronto = true;
-    try { localStorage.setItem("crm_escala_home_office", JSON.stringify({ ferias: this.state.ferias, ajustes: this.state.ajustes })); } catch (e) {}
+    try { localStorage.setItem("crm_ausencias_time", JSON.stringify({ ausencias: this.state.ausencias })); } catch (e) {}
   },
 
   async salvar() {
-    const dados = { ferias: this.state.ferias, ajustes: this.state.ajustes || {} };
-    try { localStorage.setItem("crm_escala_home_office", JSON.stringify(dados)); } catch (e) {}
+    const dados = { ausencias: this.state.ausencias, atualizadoEm: new Date().toISOString() };
+    try { localStorage.setItem("crm_ausencias_time", JSON.stringify(dados)); } catch (e) {}
     if (!window.DadosNucleo) return;
-    try {
-      await window.DadosNucleo.gravarConfig("escala_home_office", dados, { merge: true });
-    } catch (e) {
-      console.warn("[Escala HO] gravação", e);
+    await window.DadosNucleo.gravarConfig("escala_home_office", dados, { merge: true });
+  },
+
+  /* Quem está fora numa data (usado na Home e por quem precisar). */
+  ausenciasNoDia(iso) {
+    return this.state.ausencias.filter((f) => f.inicio <= iso && iso <= f.fim);
+  },
+
+  ausente(nomeOuEmail, iso) {
+    const k = String(nomeOuEmail || "").toLowerCase().trim();
+    const n = this.semAcento(k);
+    return this.ausenciasNoDia(iso || this.hoje()).find((f) => f.pessoa === k || this.semAcento(f.nome) === n || this.semAcento(f.nome).split(" ")[0] === n.split(" ")[0] && n.indexOf(" ") < 0) || null;
+  },
+
+  semAcento(t) {
+    return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  },
+
+  diasEntre(a, b) {
+    return Math.round((this.parse(b) - this.parse(a)) / 86400000);
+  },
+
+  diasUteis(a, b) {
+    let n = 0;
+    for (let d = a; d <= b; d = this.addDias(d, 1)) {
+      if (!this.ehFimDeSemana(d) && !this.ehFeriado(d)) n += 1;
     }
+    return n;
   },
 
-  celula(id, destacar) {
-    if (id) return `<strong class="${id === destacar ? "eho-eu" : ""}">${this.esc(this.nome(id))}</strong>`;
-    return "—";
+  periodoTxt(f) {
+    if (f.inicio === f.fim) return this.dataBr(f.inicio) + " (" + this.diaBr(f.inicio) + ")";
+    return this.dataBr(f.inicio) + " a " + this.dataBr(f.fim);
   },
 
-  chipsAusencia(lista) {
-    return (lista || []).map((a) => `<span class="eho-chip eho-chip-${this.esc(a.motivo)}">${this.esc(this.nome(a.id))} · ${this.esc(this.rotuloMotivo(a.motivo))}</span>`).join("");
+  statusDe(f, hoje) {
+    if (f.fim < hoje) return { txt: "Encerrada", cls: "fim" };
+    if (f.inicio <= hoje) {
+      const volta = this.proximoDiaUtil(f.fim);
+      return { txt: "Fora agora · volta " + this.dataBr(volta).slice(0, 5), cls: "agora" };
+    }
+    const d = this.diasEntre(hoje, f.inicio);
+    return { txt: d === 1 ? "Começa amanhã" : "Em " + d + " dias", cls: "breve" };
   },
 
-  classeAusencia(lista) {
-    if (!lista || !lista.length) return "";
-    const motivos = [...new Set(lista.map((a) => a.motivo))];
-    return motivos.length === 1 ? "eho-aus-" + motivos[0] : "eho-aus-mista";
+  proximoDiaUtil(iso) {
+    let d = this.addDias(iso, 1);
+    while (this.ehFimDeSemana(d) || this.ehFeriado(d)) d = this.addDias(d, 1);
+    return d;
   },
 
-  legendaHtml() {
-    return `<div class="eho-legenda">${this.MOTIVOS.map((m) => `<span class="eho-chip eho-chip-${m.id}">${this.esc(m.label)}</span>`).join("")}</div>`;
-  },
-
-  tabela(dias, destacar, clicavel) {
-    const pode = !!clicavel && this.podeEditar();
-    const linhas = dias.map((d) => {
-      const meu = destacar && d.ho === destacar;
-      const aus = d.ausencias || [];
-      const cls = [!d.semHome && meu ? "is-meu" : "", this.classeAusencia(aus), pode && !d.semHome ? "eho-clicavel" : ""].filter(Boolean).join(" ");
-      const click = pode && !d.semHome ? ` onclick="EscalaHomeOffice.abrirTroca('${d.data}')" title="Alterar a data ou quem fica de home office"` : "";
-      const dica = d.semHome ? ` title="${this.esc(this.textoBloqueio(aus))}"` : "";
-      const almoco = d.semHome ? "—" : this.esc(this.ALMOCO_HO);
-      const home = d.semHome ? `<span class="eho-sem">Sem home office</span>` : this.celula(d.ho, destacar);
-      return `<tr class="${cls}"${click}${dica}>
-        <td>${this.esc(this.dataBr(d.data))}</td>
-        <td>${this.esc(this.diaBr(d.data))}</td>
-        <td>${home}</td>
-        <td>${almoco}</td>
-        <td>${this.celula(d.cedo, destacar)}</td>
-        <td>${this.celula(d.tarde, destacar)}</td>
-        <td><div class="eho-ausencias">${this.chipsAusencia(aus) || "—"}</div></td>
-      </tr>`;
-    }).join("");
-    return `<table class="eho-tabela">
-      <thead><tr><th>Data</th><th>Dia</th><th>Home office</th><th>Almoço HO</th><th>12h00–13h12</th><th>13h30–14h42</th><th>Ausência</th></tr></thead>
-      <tbody>${linhas || `<tr><td colspan="7">Nenhum home office neste período.</td></tr>`}</tbody>
-    </table>`;
-  },
-
-  feriasHtml() {
+  formHtml() {
     const pode = this.podeEditar();
-    const motivos = this.MOTIVOS.map((m) => `<option value="${m.id}">${this.esc(m.label)}</option>`).join("");
-    return this.OPERADORES.map((op) => {
-      const periodos = (this.state.ferias[op.id] || []).map((f, i) => `
-        <div class="eho-periodo">
-          <span class="eho-chip eho-chip-${this.esc(f.motivo || "ferias")}">${this.esc(this.rotuloMotivo(f.motivo))}</span>
-          <span>${this.esc(this.dataBr(f.inicio))} a ${this.esc(this.dataBr(f.fim))}</span>
-          ${pode ? `<button type="button" class="tvig-ico is-danger" title="Remover ausência" onclick="EscalaHomeOffice.removerFerias('${op.id}', ${i})"><i data-lucide="trash-2"></i></button>` : ""}
-        </div>`).join("");
-      return `<article class="eho-op">
-        <h4>${this.esc(op.nome)}</h4>
-        <div class="eho-datas">
-          <label>Início<input type="date" id="eho-ini-${op.id}" ${pode ? "" : "disabled"}></label>
-          <label>Fim<input type="date" id="eho-fim-${op.id}" ${pode ? "" : "disabled"}></label>
-          <label>Motivo<select id="eho-mot-${op.id}" ${pode ? "" : "disabled"}>${motivos}</select></label>
-          <button type="button" class="btn btn-primary btn-sm" ${pode ? "" : "disabled"} onclick="EscalaHomeOffice.adicionarFerias('${op.id}')">Inserir ausência</button>
-        </div>
-        <div class="eho-periodos">${periodos || `<span class="eho-vazio">Nenhuma ausência. Dá para incluir mais de uma.</span>`}</div>
-      </article>`;
-    }).join("");
+    const dis = pode ? "" : "disabled";
+    const pessoas = this.time().map((p) => `<option value="${this.esc(p.id)}">${this.esc(p.nome)}</option>`).join("");
+    const motivos = this.MOTIVOS.map((m) => `<option value="${m.id}">${m.ico} ${this.esc(m.label)}</option>`).join("");
+    return `<div class="aus-form">
+      <label class="aus-f-pessoa">Pessoa<input list="aus-pessoas" id="aus-pessoa" placeholder="Nome de quem vai se ausentar" ${dis}><datalist id="aus-pessoas">${pessoas}</datalist></label>
+      <label>Motivo<select id="aus-motivo" ${dis}>${motivos}</select></label>
+      <label>Início<input type="date" id="aus-ini" ${dis} onchange="var f=document.getElementById('aus-fim');if(f&&(!f.value||f.value<this.value))f.value=this.value;"></label>
+      <label>Fim<input type="date" id="aus-fim" ${dis}></label>
+      <label class="aus-f-obs">Observação<input id="aus-obs" maxlength="200" placeholder="Opcional" ${dis}></label>
+      <button type="button" class="btn btn-primary" ${dis} onclick="EscalaHomeOffice.adicionar()"><i data-lucide="plus"></i> Lançar</button>
+    </div>
+    <p id="aus-status" class="aus-status"></p>`;
+  },
+
+  calendarioHtml(hoje) {
+    // Próximas 5 semanas, de segunda a sexta, com quem está fora em cada dia.
+    const ini = this.segundaDaSemana(hoje);
+    let html = "";
+    for (let w = 0; w < 5; w += 1) {
+      let cels = "";
+      for (let i = 0; i < 5; i += 1) {
+        const d = this.addDias(ini, w * 7 + i);
+        const fora = this.ausenciasNoDia(d);
+        const fer = this.ehFeriado(d);
+        const cls = ["aus-dia", d === hoje ? "is-hoje" : "", d < hoje ? "is-passado" : "", fer ? "is-feriado" : ""].filter(Boolean).join(" ");
+        cels += `<div class="${cls}"><span class="aus-dia-n">${this.dataBr(d).slice(0, 5)}</span>${fer ? `<span class="aus-fer">Feriado</span>` : ""}${fora.map((f) => `<span class="aus-tag aus-m-${f.motivo}" title="${this.esc(f.nome + " · " + this.rotuloMotivo(f.motivo))}">${this.icoMotivo(f.motivo)} ${this.esc(f.nome.split(/\s+/)[0])}</span>`).join("")}</div>`;
+      }
+      html += cels;
+    }
+    return `<div class="aus-cal"><div class="aus-cal-h">seg</div><div class="aus-cal-h">ter</div><div class="aus-cal-h">qua</div><div class="aus-cal-h">qui</div><div class="aus-cal-h">sex</div>${html}</div>`;
   },
 
   async render() {
     const root = document.getElementById("content-regra-home-office");
     if (!root) return;
     if (!this.state.pronto) await this.carregar();
-    const de = this.hoje();
-    const ate = this.addDias(de, 84);
-    const dias = this.escala(de, ate);
-    const sem = this.semanaQueVem();
-    const eu = this.eu();
-    root.innerHTML = `
-      <p class="eho-intro">A escala vale de hoje em diante, em segunda, quinta e sexta. O feriado desses dias passa para a quarta. Informe o período e o motivo da ausência. Se uma colaboradora está ausente, ninguém fica de home office nesses dias. Clique numa data sem ausência para mudar o dia ou quem fica de home office.</p>
-      <h4 class="eho-sec">Ausências</h4>
-      ${this.legendaHtml()}
-      <div class="eho-ops">${this.feriasHtml()}</div>
-      <p id="eho-status" class="eho-status"></p>
-      <h4 class="eho-sec">Próxima semana${eu ? " · " + this.esc(this.nome(eu)) : ""}</h4>
-      <p class="eho-intro">${this.esc(this.dataBr(sem.inicio))} a ${this.esc(this.dataBr(sem.fim))}. A linha em verde é o home office de quem está logado. Clique na data para editar.</p>
-      ${this.tabela(sem.dias, eu, true)}
-      <h4 class="eho-sec">Calendário</h4>
-      ${this.tabela(dias, eu, true)}`;
-    if (window.lucide) window.lucide.createIcons();
-  },
-
-  async adicionarFerias(id) {
-    if (!this.podeEditar()) return;
-    const ini = document.getElementById("eho-ini-" + id);
-    const fim = document.getElementById("eho-fim-" + id);
-    const mot = document.getElementById("eho-mot-" + id);
-    const inicio = ini && ini.value;
-    const final = fim && fim.value;
-    const motivo = mot && mot.value;
-    const status = document.getElementById("eho-status");
-    if (!inicio || !final || inicio > final || !this.motivoValido(motivo)) {
-      if (status) status.textContent = "Informe o início, o fim e o motivo da ausência.";
-      return;
-    }
-    const lista = this.state.ferias[id] || [];
-    if (lista.some((f) => f.inicio === inicio && f.fim === final && (f.motivo || "ferias") === motivo)) {
-      if (status) status.textContent = "Essa ausência já está lançada. Informe outro intervalo ou outro motivo.";
-      return;
-    }
-    this.state.ferias[id] = lista.concat([{ inicio, fim: final, motivo }]);
-    await this.salvar();
-    await this.render();
-    const msg = document.getElementById("eho-status");
-    if (msg) msg.textContent = "Ausência de " + this.nome(id) + " incluída (" + this.rotuloMotivo(motivo) + "). Nesse período ninguém fica de home office.";
-    if (window.HomeDashboard && typeof window.HomeDashboard.renderEscalaHome === "function") window.HomeDashboard.renderEscalaHome();
-  },
-
-  async removerFerias(id, indice) {
-    if (!this.podeEditar()) return;
-    this.state.ferias[id] = (this.state.ferias[id] || []).filter((_, i) => i !== indice);
-    await this.salvar();
-    await this.render();
-    if (window.HomeDashboard && typeof window.HomeDashboard.renderEscalaHome === "function") window.HomeDashboard.renderEscalaHome();
-  },
-
-  htmlHome(destacar) {
-    const atual = this.semanaAtual();
-    const prox = this.semanaQueVem();
-    const bloco = (titulo, sem) => `
-      <section class="eho-home-sem">
-        <h4>${titulo}</h4>
-        <p>${this.esc(this.dataBr(sem.inicio))} a ${this.esc(this.dataBr(sem.fim))}</p>
-        ${this.tabela(sem.dias, destacar, false)}
-      </section>`;
-    return `<div class="eho-home">
-      <h3>Escala de home office</h3>
-      <div class="eho-home-grade">
-        ${bloco("Esta semana", atual)}
-        ${bloco("Próxima semana", prox)}
+    const hoje = this.hoje();
+    const pode = this.podeEditar();
+    const todas = this.state.ausencias.slice().sort((a, b) => a.inicio.localeCompare(b.inicio) || a.nome.localeCompare(b.nome, "pt"));
+    const agora = todas.filter((f) => f.inicio <= hoje && hoje <= f.fim);
+    const prox30 = todas.filter((f) => f.inicio > hoje && f.inicio <= this.addDias(hoje, 30));
+    const ano = hoje.slice(0, 4);
+    const feriasAno = todas.filter((f) => f.motivo === "ferias" && f.inicio.slice(0, 4) === ano);
+    const diasFerias = feriasAno.reduce((s, f) => s + this.diasEntre(f.inicio, f.fim) + 1, 0);
+    const lista = this.filtro === "todas" ? todas.slice().reverse() : this.filtro === "passadas" ? todas.filter((f) => f.fim < hoje).reverse() : todas.filter((f) => f.fim >= hoje);
+    const linhas = lista.map((f) => {
+      const st = this.statusDe(f, hoje);
+      const dias = this.diasEntre(f.inicio, f.fim) + 1;
+      const uteis = this.diasUteis(f.inicio, f.fim);
+      return `<tr class="aus-l-${st.cls}">
+        <td><div class="aus-pessoa"><span class="aus-av">${this.esc(f.nome.split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase())}</span><b>${this.esc(f.nome)}</b></div></td>
+        <td><span class="aus-chip aus-m-${f.motivo}">${this.icoMotivo(f.motivo)} ${this.esc(this.rotuloMotivo(f.motivo))}</span></td>
+        <td>${this.esc(this.periodoTxt(f))}</td>
+        <td class="is-right">${dias} ${dias === 1 ? "dia" : "dias"}<small class="aus-uteis">${uteis} út${uteis === 1 ? "il" : "eis"}</small></td>
+        <td><span class="aus-st aus-st-${st.cls}">${this.esc(st.txt)}</span></td>
+        <td class="aus-obs">${this.esc(f.obs || "")}</td>
+        <td class="is-center">${pode ? `<button type="button" class="tvig-ico is-danger" title="Remover" onclick="EscalaHomeOffice.remover('${this.esc(f.id)}')"><i data-lucide="trash-2"></i></button>` : ""}</td>
+      </tr>`;
+    }).join("");
+    const kpi = (ico, n, rot, sub) => `<div class="aus-kpi"><span>${ico}</span><div><b>${n}</b><small>${rot}</small>${sub ? `<em>${sub}</em>` : ""}</div></div>`;
+    const aba = (id, rot) => `<button type="button" class="aus-aba ${this.filtro === id ? "is-on" : ""}" onclick="EscalaHomeOffice.filtro='${id}';EscalaHomeOffice.render()">${rot}</button>`;
+    root.innerHTML = `<div class="aus-page">
+      <p class="aus-intro">Cadastre as férias e ausências do time. Fica visível na Home e no calendário abaixo, para planejar a cobertura.</p>
+      <div class="aus-kpis">
+        ${kpi("🚪", agora.length, "Fora hoje", agora.map((f) => f.nome.split(/\s+/)[0]).join(", "))}
+        ${kpi("📆", prox30.length, "Nos próximos 30 dias", "")}
+        ${kpi("🏖️", diasFerias, "Dias de férias em " + ano, feriasAno.length + " período" + (feriasAno.length === 1 ? "" : "s"))}
+      </div>
+      <div class="card aus-card"><h4>➕ Nova ausência</h4>${this.formHtml()}</div>
+      <div class="card aus-card"><h4>🗓️ Próximas semanas</h4>${this.calendarioHtml(hoje)}</div>
+      <div class="card aus-card">
+        <div class="aus-card-hd"><h4>📋 Ausências</h4><div class="aus-abas">${aba("proximas", "Atuais e próximas")}${aba("passadas", "Encerradas")}${aba("todas", "Todas")}</div></div>
+        <div class="cc-scroll"><table class="cc-table aus-tabela">
+          <thead><tr><th>Pessoa</th><th>Motivo</th><th>Período</th><th class="is-right">Duração</th><th>Situação</th><th>Observação</th><th></th></tr></thead>
+          <tbody>${linhas || `<tr><td colspan="7" class="aus-vazio">Nenhuma ausência ${this.filtro === "passadas" ? "encerrada" : "lançada"}.</td></tr>`}</tbody>
+        </table></div>
       </div>
     </div>`;
+    if (window.lucide) { try { window.lucide.createIcons({ root: root }); } catch (e) { try { window.lucide.createIcons(); } catch (e2) {} } }
   },
 
-  abrirTroca(data) {
+  async adicionar() {
     if (!this.podeEditar()) return;
-    this.fecharTroca();
-    const dia = this.escala(data, data)[0];
-    if (!dia) return;
-    const ops = this.OPERADORES.map((o) => `<option value="${o.id}"${o.id === dia.ho ? " selected" : ""}>${this.esc(o.nome)}</option>`).join("");
-    const pop = document.createElement("div");
-    pop.id = "eho-troca";
-    pop.className = "eho-troca";
-    pop.innerHTML = `
-      <div class="eho-troca-card" role="dialog" aria-modal="true" aria-labelledby="eho-troca-titulo">
-        <h4 id="eho-troca-titulo">Home office de ${this.esc(this.dataBr(data))}</h4>
-        <p>Altere a data ou quem fica de home office. Se a nova data já tiver alguém, as duas trocam de dia.</p>
-        <div class="eho-troca-campos">
-          <label>Data<input type="date" id="eho-troca-data" value="${this.esc(data)}"></label>
-          <label>Quem fica<select id="eho-troca-quem">${ops}</select></label>
-        </div>
-        <p id="eho-troca-aviso" class="eho-troca-aviso"></p>
-        <div class="eho-troca-acoes">
-          <button type="button" class="btn btn-cancel" onclick="EscalaHomeOffice.fecharTroca()">Cancelar</button>
-          <button type="button" class="btn btn-primary" onclick="EscalaHomeOffice.salvarTroca('${data}')">Salvar</button>
-        </div>
-      </div>`;
-    document.body.appendChild(pop);
-    pop.addEventListener("click", (e) => { if (e.target === pop) this.fecharTroca(); });
-  },
-
-  fecharTroca() {
-    const pop = document.getElementById("eho-troca");
-    if (pop) pop.remove();
-  },
-
-  avisoTroca(texto) {
-    const el = document.getElementById("eho-troca-aviso");
-    if (el) el.textContent = texto;
-  },
-
-  async salvarTroca(de) {
-    if (!this.podeEditar()) return;
-    const paraEl = document.getElementById("eho-troca-data");
-    const quemEl = document.getElementById("eho-troca-quem");
-    const para = paraEl && paraEl.value;
-    const ho = quemEl && quemEl.value;
-    if (!para || !ho) {
-      this.avisoTroca("Informe a data e quem fica de home office.");
+    const v = (id) => { const el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
+    const status = document.getElementById("aus-status");
+    const nomeDigitado = v("aus-pessoa");
+    const inicio = v("aus-ini");
+    const fim = v("aus-fim") || inicio;
+    const motivo = v("aus-motivo");
+    const obs = v("aus-obs");
+    if (!nomeDigitado || !inicio || fim < inicio || !this.motivoValido(motivo)) {
+      if (status) { status.className = "aus-status is-erro"; status.textContent = "Informe a pessoa, o motivo e o período (o fim não pode ser antes do início)."; }
       return;
     }
-    if (this.ehFimDeSemana(para)) {
-      this.avisoTroca("Escolha um dia de semana.");
+    const time = this.time();
+    const achado = time.find((p) => p.id === nomeDigitado.toLowerCase() || this.semAcento(p.nome) === this.semAcento(nomeDigitado));
+    const pessoa = achado ? achado.id : this.semAcento(nomeDigitado);
+    const nome = achado ? achado.nome : nomeDigitado;
+    const sobrepoe = this.state.ausencias.find((f) => f.pessoa === pessoa && f.inicio <= fim && inicio <= f.fim);
+    if (sobrepoe && !window.confirm(nome + " já tem " + this.rotuloMotivo(sobrepoe.motivo).toLowerCase() + " em " + this.periodoTxt(sobrepoe) + ". Lançar mesmo assim?")) return;
+    this.state.ausencias.push({ id: "aus-" + Date.now().toString(36), pessoa, nome, inicio, fim, motivo, obs });
+    try {
+      await this.salvar();
+    } catch (e) {
+      if (status) { status.className = "aus-status is-erro"; status.textContent = "Não gravou no banco. Tente de novo."; }
       return;
     }
-    const bloqueio = this.ausenciasNoDia(para);
-    if (bloqueio.length) {
-      this.avisoTroca(this.textoBloqueio(bloqueio));
-      return;
-    }
-    const mapa = this.mapaAmplo(de < para ? de : para, de > para ? de : para);
-    if (para !== de && mapa[para] && mapa[para] !== ho) {
-      const outro = mapa[para];
-      const bloqueioDe = this.ausenciasNoDia(de);
-      if (bloqueioDe.length) {
-        this.avisoTroca(this.textoBloqueio(bloqueioDe));
-        return;
-      }
-      mapa[de] = outro;
-    } else if (para !== de) {
-      delete mapa[de];
-    }
-    mapa[para] = ho;
-    this.gravarMapa(mapa);
-    this.fecharTroca();
-    await this.salvar();
     await this.render();
-    const status = document.getElementById("eho-status");
-    if (status) status.textContent = "Escala de " + this.dataBr(para) + " atualizada.";
+    const msg = document.getElementById("aus-status");
+    if (msg) { msg.className = "aus-status is-ok"; msg.textContent = this.rotuloMotivo(motivo) + " de " + nome + " lançada: " + this.periodoTxt({ inicio, fim }) + "."; }
     if (window.HomeDashboard && typeof window.HomeDashboard.renderEscalaHome === "function") window.HomeDashboard.renderEscalaHome();
   },
 
-  cronogramaSemana(destacar) {
-    const sem = this.semanaQueVem();
-    return `<h4 class="eho-sec">Próxima semana</h4>
-      <p class="eho-intro">${this.esc(this.dataBr(sem.inicio))} a ${this.esc(this.dataBr(sem.fim))}.</p>
-      ${this.tabela(sem.dias, destacar)}`;
+  async remover(id) {
+    if (!this.podeEditar()) return;
+    const f = this.state.ausencias.find((x) => x.id === id);
+    if (!f || !window.confirm("Remover " + this.rotuloMotivo(f.motivo).toLowerCase() + " de " + f.nome + " (" + this.periodoTxt(f) + ")?")) return;
+    this.state.ausencias = this.state.ausencias.filter((x) => x.id !== id);
+    await this.salvar();
+    await this.render();
+    if (window.HomeDashboard && typeof window.HomeDashboard.renderEscalaHome === "function") window.HomeDashboard.renderEscalaHome();
   },
 
-  abrirAviso(dia, destacar) {
-    this.fecharAviso();
-    const pop = document.createElement("div");
-    pop.id = "eho-pop";
-    pop.innerHTML = `
-      <div class="eho-pop-card" role="dialog" aria-modal="true" aria-labelledby="eho-pop-titulo">
-        <img src="assets/marca/home-office.png" alt="">
-        <div class="eho-pop-corpo">
-          <p id="eho-pop-titulo">Amanhã, ${this.esc(this.diaBr(dia.data))} ${this.esc(this.dataBr(dia.data))}, você fica em home office.</p>
-          <p>O almoço é das <strong>${this.esc(this.ALMOCO_HO)}</strong>.</p>
-          ${this.cronogramaSemana(destacar || dia.ho)}
-          <div class="eho-pop-acoes"><button type="button" class="btn btn-fechar" onclick="EscalaHomeOffice.fecharAviso()">Fechar</button></div>
-        </div>
-      </div>`;
-    document.body.appendChild(pop);
+  /* Card da Home: quem está fora esta semana e na próxima. */
+  htmlHome(eu) {
+    const hoje = this.hoje();
+    const ini = this.segundaDaSemana(hoje);
+    const fim = this.addDias(ini, 13);
+    const lista = this.state.ausencias.filter((f) => f.fim >= hoje && f.inicio <= fim).sort((a, b) => a.inicio.localeCompare(b.inicio));
+    if (!lista.length) return "";
+    const n = this.semAcento(eu);
+    const itens = lista.map((f) => {
+      const st = this.statusDe(f, hoje);
+      const minha = n && (this.semAcento(f.nome) === n || f.pessoa === n);
+      return `<div class="aus-home-it ${minha ? "is-eu" : ""}"><span>${this.icoMotivo(f.motivo)}</span><b>${this.esc(f.nome)}</b><span>${this.esc(this.rotuloMotivo(f.motivo))} · ${this.esc(this.periodoTxt(f))}</span><em class="aus-st aus-st-${st.cls}">${this.esc(st.txt)}</em></div>`;
+    }).join("");
+    return `<div class="eho-home"><h3>Ausências do time · esta semana e a próxima</h3><div class="aus-home">${itens}</div></div>`;
   },
 
-  fecharAviso() {
-    const pop = document.getElementById("eho-pop");
-    if (pop) pop.remove();
-  },
-
-  async avisar() {
-    if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("home-office")) return;
-    if (!this.state.pronto) await this.carregar();
-    const eu = this.eu();
-    if (!eu) return;
-    const dia = this.diaSeguinte();
-    if (!dia || dia.ho !== eu) return;
-    const chave = "crm_ho_popup_" + this.hoje() + "_" + dia.data;
-    try { if (localStorage.getItem(chave) === "1") return; } catch (e) {}
-    this.abrirAviso(dia, eu);
-    try { localStorage.setItem(chave, "1"); } catch (e) {}
-  },
-
-  /* Prévia pela tela de gestão de pop-ups: o mesmo aviso, com o próximo dia de home office da escala.
-     Não marca "já visto" nem grava cache; se a escala não estiver carregada, só lê. */
-  async previa() {
-    if (!this.state.pronto) {
-      const fonte = (await this.lerRemoto()) || this.lerLocal();
-      this.state.ferias = fonte.ferias;
-      this.state.ajustes = fonte.ajustes;
-      this.state.pronto = true;
-    }
-    const eu = this.eu();
-    const de = this.proximoDiaUtil(this.hoje());
-    const dias = this.escala(de, this.addDias(de, 28)).filter((d) => d.ho && !d.semHome);
-    const dia = dias.find((d) => d.ho === eu) || dias[0] || { data: de, ho: "leticia", cedo: "", tarde: "", ausencias: [], semHome: false };
-    this.abrirAviso(dia, dia.ho);
-  }
+  /* O aviso de home office foi desligado. Mantido vazio para quem ainda chama. */
+  avisar() {}
 };
 
 window.EscalaHomeOffice = EscalaHomeOffice;
-
-window.PopupPrevias = window.PopupPrevias || {};
-window.PopupPrevias["home-office"] = function () { return EscalaHomeOffice.previa(); };
+window.AusenciasTime = EscalaHomeOffice;

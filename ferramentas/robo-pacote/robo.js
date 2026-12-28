@@ -31,6 +31,11 @@ function registrar(evento) {
   fs.appendFileSync(path.join(cfg.LOGS_DIR, `robo-${hojeIso()}.log`), linha + "\n");
 }
 
+// 18/12/2026 (v15): o robô só gera os lotes na Programação de Pagamento (Salvar → Limpar → próximo).
+// A autorização fica com o operador (no Sienge ou no botão Autorizar do Integra).
+const VERSAO = 17; // 17 (23/12/2026): prossegue sozinho no aviso "usuário já está conectado".
+// 16 (23/12/2026): o login do "Ligar robô" entra sozinho com o e-mail do Integra.
+const JANELA_ABERTA_MS = 15 * 60 * 1000;
 let ocupado = null;
 let janela = null;
 let andamento = { total: 0, atual: "", msg: "", feitos: [] };
@@ -74,6 +79,8 @@ async function abrirJanela(email) {
     throw new Error("Não consegui abrir o navegador do robô. Feche as janelas do Sienge abertas pelo robô e tente de novo.");
   }
   janela = { ctx, page: ctx.pages()[0] || (await ctx.newPage()), email, pronta: false };
+  // Se a pessoa fechar a janela do Sienge, o próximo pedido abre outra em vez de usar a fechada.
+  ctx.on("close", () => { if (janela && janela.ctx === ctx) janela = null; });
   return janela;
 }
 
@@ -119,12 +126,13 @@ async function executar(tipo, dados, usuario, email) {
     return { ok: false, erro: e.message, log };
   } finally {
     ocupado = null;
-    agendarFecharJanela(60000);
+    agendarFecharJanela(JANELA_ABERTA_MS);
   }
 }
 
 /** Vários lotes na mesma janela do Sienge. A sessão só fecha depois do último. */
-async function executarFila(lotes, usuario, email) {
+async function executarFila(lotes, usuario, email, opcoesFila) {
+  const autorizar = !!(opcoesFila && opcoesFila.autorizar);
   const logGeral = (msg) => console.log("  [fila] " + msg);
   ocupado = { tipo: "fila", loteId: String(lotes.length) + " lotes", email, desde: new Date().toISOString() };
   andamento = { total: lotes.length, atual: "", msg: `Preparando ${lotes.length} lote(s) no Sienge…`, feitos: [] };
@@ -132,9 +140,12 @@ async function executarFila(lotes, usuario, email) {
   const resultados = [];
   try {
     const j = await abrirJanela(email);
-    logGeral(`Entrando no Sienge como ${email}`);
-    await sessao.entrarComo(j.ctx, j.page, email, logGeral);
-    j.pronta = true;
+    // Janela já aberta e logada: segue na mesma tela. Entrar de novo recarregava o Sienge (parecia logoff).
+    if (!j.pronta) {
+      logGeral(`Entrando no Sienge como ${email}`);
+      await sessao.entrarComo(j.ctx, j.page, email, logGeral);
+      j.pronta = true;
+    }
     const opcoes = { sessaoPronta: true };
     const publicar = (item) => {
       andamento.feitos = andamento.feitos.filter((x) => x.id !== item.id).concat([item]);
@@ -166,12 +177,20 @@ async function executarFila(lotes, usuario, email) {
       let numero = "";
       try {
         andamento.atual = loteId;
-        andamento.msg = `Gerando lote ${i + 1} de ${lotes.length} no Sienge…`;
+        andamento.msg = `Gerando lote ${i + 1} de ${lotes.length} no Sienge (Salvar → Limpar → próximo)…`;
         passo(`Lote ${i + 1} de ${lotes.length}`);
         const gerado = await passos.gerarLote(j.ctx, j.page, email, lote, passo, opcoes);
         numero = String((gerado && gerado.numeroSienge) || "");
-        publicar({ id: loteId, ok: false, numeroSienge: numero, etapa: "gerado", log });
-        criados.push({ lote, loteId, numero, log });
+        if (autorizar) {
+          publicar({ id: loteId, ok: false, numeroSienge: numero, etapa: "gerado", log });
+          criados.push({ lote, loteId, numero, log });
+        } else {
+          registrar({ tipo: "fila", loteId, usuario, email, ok: true, numeroSienge: numero, log });
+          const feito = { id: loteId, ok: true, etapa: "gerado", numeroSienge: numero, log };
+          resultados.push(feito);
+          publicar(feito);
+          andamento.atual = "";
+        }
       } catch (e) {
         await falhaDe(loteId, numero, "gerar", e.message, log);
       }
@@ -208,7 +227,7 @@ async function executarFila(lotes, usuario, email) {
     return { ok: false, erro: e.message, resultados };
   } finally {
     ocupado = null;
-    agendarFecharJanela(8000);
+    agendarFecharJanela(JANELA_ABERTA_MS);
   }
 }
 
@@ -278,7 +297,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${cfg.HOST}`);
 
   if (req.method === "GET" && url.pathname === "/status") {
-    return responder(res, 200, { online: true, pronto: !!passos.PRONTO, fila: true, ocupado, pareado: tokenOk(req) }, origem);
+    return responder(res, 200, { online: true, pronto: !!passos.PRONTO, fila: true, soGerar: true, versao: VERSAO, ocupado, pareado: tokenOk(req) }, origem);
   }
   if (req.method === "GET" && url.pathname === "/andamento") {
     if (!tokenOk(req)) return responder(res, 401, { ok: false, erro: "Código do robô inválido." }, origem);
@@ -317,7 +336,7 @@ const server = http.createServer(async (req, res) => {
     if (!lotes.length || lotes.length > 40) return responder(res, 400, { ok: false, erro: "Informe de 1 a 40 lotes." }, origem);
     const ruim = lotes.map(loteValido).find(Boolean);
     if (ruim) return responder(res, 400, { ok: false, erro: ruim }, origem);
-    return responder(res, 200, await executarFila(lotes, usuario, email), origem);
+    return responder(res, 200, await executarFila(lotes, usuario, email, { autorizar: corpo.soGerar === false }), origem);
   }
   const erroLote = loteValido(corpo.lote);
   if (erroLote) return responder(res, 400, { ok: false, erro: erroLote }, origem);
@@ -340,11 +359,11 @@ server.on("error", (e) => {
 
 server.listen(cfg.PORTA, cfg.HOST, () => {
   console.log("");
-  console.log(`ROBÔ DO SIENGE LIGADO (${new Date().toLocaleString("pt-BR")})`);
+  console.log(`ROBÔ DO SIENGE LIGADO · v${VERSAO} (${new Date().toLocaleString("pt-BR")})`);
   console.log("O Integra (integra-mouraleite.vercel.app) pega o código do robô sozinho.");
   console.log(`Se algum dia pedir, o código é: ${TOKEN}`);
   console.log(passos.PRONTO
-    ? "Pronto para gerar e aprovar lotes pedidos pelo Integra neste computador."
+    ? "Pronto para gerar os lotes pedidos pelo Integra (Salvar → Limpar → próximo, sem sair da Programação de Pagamento)."
     : "Atenção: o passo a passo no Sienge ainda não foi gravado; os pedidos serão recusados.");
   console.log("O Sienge abre sempre com o usuário logado no Integra. Na primeira vez de cada pessoa,");
   console.log("a Microsoft pode pedir a senha: digite na janela do Sienge que o robô abrir.");

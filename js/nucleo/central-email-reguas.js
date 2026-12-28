@@ -1,0 +1,393 @@
+/* Central de Comunicados › Réguas (16/12/2026).
+   Uma régua por caso, com linha do tempo e tabela, a partir dos mesmos templates da Central de e-mail
+   (config/central_email). Nada muda no envio: aprovar, ligar, forçar e editar usam as funções de CentralEmailApp.
+     - Inadimplentes: público inadimplentes, por dias de atraso.
+     - Adimplentes: público adimplentes ou todos os ativos (disparo manual).
+     - Quitados: público quitados (disparo manual).
+     - Eventos e avulsos: suspensão do contrato e disparos manuais de inadimplentes. */
+(function () {
+  "use strict";
+  const REGUAS = [
+    { id: "inadimplentes", nome: "Inadimplentes", icone: "alert-triangle", cor: "#dc2626", dica: "Clientes com parcela vencida: os avisos saem pelos dias de atraso.", situacao: "inadimplentes", gatilho: "dias_vencido" },
+    { id: "adimplentes", nome: "Adimplentes", icone: "smile", cor: "#16a34a", dica: "Clientes em dia (e todos os ativos): comunicados por disparo manual.", situacao: "adimplentes", gatilho: "manual" },
+    { id: "quitados", nome: "Quitados", icone: "badge-check", cor: "#2563eb", dica: "Contratos quitados: comunicados por disparo manual.", situacao: "quitados", gatilho: "manual" },
+    { id: "eventos", nome: "Eventos e avulsos", icone: "zap", cor: "#7c3aed", dica: "Saem num evento (compra, quitação ou suspensão do contrato) ou em campanhas por disparo manual. Use \"Criar evento\" para montar em etapas, com modelo pronto ou com a IA.", situacao: "inadimplentes", gatilho: "manual" }
+  ];
+
+  /** Régua do template (pura). app: funções publicoDe e gatilhoDe da Central. */
+  function classificarRegua(t, app) {
+    if (typeof app.ehEvento === "function" && app.ehEvento(t)) return "eventos";
+    const sit = app.publicoDe(t).situacao;
+    if (sit === "adimplentes" || sit === "ativos") return "adimplentes";
+    if (sit === "quitados") return "quitados";
+    return app.gatilhoDe(t) === "dias_vencido" ? "inadimplentes" : "eventos";
+  }
+  /** Canais do aviso (selos). */
+  function canais(t) {
+    const c = [];
+    c.push(t && t.wesend ? { k: "wesend", t: "E-mail WeSend" } : { k: "email", t: "E-mail" });
+    if (t && t.wesend && t.anexarNex) c.push({ k: "nex", t: "NEX" });
+    if (t && t.wesendWhats) c.push({ k: "whats", t: "WhatsApp" });
+    if (t && t.dommus) c.push({ k: "conecta", t: "Conecta" });
+    if (t && (t.anexarBoletoValido || t.gerarBoleto)) c.push({ k: "boleto", t: "Boleto" });
+    return c;
+  }
+  const estado = (t) => (t.status !== "aprovado" ? "pendente" : t.ativo ? "ligado" : "desligado");
+  /** Avisos de controle da régua (puros). */
+  function alertas(lista, app) {
+    const out = [];
+    const ligados = lista.filter((t) => estado(t) === "ligado" && app.gatilhoDe(t) === "dias_vencido");
+    const porDia = {};
+    ligados.forEach((t) => { const k = Number(t.diasVencido) + "|" + String(t.tag || "") + "|" + JSON.stringify(app.publicoDe(t)); (porDia[k] = porDia[k] || []).push(t); });
+    Object.values(porDia).filter((g) => g.length > 1).forEach((g) => out.push(g.length + " avisos ligados no mesmo dia (" + Number(g[0].diasVencido) + ") e para o mesmo público: " + g.map((t) => t.nome).join(", ") + "."));
+    const semana = Date.now() - 7 * 864e5;
+    lista.filter((t) => estado(t) === "desligado" && t.aprovadoEm && Date.parse(t.aprovadoEm) < semana)
+      .forEach((t) => out.push("“" + t.nome + "” está aprovado e desligado desde " + new Date(t.aprovadoEm).toLocaleDateString("pt-BR") + "."));
+    return out;
+  }
+
+  const CSS = `
+.crg-topo { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:14px; }
+.crg-topo p { margin:4px 0 0; color:#64748b; font-size:.84rem; }
+.crg-resumo { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+.crg-res { border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; background:#fff; cursor:pointer; text-align:left; font:inherit; }
+.crg-res:hover { border-color:#94a3b8; }
+.crg-res.is-sel { border-width:2px; padding:11px 13px; box-shadow:0 2px 8px rgba(15,23,42,.08); }
+.crg-escolha { padding:22px 16px; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:.88rem; text-align:center; background:#f8fafc; }
+.crg-res span { display:flex; gap:6px; align-items:center; font-size:.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
+.crg-res strong { display:block; font-size:1.5rem; color:#0f172a; margin-top:4px; }
+.crg-res small { color:#64748b; font-size:.76rem; }
+.crg-card { border:1px solid #e2e8f0; border-radius:14px; background:#fff; margin-bottom:18px; overflow:hidden; }
+.crg-cab { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap; }
+.crg-cab h3 { margin:0; font-size:1.02rem; display:flex; gap:8px; align-items:center; }
+.crg-cab p { margin:3px 0 0; color:#64748b; font-size:.8rem; }
+.crg-cont { display:flex; gap:6px; flex-wrap:wrap; }
+.crg-cont b { font-size:.74rem; padding:3px 9px; border-radius:999px; background:#f1f5f9; color:#334155; }
+.crg-cont b.is-on { background:#dcfce7; color:#166534; }
+.crg-cont b.is-pend { background:#ffedd5; color:#9a3412; }
+.crg-alertas { margin:10px 16px 0; padding:8px 12px; border-radius:10px; background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; font-size:.8rem; }
+.crg-alertas div + div { margin-top:3px; }
+.crg-linha { position:relative; margin:14px 26px 6px; height:150px; }
+.crg-eixo { position:absolute; left:0; right:0; top:74px; height:4px; background:#e2e8f0; border-radius:2px; }
+.crg-venc { position:absolute; top:52px; width:4px; height:48px; background:#dc2626; border-radius:2px; transform:translateX(-50%); }
+.crg-venc-rot { position:absolute; top:24px; transform:translateX(-50%); color:#dc2626; font-size:.68rem; font-weight:800; white-space:nowrap; }
+.crg-pt { position:absolute; top:62px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:4px; background:none; border:0; padding:0; cursor:pointer; font:inherit; }
+.crg-bola { width:24px; height:24px; border-radius:50%; border:4px solid #fff; box-shadow:0 0 0 2px currentColor; background:currentColor; }
+.crg-pt.is-ligado { color:#16a34a; } .crg-pt.is-desligado { color:#94a3b8; } .crg-pt.is-pendente { color:#f97316; }
+.crg-pt-rot { position:absolute; width:150px; text-align:center; font-size:.68rem; font-weight:700; color:#334155; line-height:1.2; }
+.crg-pt.em-cima .crg-pt-rot { bottom:34px; } .crg-pt.em-baixo .crg-pt-rot { top:34px; }
+.crg-pt-rot em { display:block; font-style:normal; color:currentColor; font-weight:800; }
+.crg-pt-n { position:absolute; top:-6px; right:-10px; background:#0f172a; color:#fff; font-size:.6rem; border-radius:999px; padding:1px 5px; }
+.crg-linha.is-baixa { height:96px; } .crg-linha.is-baixa .crg-eixo { top:66px; } .crg-linha.is-baixa .crg-pt { top:54px; }
+.crg-sem { padding:18px 16px; color:#64748b; font-size:.84rem; }
+.crg-leg { display:flex; gap:14px; flex-wrap:wrap; padding:0 16px 8px; font-size:.72rem; color:#64748b; }
+.crg-leg i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; }
+.crg-tab td { vertical-align:middle; }
+.crg-tab tr.crg-foco td { background:#fef9c3 !important; transition:background .6s; }
+.crg-selos { display:flex; gap:4px; flex-wrap:wrap; }
+.crg-selo { font-size:.66rem; font-weight:800; padding:2px 7px; border-radius:6px; background:#f1f5f9; color:#334155; }
+.crg-selo.k-wesend, .crg-selo.k-email { background:#dbeafe; color:#1e40af; }
+.crg-selo.k-nex { background:#ffedd5; color:#c2410c; } .crg-selo.k-whats { background:#dcfce7; color:#166534; }
+.crg-selo.k-conecta { background:#ede9fe; color:#6d28d9; } .crg-selo.k-boleto { background:#fef3c7; color:#92400e; }
+.crg-pub { font-size:.76rem; color:#475569; }
+.crg-nome strong { display:block; } .crg-nome small { color:#64748b; font-size:.72rem; }
+.crgw-ov { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:10050; display:flex; align-items:center; justify-content:center; padding:16px; }
+.crgw-box { background:#fff; border-radius:16px; width:min(980px,100%); max-height:92vh; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(15,23,42,.3); }
+.crgw-cab { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; border-bottom:1px solid #f1f5f9; }
+.crgw-cab h3 { margin:0; font-size:1.05rem; }
+.crgw-passos { display:flex; gap:6px; padding:10px 18px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap; }
+.crgw-passo { font-size:.74rem; font-weight:700; padding:4px 10px; border-radius:999px; background:#f1f5f9; color:#64748b; }
+.crgw-passo.is-on { background:#105436; color:#fff; } .crgw-passo.is-ok { background:#dcfce7; color:#166534; }
+.crgw-corpo { padding:16px 18px; overflow:auto; flex:1; }
+.crgw-opcoes { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; }
+.crgw-op { text-align:left; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; background:#fff; cursor:pointer; font:inherit; }
+.crgw-op:hover { border-color:#94a3b8; } .crgw-op.is-sel { border:2px solid #105436; padding:11px 13px; background:#f0f7f3; }
+.crgw-op b { display:flex; gap:6px; align-items:center; font-size:.9rem; color:#0f172a; } .crgw-op small { display:block; margin-top:4px; color:#64748b; font-size:.76rem; line-height:1.35; }
+.crgw-campo { display:flex; flex-direction:column; gap:4px; font-size:.8rem; font-weight:700; color:#334155; margin-top:12px; }
+.crgw-campo textarea, .crgw-campo input { font:inherit; font-weight:400; border:1px solid #cbd5e1; border-radius:10px; padding:8px 10px; }
+.crgw-campo textarea { min-height:90px; resize:vertical; }
+.crgw-ia { display:grid; grid-template-columns:minmax(0,340px) minmax(0,1fr); gap:14px; margin-top:12px; }
+.crgw-previa { border:1px solid #e2e8f0; border-radius:12px; min-height:320px; background:#f8fafc; overflow:hidden; }
+.crgw-previa iframe { width:100%; height:520px; border:0; background:#fff; }
+.crgw-previa p { padding:18px; color:#64748b; font-size:.84rem; margin:0; }
+.crgw-nota { color:#64748b; font-size:.78rem; margin:8px 0 0; } .crgw-erro { color:#b91c1c; font-size:.8rem; margin:8px 0 0; }
+.crgw-rod { display:flex; justify-content:space-between; gap:8px; padding:12px 18px; border-top:1px solid #f1f5f9; }
+@media (max-width: 760px) { .crgw-ia { grid-template-columns:1fr; } }
+@media (max-width: 1100px) { .crg-resumo { grid-template-columns:repeat(2,minmax(0,1fr)); } }`;
+
+  const Reguas = {
+    REGUAS,
+    classificarRegua,
+    canais,
+    alertas,
+    css() {
+      if (document.getElementById("crg-css")) return;
+      const st = document.createElement("style"); st.id = "crg-css"; st.textContent = CSS; document.head.appendChild(st);
+    },
+    grupos(app) {
+      const g = {}; REGUAS.forEach((r) => { g[r.id] = []; });
+      (app.state.templates || []).forEach((t) => g[classificarRegua(t, app)].push(t));
+      g.inadimplentes.sort((a, b) => Number(a.diasVencido) - Number(b.diasVencido) || String(a.nome).localeCompare(String(b.nome), "pt"));
+      ["adimplentes", "quitados", "eventos"].forEach((k) => g[k].sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt")));
+      return g;
+    },
+    enviosHoje(app, t) {
+      const m = app.state.envios || {}, p = String(t.id) + "|";
+      let n = 0; for (const k in m) if (k.indexOf(p) === 0 && m[k] && m[k].status === "enviado") n++;
+      return n;
+    },
+    rotuloQuando(app, t) {
+      if (app.ehSuspensao(t)) return "ao suspender";
+      if (app.ehCec && app.ehCec(t)) return "ao gerar a CEC";
+      if (typeof app.ehEvento === "function" && app.ehEvento(t)) return app.rotuloEvento(t.gatilho).toLowerCase() + (app.diasEventoDe(t) ? " + " + app.diasEventoDe(t) + "d" : "");
+      if (app.gatilhoDe(t) === "dias_vencido") return Number(t.diasVencido) + (Number(t.diasVencido) === 1 ? " dia" : " dias");
+      return app.frequenciaDe(t) === "unico" ? "disparo único" : "manual";
+    },
+    publicoTxt(app, t) {
+      const tag = app.publicoDe(t).situacao === "inadimplentes" && t.tag ? app.rotuloTag(t.tag) : "";
+      return [tag, app.resumoPublico(t)].filter(Boolean).join(" · ");
+    },
+    /** Linha do tempo: inadimplentes em escala de dias; as outras em sequência. */
+    linhaHtml(app, r, lista) {
+      const esc = (s) => app.esc(s);
+      if (!lista.length) return "";
+      const pontos = [];
+      if (r.id === "inadimplentes") {
+        const max = Math.max(30, ...lista.map((t) => Number(t.diasVencido) || 0));
+        const ini = -Math.max(5, Math.round(max * 0.08)), fim = max + Math.max(5, Math.round(max * 0.06));
+        const x = (d) => ((d - ini) / (fim - ini)) * 100;
+        const porDia = {};
+        lista.forEach((t) => { const d = Number(t.diasVencido) || 0; (porDia[d] = porDia[d] || []).push(t); });
+        Object.keys(porDia).map(Number).sort((a, b) => a - b).forEach((d, i) => pontos.push({ x: x(d), itens: porDia[d], rot: d + (d === 1 ? " dia" : " dias"), cima: i % 2 === 0 }));
+        return `<div class="crg-linha"><div class="crg-eixo"></div><div class="crg-venc" style="left:${x(0)}%"></div><div class="crg-venc-rot" style="left:${x(0)}%">VENCIMENTO</div>${this.pontosHtml(app, r, pontos)}</div>`;
+      }
+      const n = lista.length;
+      lista.forEach((t, i) => pontos.push({ x: n === 1 ? 50 : 6 + (88 * i) / (n - 1), itens: [t], rot: this.rotuloQuando(app, t), cima: n > 6 ? i % 2 === 0 : true }));
+      return `<div class="crg-linha${n > 6 ? "" : " is-baixa"}"><div class="crg-eixo"></div>${this.pontosHtml(app, r, pontos)}</div>`;
+    },
+    pontosHtml(app, r, pontos) {
+      const esc = (s) => app.esc(s);
+      const ordem = { pendente: 0, ligado: 1, desligado: 2 };
+      return pontos.map((p) => {
+        const st = p.itens.map(estado).sort((a, b) => ordem[a] - ordem[b])[0];
+        const nomes = p.itens.map((t) => t.nome);
+        return `<button type="button" class="crg-pt is-${st} ${p.cima ? "em-cima" : "em-baixo"}" style="left:${p.x}%" title="${esc(nomes.join("\n"))}" onclick="CentralReguas.focar('${esc(p.itens[0].id)}')">
+          <span class="crg-bola"></span>${p.itens.length > 1 ? `<span class="crg-pt-n">${p.itens.length}</span>` : ""}
+          <span class="crg-pt-rot">${esc(nomes[0].length > 34 ? nomes[0].slice(0, 32) + "…" : nomes[0])}${p.itens.length > 1 ? ` +${p.itens.length - 1}` : ""}<em>${esc(p.rot)}</em></span></button>`;
+      }).join("");
+    },
+    tabelaHtml(app, r, lista) {
+      const esc = (s) => app.esc(s), admin = app.souAdmin(), pode = app.podeEditar();
+      const aprov = (t) => t.status === "aprovado"
+        ? `<span class="cem-sit is-on" title="${t.aprovadoEm ? "Aprovado em " + esc(new Date(t.aprovadoEm).toLocaleDateString("pt-BR")) : "Aprovado"}">✓ Aprovado</span>`
+        : admin ? `<button type="button" class="cem-aprovar" onclick="CentralEmailApp.abrirAprovacao('${esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar</button>` : `<span class="cem-sit is-pendente">Aguardando</span>`;
+      const regua = (t) => {
+        if (t.status !== "aprovado") return `<span class="cem-switch is-travado" title="Aprove o template primeiro."><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">Aprove primeiro</span></span>`;
+        if (!admin) return `<span class="cem-sit ${t.ativo ? "is-on" : "is-off"}">${t.ativo ? "Ligada" : "Desligada"}</span>`;
+        return `<button type="button" role="switch" aria-checked="${t.ativo ? "true" : "false"}" class="cem-switch${t.ativo ? " is-on" : ""}" onclick="CentralEmailApp.alternarAtivo('${esc(t.id)}')"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">${t.ativo ? "Ligada" : "Desligada"}</span></button>`;
+      };
+      const freq = (t) => (app.ehSuspensao(t) || (app.ehCec && app.ehCec(t)) || (app.ehEvento && app.ehEvento(t)) ? "No evento" : app.frequenciaDe(t) === "unico" ? "Único" : app.intervaloDe(t) > 1 ? "A cada " + app.intervaloDe(t) + " dias" : "Recorrente");
+      const linhas = lista.map((t) => `<tr id="crg-l-${esc(t.id)}" class="${estado(t) === "desligado" ? "cem-desligada" : ""}">
+        <td class="crg-nome"><strong>${esc(t.nome)}</strong>${t.criadoPorNome ? `<small>Criado por ${esc(t.criadoPorNome)}</small>` : ""}</td>
+        <td><b>${esc(this.rotuloQuando(app, t))}</b></td>
+        <td class="crg-pub cem-quebra" title="${esc(this.publicoTxt(app, t))}">${esc(this.publicoTxt(app, t))}</td>
+        <td>${esc(freq(t))}</td>
+        <td><div class="crg-selos">${canais(t).map((c) => `<span class="crg-selo k-${c.k}">${esc(c.t)}</span>`).join("")}</div></td>
+        <td class="is-center">${aprov(t)}</td>
+        <td class="is-center">${regua(t)}</td>
+        <td class="is-center">${app.state.envios ? this.enviosHoje(app, t) : "—"}</td>
+        <td class="is-center cem-acoes">
+          <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+          ${admin && t.status === "aprovado" && !app.ehSuspensao(t) && !(app.ehCec && app.ehCec(t)) ? `<button type="button" class="tvig-ico" title="${app.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora"}" onclick="CentralEmailApp.forcarEnvio('${esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
+          ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}
+        </td></tr>`).join("");
+      return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">
+        <colgroup><col style="width:22%"><col style="width:124px"><col><col style="width:110px"><col style="width:170px"><col style="width:130px"><col style="width:160px"><col style="width:84px"><col style="width:110px"></colgroup>
+        <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th class="is-center">Aprovação</th><th class="is-center">Régua</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>
+        <tbody>${linhas || `<tr><td colspan="9" class="crg-sem">Nenhum aviso nesta régua.</td></tr>`}</tbody></table></div>`;
+    },
+    /** 16/12/2026: régua escolhida nos cartões do topo (só ela mostra os detalhes); guardada na aba do navegador. */
+    selecionada() {
+      let id = "";
+      try { id = sessionStorage.getItem("crg-regua") || ""; } catch (e) { id = this._sel || ""; }
+      return REGUAS.some((r) => r.id === id) ? id : "";
+    },
+    escolher(id) {
+      const novo = this.selecionada() === id ? "" : id;
+      this._sel = novo;
+      try { if (novo) sessionStorage.setItem("crg-regua", novo); else sessionStorage.removeItem("crg-regua"); } catch (e) {}
+      if (window.CentralEmailApp && typeof window.CentralEmailApp.render === "function") window.CentralEmailApp.render();
+    },
+    html(app) {
+      this.css();
+      const sel = this.selecionada();
+      const esc = (s) => app.esc(s), g = this.grupos(app), pode = app.podeEditar();
+      const conta = (l) => ({ n: l.length, on: l.filter((t) => estado(t) === "ligado").length, pend: l.filter((t) => estado(t) === "pendente").length });
+      const resumo = REGUAS.map((r) => { const c = conta(g[r.id]); const on = sel === r.id; return `<button type="button" class="crg-res${on ? " is-sel" : ""}" aria-pressed="${on}" title="${on ? "Fechar esta régua" : "Ver esta régua"}" style="${on ? `border-color:${r.cor};background:${r.cor}0f;` : ""}" onclick="CentralReguas.escolher('${r.id}')"><span style="color:${r.cor}"><i data-lucide="${r.icone}" style="width:14px;height:14px;"></i>${esc(r.nome)}</span><strong>${c.n}</strong><small>${c.on} ligado(s)${c.pend ? " · " + c.pend + " aguardando aprovação" : ""}</small></button>`; }).join("");
+      const cards = REGUAS.filter((r) => r.id === sel).map((r) => {
+        const l = g[r.id], c = conta(l), al = alertas(l, app);
+        return `<section class="crg-card" id="crg-${r.id}">
+          <div class="crg-cab"><div><h3 style="color:${r.cor}"><i data-lucide="${r.icone}" style="width:18px;height:18px;"></i>${esc(r.nome)}</h3><p>${esc(r.dica)}</p></div>
+            <div class="crg-cont"><b>${c.n} aviso(s)</b><b class="is-on">${c.on} ligado(s)</b>${c.pend ? `<b class="is-pend">${c.pend} aguardando aprovação</b>` : ""}
+              ${pode ? (r.id === "eventos"
+                ? `<button type="button" class="btn btn-primary btn-sm" onclick="CentralReguas.criarEvento()"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Criar evento</button>`
+                : `<button type="button" class="btn btn-outline btn-sm" onclick="CentralReguas.novo('${r.id}')"><i data-lucide="plus" style="width:14px;height:14px;"></i> Novo aviso</button>`) : ""}</div></div>
+          ${r.id === "inadimplentes" ? `<div class="crg-alertas" style="background:#f8fafc;border-color:#e2e8f0;color:#475569">Acordo judicial quebrado: o e-mail sai aos 31 dias de atraso; depois do envio, a tag da fila passa a <b>Acordo Judicial - Alterar p/ Sub judice Sienge</b>. O envio sai quando o template está aprovado e a régua ligada.</div>` : ""}
+          ${al.length ? `<div class="crg-alertas">${al.map((a) => `<div>⚠ ${esc(a)}</div>`).join("")}</div>` : ""}
+          ${this.linhaHtml(app, r, l)}
+          ${l.length ? `<div class="crg-leg"><span><i style="background:#16a34a"></i>Ligado</span><span><i style="background:#94a3b8"></i>Desligado</span><span><i style="background:#f97316"></i>Aguardando aprovação</span></div>` : ""}
+          ${this.tabelaHtml(app, r, l)}
+        </section>`;
+      }).join("");
+      return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Escolha a régua para ver a linha do tempo e os avisos. Clique no ponto da linha do tempo para achar o aviso na tabela.</p></div></div>
+        <div class="crg-resumo">${resumo}</div>${cards || `<div class="crg-escolha">Escolha uma régua acima para ver a linha do tempo e os avisos.</div>`}`;
+    },
+    focar(id) {
+      const tr = document.getElementById("crg-l-" + id); if (!tr) return;
+      tr.scrollIntoView({ behavior: "smooth", block: "center" });
+      tr.classList.add("crg-foco"); setTimeout(() => tr.classList.remove("crg-foco"), 1800);
+    },
+    /* ---------- Criar evento em 4 passos (18/12/2026) ----------
+       1. Do que se trata; 2. Disparo; 3. Template (modelo pronto ou IA); 4. Público. No fim abre o editor da
+       Central já preenchido (salva como pendente de aprovação, como qualquer template). */
+    TIPOS_EVENTO: [
+      { id: "compra", icone: "home", nome: "Compra (boas-vindas)", dica: "Sai quando o contrato é emitido no Sienge. Linha do tempo com as próximas etapas." },
+      { id: "quitacao", icone: "party-popper", nome: "Quitação (parabéns)", dica: "Sai quando o cliente paga a última parcela. Linha do tempo completa e próximos passos." },
+      { id: "campanha", icone: "megaphone", nome: "Campanha", dica: "Comunicado ou promoção (ex.: Black Friday), por disparo manual para o público escolhido." },
+      { id: "suspensao", icone: "file-warning", nome: "Suspensão de contrato", dica: "Sai ao efetivar a suspensão, pela WeSend, com a carta anexa." }
+    ],
+    TEXTOS_EVENTO: {
+      compra: { nome: "Boas-vindas na compra", assunto: "Bem-vindo à Moura Leite, {{primeiro_nome}}!", corpo: "{{saudacao}}, {{primeiro_nome}}.\n\nSeja muito bem-vindo! Seu lote {{unidade}} no {{empreendimento}} é seu desde {{data_compra}}.\n\nVeja abaixo as próximas etapas até a escritura. Mantenha as parcelas em dia: o boleto chega por e-mail e também fica no app da Moura Leite.\n\nQualquer dúvida, fale com a gente.\n\nMoura Leite Loteamentos" },
+      quitacao: { nome: "Parabéns pela quitação", assunto: "Parabéns, {{primeiro_nome}}: seu lote está quitado!", corpo: "{{saudacao}}, {{primeiro_nome}}.\n\nParabéns! Em {{data_quitacao}} você pagou a última parcela do lote {{unidade}} no {{empreendimento}}.\n\nAgora é hora do termo de quitação e da escritura. Nossa equipe vai orientar você em cada passo.\n\nObrigado pela confiança.\n\nMoura Leite Loteamentos" },
+      campanha: { nome: "", assunto: "", corpo: "" },
+      suspensao: { nome: "Suspensão de contrato", assunto: "Suspensão do contrato {{titulo}}", corpo: "{{saudacao}}, {{primeiro_nome}}.\n\nInformamos a suspensão do contrato da unidade {{unidade}} no {{empreendimento}}. A carta de suspensão segue anexa.\n\nMoura Leite Loteamentos" }
+    },
+    criarEvento() {
+      const app = window.CentralEmailApp; if (!app || !app.podeEditar()) return;
+      this.css();
+      this.wz = { passo: 1, tipo: "", dias: 0, origem: "modelo", descricao: "", cores: "", ajuste: "", ia: null, gerando: false, erro: "", situacao: "ativos" };
+      this.pintarWizard();
+    },
+    fecharWizard() { document.getElementById("crgw")?.remove(); this.wz = null; },
+    pintarWizard() {
+      const app = window.CentralEmailApp, w = this.wz; if (!app || !w) return;
+      const esc = (s) => app.esc(s);
+      const nomes = ["Do que se trata", "Disparo", "Template", "Público"];
+      let corpo = "";
+      if (w.passo === 1) {
+        corpo = `<p class="crgw-nota" style="margin:0 0 10px">Escolha o tipo de comunicado.</p><div class="crgw-opcoes">${this.TIPOS_EVENTO.map((t) => `<button type="button" class="crgw-op${w.tipo === t.id ? " is-sel" : ""}" onclick="CentralReguas.wzSet('tipo','${t.id}')"><b><i data-lucide="${t.icone}" style="width:16px;height:16px;"></i>${esc(t.nome)}</b><small>${esc(t.dica)}</small></button>`).join("")}</div>`;
+      } else if (w.passo === 2) {
+        if (w.tipo === "compra" || w.tipo === "quitacao") {
+          corpo = `<p class="crgw-nota" style="margin:0">Automático: sai uma vez por contrato, ${w.tipo === "compra" ? "a partir da data de emissão do contrato no Sienge" : "a partir do dia em que a última parcela foi paga"}. Só valem os eventos depois que a régua for ligada (a base antiga não recebe).</p>
+            <label class="crgw-campo" style="max-width:320px">Dias depois do evento (0 = no mesmo dia)<input id="crgw-dias" type="number" min="0" max="365" value="${Number(w.dias) || 0}" oninput="CentralReguas.wz.dias=this.value"></label>`;
+        } else if (w.tipo === "suspensao") {
+          corpo = `<p class="crgw-nota" style="margin:0">Automático: sai quando alguém clica em <b>Efetivar suspensão</b> no contrato, pela WeSend, com a carta de suspensão anexa.</p>`;
+        } else {
+          corpo = `<p class="crgw-nota" style="margin:0">Campanha: disparo manual. Depois de aprovado, o administrador clica em <b>Disparar agora</b> na régua e o e-mail sai para o público escolhido no passo 4.</p>`;
+        }
+      } else if (w.passo === 3) {
+        const pronto = w.tipo === "compra" ? "Linha do tempo da compra" : w.tipo === "quitacao" ? "Linha do tempo da quitação" : "Modelos da Central";
+        const admin = app.souAdmin();
+        corpo = `<div class="crgw-opcoes">
+            <button type="button" class="crgw-op${w.origem === "modelo" ? " is-sel" : ""}" onclick="CentralReguas.wzSet('origem','modelo')"><b><i data-lucide="layout-template" style="width:16px;height:16px;"></i>Modelo pronto</b><small>${esc(pronto)}: texto sugerido que você ajusta no editor.</small></button>
+            <button type="button" class="crgw-op${w.origem === "ia" ? " is-sel" : ""}"${admin ? "" : " disabled title=\"Só o administrador cria com IA.\""} onclick="CentralReguas.wzSet('origem','ia')"><b><i data-lucide="sparkles" style="width:16px;height:16px;"></i>Criar com IA</b><small>Descreva a campanha e a IA monta o e-mail em HTML, nas cores da Moura Leite ou nas que você pedir.</small></button>
+          </div>
+          ${w.origem === "ia" ? `<div class="crgw-ia"><div>
+            <label class="crgw-campo">O que o e-mail deve dizer<textarea id="crgw-desc" placeholder="Ex.: Black Friday: 10% de desconto na antecipação de parcelas até 30/11. Tom alegre, botão para falar no WhatsApp." oninput="CentralReguas.wz.descricao=this.value">${esc(w.descricao)}</textarea></label>
+            <label class="crgw-campo">Cores (opcional)<input id="crgw-cores" placeholder="Padrão: verde Moura Leite. Ex.: preto e dourado" value="${esc(w.cores)}" oninput="CentralReguas.wz.cores=this.value"></label>
+            ${w.ia ? `<label class="crgw-campo">Ajuste (opcional)<input id="crgw-ajuste" placeholder="Ex.: mais curto, botão maior, trocar a cor do topo" value="${esc(w.ajuste)}" oninput="CentralReguas.wz.ajuste=this.value"></label>` : ""}
+            <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary" ${w.gerando ? "disabled" : ""} onclick="CentralReguas.wzGerar(false)">${w.gerando ? "Criando…" : w.ia ? "Refazer" : "Criar e-mail"}</button>
+              ${w.ia && !w.gerando ? `<button type="button" class="btn btn-outline" onclick="CentralReguas.wzGerar(true)">Aplicar ajuste</button>` : ""}
+            </div>
+            ${w.erro ? `<p class="crgw-erro">${esc(w.erro)}</p>` : ""}
+            ${w.ia ? `<p class="crgw-nota"><b>Título:</b> ${esc(w.ia.assunto)}</p>` : ""}
+            <p class="crgw-nota">A IA não recebe dados de cliente. Na prévia, as variáveis aparecem com um cliente de exemplo.</p>
+          </div><div class="crgw-previa" id="crgw-previa">${w.ia ? `<iframe title="Prévia do e-mail"></iframe>` : `<p>${w.gerando ? "A IA está montando o e-mail (pode levar até 1 minuto)…" : "A prévia aparece aqui."}</p>`}</div></div>` : ""}`;
+      } else {
+        const ev = w.tipo === "compra" || w.tipo === "quitacao";
+        const sits = w.tipo === "suspensao" ? [] : (app.SITUACOES_PUBLICO || []).filter((s) => !ev || s.id !== "inadimplentes");
+        corpo = w.tipo === "suspensao"
+          ? `<p class="crgw-nota" style="margin:0">Público: o contrato que está sendo suspenso. No editor você confere os canais e o texto.</p>`
+          : `<p class="crgw-nota" style="margin:0 0 10px">${ev ? "Quem tiver o evento e estiver nesta situação. Empresa, empreendimento e cidade você recorta no editor (etapa 1), com a contagem." : "Quem recebe a campanha. Empresa, empreendimento e cidade você recorta no editor (etapa 1), com a contagem de clientes."}</p>
+            <div class="crgw-opcoes">${sits.map((s) => `<button type="button" class="crgw-op${w.situacao === s.id ? " is-sel" : ""}" onclick="CentralReguas.wzSet('situacao','${s.id}')"><b>${esc(s.rotulo)}</b><small>${esc(s.dica)}</small></button>`).join("")}</div>`;
+      }
+      const podeAvancar = w.passo === 1 ? !!w.tipo : w.passo === 3 ? (w.origem !== "ia" || !!w.ia) : true;
+      document.getElementById("crgw")?.remove();
+      const ov = document.createElement("div");
+      ov.id = "crgw"; ov.className = "crgw-ov";
+      ov.innerHTML = `<div class="crgw-box" role="dialog" aria-modal="true">
+        <div class="crgw-cab"><h3>Criar evento</h3><button type="button" class="btn btn-fechar" onclick="CentralReguas.fecharWizard()">Fechar</button></div>
+        <div class="crgw-passos">${nomes.map((n, i) => `<span class="crgw-passo${w.passo === i + 1 ? " is-on" : w.passo > i + 1 ? " is-ok" : ""}">${i + 1}. ${esc(n)}</span>`).join("")}</div>
+        <div class="crgw-corpo">${corpo}</div>
+        <div class="crgw-rod"><button type="button" class="btn btn-outline"${w.passo === 1 ? " hidden" : ""} onclick="CentralReguas.wzPasso(-1)">← Anterior</button><span></span>
+          <button type="button" class="btn btn-primary"${podeAvancar && !w.gerando ? "" : " disabled"} onclick="CentralReguas.wzPasso(1)">${w.passo === 4 ? "Abrir no editor" : "Avançar"}</button></div>
+      </div>`;
+      document.body.appendChild(ov);
+      if (window.lucide && lucide.createIcons) lucide.createIcons({ root: ov });
+      const fr = ov.querySelector("#crgw-previa iframe");
+      if (fr && w.ia) {
+        const M = app.modelos();
+        const ctx = { primeiro_nome: "Maria", nome: "Maria da Silva", unidade: "Quadra 3 Lote 12", empreendimento: "Residencial Exemplo", cidade: "Avaré", titulo: "1234", data_compra: app.dataBr(app.hojeIso()), data_quitacao: app.dataBr(app.hojeIso()) };
+        fr.srcdoc = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;\">" + (M.htmlLivre ? M.htmlLivre(w.ia.html, ctx) : "") + "</body></html>";
+      }
+    },
+    wzSet(campo, v) {
+      const w = this.wz; if (!w) return;
+      w[campo] = v;
+      if (campo === "tipo") w.situacao = v === "campanha" ? "adimplentes" : "ativos";
+      this.pintarWizard();
+    },
+    wzPasso(n) {
+      const w = this.wz; if (!w) return;
+      if (n > 0 && w.passo === 4) return this.wzConcluir();
+      // Suspensão não tem passo de público; compra/quitação/campanha seguem os 4 passos.
+      w.passo = Math.min(4, Math.max(1, w.passo + n));
+      this.pintarWizard();
+    },
+    async wzGerar(soAjuste) {
+      const app = window.CentralEmailApp, w = this.wz; if (!app || !w || w.gerando) return;
+      if (!String(w.descricao || "").trim() && !w.ia) { w.erro = "Descreva o que o e-mail deve dizer."; return this.pintarWizard(); }
+      if (soAjuste && !String(w.ajuste || "").trim()) { w.erro = "Escreva o ajuste que você quer."; return this.pintarWizard(); }
+      w.gerando = true; w.erro = ""; this.pintarWizard();
+      try {
+        const r = await app.chamarRota("/api/central-email-ia", { tipo: w.tipo, descricao: w.descricao, cores: w.cores, htmlAnterior: soAjuste && w.ia ? w.ia.html : "", ajuste: soAjuste ? w.ajuste : "" });
+        if (!r.ok || !r.body || !r.body.html) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+        w.ia = { assunto: r.body.assunto || "", html: r.body.html, corpo: r.body.corpo || "" };
+        if (soAjuste) w.ajuste = "";
+      } catch (e) {
+        w.erro = "Não consegui criar o e-mail: " + ((e && e.message) || e);
+      } finally {
+        w.gerando = false;
+        if (this.wz === w) this.pintarWizard();
+      }
+    },
+    wzConcluir() {
+      const app = window.CentralEmailApp, w = this.wz; if (!app || !w) return;
+      const base = this.TEXTOS_EVENTO[w.tipo] || this.TEXTOS_EVENTO.campanha;
+      const ev = w.tipo === "compra" || w.tipo === "quitacao";
+      const preset = {
+        nome: base.nome,
+        assunto: w.origem === "ia" && w.ia ? w.ia.assunto : base.assunto,
+        corpo: w.origem === "ia" && w.ia ? w.ia.corpo : base.corpo,
+        layout: w.origem === "modelo" && ev ? "jornada-" + w.tipo : "",
+        htmlLivre: w.origem === "ia" && w.ia ? w.ia.html : "",
+        diasEvento: ev ? Math.min(365, Math.max(0, Math.round(Number(w.dias) || 0))) : 0,
+        gatilho: ev ? w.tipo : w.tipo === "suspensao" ? "suspensao" : "manual",
+        frequencia: ev || w.tipo === "campanha" ? "unico" : "recorrente",
+        publico: { situacao: w.tipo === "suspensao" ? "inadimplentes" : (w.situacao || "ativos") }
+      };
+      this.fecharWizard();
+      app._preset = preset;
+      app.editar("");
+    },
+    novo(id) {
+      const r = REGUAS.find((x) => x.id === id) || REGUAS[0];
+      const app = window.CentralEmailApp; if (!app) return;
+      app._preset = { publico: { situacao: r.situacao }, gatilho: r.gatilho };
+      app.editar("");
+    }
+  };
+  window.CentralReguas = Reguas;
+  if (typeof module !== "undefined" && module.exports) module.exports = Reguas;
+})();

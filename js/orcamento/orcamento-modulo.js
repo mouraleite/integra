@@ -1538,7 +1538,7 @@ const OrcamentoModuloApp = {
         <div class="orc-kx-dist-rodape">
           <strong id="orc-kx-dist-soma" class="orc-kx-dist-soma"></strong>
           <div class="orc-kx-dist-acoes">
-            <button type="button" class="btn btn-cancel" onclick="OrcamentoModuloApp.fecharDistribuicao()">Cancelar</button>
+            <button type="button" class="btn btn-outline" onclick="OrcamentoModuloApp.fecharDistribuicao()">Cancelar</button>
             <button type="button" class="btn btn-primary" id="orc-kx-dist-ok" onclick="OrcamentoModuloApp.confirmarDistribuicao()">Aplicar</button>
           </div>
         </div>

@@ -146,7 +146,10 @@ if (typeof window !== "undefined" && window.OrionOrcamentosApp) Object.assign(wi
   htmlReceitaVendas(casa) {
     const e = this.edicao, C = this.C(), RV = window.OrionReceitaVendas, MES = C.MESES;
     if (!RV) return { corpo: "", aviso: "" };
-    if (!this._tabelasVig || this._condCarregando) { setTimeout(() => this.carregarCondicoesVendas(), 0); }
+    // empreendimento que entrou na grade depois da 1ª leitura (Incluir linha, outro documento) também precisa dos contratos (18/12/2026)
+    const faltaCtr = !!this._tabelasVig && e.grade.some((l) => !l.distrato && (this._contratosVendas || {})[String(l.cc)] === undefined
+      && !RV.daTabela(((this._tabelasVig || {})[String(l.cc)] || {}).rows, RV.parcelasDoPlano(l.plano_venda)));
+    if (!this._tabelasVig || this._condCarregando || faltaCtr) { setTimeout(() => this.carregarCondicoesVendas(), 0); }
     const ano = Number(this.aberto && this.aberto.cab && this.aberto.cab.ano);
     const origem = ano === 2027 && window.ORCAMENTO_ORIGEM_2027 ? window.ORCAMENTO_ORIGEM_2027 : null;
     const basePorCc = {};

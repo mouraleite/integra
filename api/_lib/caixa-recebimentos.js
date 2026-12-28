@@ -353,6 +353,8 @@ async function handler(req, res) {
   const rotina = /caixa-recebimentos-rotina/.test(String(req.url || ""));
   if (rotina) {
     if (!cronAutorizado(req)) return responder(res, 401, { error: "Rotina não autorizada." });
+    // 23/12/2026: vigia da rotina de avisos (se ela parar, os alertas das outras rotinas não chegam).
+    try { await require("../../lib/rotinas-saude").alertarVigia(); } catch (e) { console.warn("[caixa-recebimentos] vigia: " + e.message); }
     try { return responder(res, 200, { ok: true, resumo: await sincronizar() }); } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 300) }); }
   }
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });

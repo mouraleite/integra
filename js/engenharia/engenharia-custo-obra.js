@@ -72,6 +72,7 @@
     doc: "todos",
     cc: "todos",
     busca: { idd: "", ppc: "" },
+    abertos: {}, // 14/12/2026: grupos abertos no IDD por unidade ("UC4|12": true); o 1º nível já vem aberto
     ordem: {
       idd: { campo: "id", dir: 1 },
       ppc: { campo: "vencimento", dir: 1 }
@@ -314,6 +315,49 @@
         + esc(rotulo) + ' <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>';
     },
 
+    // 14/12/2026: níveis do documento. Os dados não trazem o nível; ele sai dos totais: cada grupo soma os itens
+    // logo abaixo dele (o grupo fecha quando os filhos completam o total).
+    niveisDe: function(itens) {
+      // Grupo com total zerado não tem como ser medido: um grupo logo depois de itens vira irmão dele, e os
+      // "LOTEAMENTO ..." ficam no mesmo nível do primeiro (dentro da INFRAESTRUTURA COMPLEMENTAR).
+      let pilha = [], antItem = false, lot = null;
+      const out = [];
+      (itens || []).forEach(function(it) {
+        const t = num(it.total);
+        const topo = function() { return pilha[pilha.length - 1]; };
+        // item zerado (ex.: RCP) fica no grupo de cima, mesmo que ele já tenha fechado o total
+        if (t > 0.05 || it.grupo) while (pilha.length && !topo().zero && topo().resta <= 0.05) pilha.pop();
+        while (pilha.length && t > 0.05 && (topo().zero || t > topo().resta + 0.05)) pilha.pop();
+        const ehLot = it.grupo && /^LOTEAMENTO\b/i.test(it.desc || "");
+        if (it.grupo && pilha.length && topo().zero) {
+          if (ehLot && lot) pilha = lot.slice();
+          else if (antItem) pilha.pop();
+        }
+        if (ehLot) { if (lot && !pilha.length) pilha = lot.slice(); lot = pilha.slice(); }
+        out.push({ nivel: pilha.length, pais: pilha.map(function(p) { return p.id; }) });
+        if (pilha.length && !topo().zero) topo().resta -= t;
+        if (it.grupo) pilha.push({ id: String(it.id), resta: t, zero: t <= 0.05 });
+        antItem = !it.grupo;
+      });
+      return out;
+    },
+    grupoAberto: function(uid, id, nivel) {
+      const k = uid + "|" + id;
+      return k in this.abertos ? !!this.abertos[k] : nivel === 0;
+    },
+    alternarGrupo: function(id) {
+      const u = this.unidadeAtual();
+      const niv = this.niveisDe(u.itens);
+      const i = (u.itens || []).findIndex(function(x) { return String(x.id) === String(id); });
+      this.abertos[u.id + "|" + id] = !this.grupoAberto(u.id, String(id), i >= 0 ? niv[i].nivel : 1);
+      this.render();
+    },
+    abrirTodos: function(abrir) {
+      const u = this.unidadeAtual(), self = this;
+      (u.itens || []).forEach(function(x) { if (x.grupo) self.abertos[u.id + "|" + x.id] = !!abrir; });
+      this.render();
+    },
+
     linhaIdd: function(item, idx) {
       const pMes = num(item.p && item.p[idx]);
       const cMes = num(item.c && item.c[idx]);
@@ -334,11 +378,12 @@
 
     abasHtml: function() {
       const est = this.temEstatico(this.obraSel);
+      const self0 = this;
       const tabs = [
         { id: "resumo", label: "Resumo", icon: "layout-dashboard" },
         { id: "mes", label: "Mês a mês", icon: "table" },
         { id: "idd", label: "Desembolso", icon: "wallet" },
-        { id: "ppc", label: "Caução", icon: "file-text", count: est ? (this.dados().compromissos || []).filter(function(c) { return c.doc !== "PPC" && c.doc !== "PCT"; }).length : null }
+        { id: "ppc", label: "Caução", icon: "file-text", count: est ? (this.dados().compromissos || []).filter(function(c) { return c.doc !== "PPC" && c.doc !== "PCT" && (!self0.obraSel || String(c.ccId || "") === String(self0.obraSel)); }).length : null }
       ];
       const atual = this.aba;
       return '<div class="ml-tabs cob-tabs" role="tablist">' + tabs.map(function(t) {
@@ -471,7 +516,7 @@
       const semRao = '<div class="rao-vazio">Esta obra ainda não tem RAO.' + (this.podeEditar() ? " Volte em <b>Obras</b> e use <b>Subir RAO</b>." : "") + "</div>";
       let corpo = "";
       if (this.aba === "mes") {
-        corpo = pc && !pc.vazio ? '<div class="cob-geral-cab"><span></span><button class="btn btn-outline" onclick="RaoObraApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button></div>' + pc.tabela : semRao;
+        corpo = pc && !pc.vazio ? pc.tabela : semRao;
       } else if (this.aba === "idd" || this.aba === "ppc") {
         const tipo = this.aba === "idd" ? "idd" : "titulos";
         if (est) corpo = (this.aba === "idd" ? this.htmlIdd() : this.htmlPpc());
@@ -481,7 +526,10 @@
       }
       const nota = est && (this.aba === "idd" || this.aba === "ppc" || this.aba === "resumo")
         ? '<p class="cob-nota cob-nota-p">IDD de outubro/2026 e IDT de setembro/2026, unidades UC2 e UC4. Período da obra: ' + esc(this.dados().periodoObra) + ".</p>" : "";
-      return { html: '<div class="rao-page cob-page">' + cab + this.abasHtml() + nota + '<div class="cob-corpo">' + corpo + "</div></div>", pc: this.aba === "resumo" ? pc : null };
+      // 13/12/2026: clima dos próximos 15 dias na cidade do empreendimento (js/engenharia/clima-obra.js), no Resumo.
+      const clima = this.aba === "resumo" && window.ClimaObra ? '<div class="clo" id="cob-clima"><p class="clo-mu">Buscando a previsão do tempo da cidade da obra…</p></div>' : "";
+      if (clima) { setTimeout(function() { window.ClimaObra.carregar("cob-clima", cc, o.nome || ""); }, 0); }
+      return { html: '<div class="rao-page cob-page">' + cab + this.abasHtml() + nota + clima + '<div class="cob-corpo">' + corpo + "</div></div>", pc: this.aba === "resumo" ? pc : null };
     },
 
     avisoSienge: function(x, tipo) {
@@ -759,13 +807,22 @@
       const i = this.indiceMes();
       const q = this.busca.idd.trim().toLowerCase();
       const meses = this.dados().meses || [];
-      const lista = this.ordenarLista((u.itens || []).map(function(item) { return self.linhaIdd(item, i); }).filter(function(item) {
+      const niv = this.niveisDe(u.itens);
+      const ordIdd = this.ordem.idd || {};
+      // Em árvore (abre e fecha) na ordem do documento; com busca ou outra ordenação, lista simples.
+      const arvore = !q && ordIdd.campo === "id" && (ordIdd.dir || 1) === 1;
+      const lista = this.ordenarLista((u.itens || []).map(function(item, k) { return Object.assign(self.linhaIdd(item, i), niv[k]); }).filter(function(item) {
+        if (arvore) return item.pais.every(function(p, n) { return self.grupoAberto(u.id, p, n); });
         if (!q) return true;
         return (item.desc || "").toLowerCase().indexOf(q) >= 0;
       }), "idd");
       const linhas = lista.map(function(item) {
         const cls = item.idd != null && item.idd < 1 ? "cob-idd is-baixo" : "cob-idd";
-        return '<tr class="' + (item.grupo ? "cob-grupo" : "") + '"><td>' + item.id + "</td><td>" + esc(item.desc) + "</td>"
+        const aberto = item.grupo && self.grupoAberto(u.id, String(item.id), item.nivel);
+        const seta = arvore && item.grupo ? '<span class="cob-seta">' + (aberto ? "▾" : "▸") + "</span>" : (arvore ? '<span class="cob-seta"></span>' : "");
+        const recuo = arvore ? ' style="padding-left:' + (8 + item.nivel * 18) + 'px"' : "";
+        const clique = arvore && item.grupo ? ' onclick="CustoObraApp.alternarGrupo(\'' + esc(String(item.id)) + '\')"' : "";
+        return '<tr class="' + (item.grupo ? "cob-grupo cob-n" + Math.min(item.nivel, 3) + (arvore ? " cob-clicavel" : "") : "") + '"' + clique + "><td>" + item.id + "</td><td" + recuo + ">" + seta + esc(item.desc) + "</td>"
           + '<td class="cob-num">' + brl(item.total) + "</td>"
           + '<td class="cob-num">' + brl(item.pMes) + "</td><td class=\"cob-num\">" + brl(item.cMes) + "</td>"
           + '<td class="cob-num">' + brl(item.pAc) + "</td><td class=\"cob-num\">" + brl(item.cAc) + "</td>"
@@ -773,18 +830,19 @@
       }).join("");
       const unidades = (this.dados().unidades || []).map(function(un) {
         const on = un.id === u.id;
-        return '<button type="button" class="cob-pill' + (on ? " is-ok" : "") + '" onclick="CustoObraApp.setUnidade(\'' + un.id + '\')">' + esc(un.id) + " · " + esc(un.nome) + "</button>";
+        return '<button type="button" class="' + (on ? "on" : "") + '" title="' + esc(un.nome) + '" onclick="CustoObraApp.setUnidade(\'' + un.id + '\')">' + esc(un.id) + " · " + esc(un.nome) + "</button>";
       }).join("");
       const opcoes = meses.map(function(nome) {
         return '<option value="' + esc(nome) + '"' + (nome === self.nomeMes() ? " selected" : "") + ">" + esc(nome) + "</option>";
       }).join("");
-      return '<div class="cob-toolbar">'
-        + unidades
-        + '<label class="cob-field">Mês<select id="cob-mes" onchange="CustoObraApp.setMes(this.value)">' + opcoes + "</select></label>"
-        + '<input id="cob-busca-idd" class="cob-busca" placeholder="Buscar item" value="' + esc(this.busca.idd) + '" oninput="CustoObraApp.filtrar(\'idd\', this.value)">'
+      return '<div class="rao-toolbar cob-filtros">'
+        + '<div class="rao-filtro"><label>Unidade de custo</label><div class="rao-seg">' + unidades + "</div></div>"
+        + '<div class="rao-filtro"><label>Mês</label><select id="cob-mes" class="form-control" onchange="CustoObraApp.setMes(this.value)">' + opcoes + "</select></div>"
+        + '<div class="rao-filtro"><label>Buscar item</label><input id="cob-busca-idd" class="form-control" placeholder="Código ou nome do item" value="' + esc(this.busca.idd) + '" oninput="CustoObraApp.filtrar(\'idd\', this.value)"></div>'
         + "</div>"
-        + '<p class="cob-nota">Cada linha do relatório tem o planejado (P) e o comprometido (C). O acumulado soma de janeiro/2023 até ' + esc(this.nomeMes()) + ". Grupo em negrito.</p>"
-        + '<div class="cob-table-wrap cob-scroll"><table class="cob-table"><thead><tr>'
+        + '<p class="cob-nota cob-nota-p">P = planejado, C = comprometido. O acumulado soma de janeiro/2023 até ' + esc(this.nomeMes()) + ". Toque num grupo para abrir ou fechar os itens. "
+          + '<button type="button" class="cob-lnk" onclick="CustoObraApp.abrirTodos(true)">Abrir tudo</button> · <button type="button" class="cob-lnk" onclick="CustoObraApp.abrirTodos(false)">Fechar tudo</button></p>'
+        + '<div class="cc-scroll cob-scroll"><table class="cc-table cob-cc"><colgroup><col style="width:60px"><col><col style="width:12%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:70px"></colgroup><thead><tr>'
         + this.th("idd", "id", "ID")
         + this.th("idd", "desc", "Item")
         + this.th("idd", "total", "Planejado total", true)
@@ -799,10 +857,12 @@
     htmlPpc: function() {
       const self = this;
       const q = this.busca.ppc.trim().toLowerCase();
-      const ccs = ["todos"].concat([...new Set((this.dados().compromissos || []).filter(function(c) { return c.doc !== "PPC" && c.doc !== "PCT"; }).map(function(c) { return c.ccId; }).filter(Boolean))]);
+      // 14/12/2026: só a caução da obra aberta (a planilha do IDD traz outros centros de custo junto).
+      const obra = String(this.obraSel || "");
+      const daObra = function(c) { return !obra || String(c.ccId || "") === obra; };
       const lista = this.ordenarLista((this.dados().compromissos || []).filter(function(c) {
         if (c.doc === "PPC" || c.doc === "PCT") return false;
-        if (self.cc !== "todos" && c.ccId !== self.cc) return false;
+        if (!daObra(c)) return false;
         if (!q) return true;
         return (c.credor + " " + c.titulo + " " + c.numero + " " + c.nota).toLowerCase().indexOf(q) >= 0;
       }), "ppc");
@@ -811,17 +871,12 @@
         total += num(c.valor);
         return "<tr><td>" + esc(c.ccId) + "</td><td>" + dataBr(c.vencimento) + "</td><td>" + esc(c.titulo) + " / " + esc(c.parcela) + "</td><td>" + esc(c.credor) + "</td><td>" + esc(c.doc) + " " + esc(c.numero) + "</td><td class=\"cob-num\">" + brl(c.valor) + "</td><td>" + esc(c.nota || "—") + "</td></tr>";
       }).join("");
-      const botoes = function(atual, lista, fn) {
-        return lista.map(function(id) {
-          const on = atual === id;
-          return '<button type="button" class="cob-pill' + (on ? " is-ok" : "") + '" onclick="CustoObraApp.' + fn + '(\'' + id + '\')">' + esc(id === "todos" ? "Todos" : id) + "</button>";
-        }).join("");
-      };
-      return '<div class="cob-toolbar">' + botoes(this.cc, ccs, "setCc")
-        + '<input id="cob-busca-ppc" class="cob-busca" placeholder="Buscar credor ou título" value="' + esc(this.busca.ppc) + '" oninput="CustoObraApp.filtrar(\'ppc\', this.value)">'
+      return '<div class="rao-toolbar cob-filtros">'
+        + '<div class="rao-filtro"><label>Buscar</label><input id="cob-busca-ppc" class="form-control" placeholder="Credor ou título" value="' + esc(this.busca.ppc) + '" oninput="CustoObraApp.filtrar(\'ppc\', this.value)"></div>'
+        + '<div class="cob-filtros-tot"><span>Total da caução</span><b>' + brl(total) + "</b></div>"
         + "</div>"
-        + '<p class="cob-nota">Títulos de caução de outubro a dezembro de 2026, da planilha do IDD. O total desta seleção é ' + brl(total) + ".</p>"
-        + '<div class="cob-table-wrap cob-scroll"><table class="cob-table"><thead><tr>'
+        + '<p class="cob-nota cob-nota-p">Títulos de caução da obra ' + esc(obra) + ', de outubro a dezembro de 2026 (planilha do IDD).</p>'
+        + '<div class="cc-scroll cob-scroll"><table class="cc-table cob-cc"><colgroup><col style="width:80px"><col style="width:100px"><col style="width:110px"><col><col style="width:110px"><col style="width:120px"><col style="width:90px"></colgroup><thead><tr>'
         + this.th("ppc", "ccId", "Centro")
         + this.th("ppc", "vencimento", "Vencimento")
         + this.th("ppc", "titulo", "Título")

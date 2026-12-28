@@ -79,6 +79,15 @@
     return out;
   }
 
+  // Notas de todos os clientes a partir de uma data (ISO). Usado pelo Resumo da Home para contar
+  // atendimentos pelo banco, sem depender da carga inicial que fica na memória do navegador.
+  async function lerNotasDesde(tipo, desdeIso) {
+    const cfg = NOTAS[tipo];
+    const linhas = await B.lerTudo(() => sb().from(cfg.mapa.tabela).select("*")
+      .gte("date", desdeIso).order("date", { ascending: true }).order("id", { ascending: true }));
+    return linhas.map((l) => linhaParaNota(cfg.mapa, l));
+  }
+
   // Grava as notas de um cliente. notas = lista no formato do app (camelCase).
   // opcoes.dropIdentities: como no saveNotesToFirebase (id, identidade ou date das notas apagadas);
   // opcoes.remover: ids a apagar. Notas sem id ganham um id aqui (o objeto do app é alterado), para não duplicar
@@ -302,6 +311,8 @@
     // etapas judiciais
     lerNotasJuridicas: aposPronto((customerId) => lerNotas("jud", customerId)),
     lerTodasNotasJuridicas: aposPronto(() => lerTodasNotas("jud")),
+    // notas (cob ou jud) com date >= desdeIso, de todos os clientes, numa lista só (Resumo da Home)
+    lerNotasDesde: aposPronto((tipo, desdeIso) => lerNotasDesde(tipo, desdeIso)),
     salvarNotasJuridicas: aposPronto((customerId, notas, opcoes) => salvarNotas("jud", customerId, notas, opcoes)),
     ouvirNotasJuridicas: (customerId, cb, aoErro) => ouvirNotas("jud", customerId, cb, aoErro),
     // NEX

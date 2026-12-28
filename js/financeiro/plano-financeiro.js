@@ -1224,7 +1224,7 @@ const PlanoFinanceiroApp = {
             <p style="margin:10px 0 0;font-size:0.75rem;color:#64748b;line-height:1.4;">A base escolhida fica vinculada a esta conta do plano e é usada nos cálculos fiscais.</p>
           </div>
           <div style="padding:0 18px 16px;display:flex;justify-content:flex-end;gap:8px;">
-            <button type="button" class="btn btn-cancel" onclick="document.getElementById('pf-tax-overlay').remove()">Cancelar</button>
+            <button type="button" class="btn btn-outline" onclick="document.getElementById('pf-tax-overlay').remove()">Cancelar</button>
             <button type="button" onclick="PlanoFinanceiroApp.saveTaxConfig('${id}')" style="padding:8px 16px;border-radius:8px;border:0;background:#105436;color:#fff;font-weight:800;cursor:pointer;">Salvar</button>
           </div>
         </div>

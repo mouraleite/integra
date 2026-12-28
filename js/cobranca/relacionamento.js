@@ -1894,7 +1894,8 @@ const RelacionamentoApp = {
     linhas.forEach((ln, i) => {
       const prox = linhas[i + 1];
       const mesmoPai = prox && ln.itens[0].parentElement === prox.itens[0].parentElement;
-      const fim = !prox || !mesmoPai || (prox.topo - ln.topo) > altura * 1.75;
+      const continua = !prox && !!corpo.querySelector("[data-doc-continua]");
+      const fim = !continua && (!prox || !mesmoPai || (prox.topo - ln.topo) > altura * 1.75);
       if (fim || ln.itens.length < 2) return;
       const borda = ln.itens[ln.itens.length - 1].getBoundingClientRect().right;
       const sobra = direita - borda;
@@ -1924,33 +1925,143 @@ const RelacionamentoApp = {
       .forEach((el) => this._justificarBloco(el));
   },
 
+  /* 23/12/2026: paginação dos documentos (cessão, termos do Relacionamento, aditamento, permuta, financiamento).
+     - O texto quebra entre páginas como num editor: o parágrafo que não cabe é dividido entre palavras
+       (no mínimo 10 palavras de cada lado), para a página não terminar com um buraco em branco.
+     - Bloco de assinaturas (tabela, linha "_____" ou marcado com <!--ass-->/<!--ass1-->) não quebra por dentro.
+       O 1º bloco de assinaturas (<!--ass1--> ou detectado) nunca começa página sozinho: leva junto o fim da
+       cláusula anterior. A última página nunca fica só com assinaturas.
+     - Se ainda sobrar página quase vazia, tenta versões mais compactas (entrelinha até 1,3; espaços das
+       assinaturas a 70%, mínimo 10px; fonte 10,5pt) e fica com a que usa menos páginas ou tira o buraco. */
   _paginarDoc(topo, blocos, corpoCss, opts) {
     const montar = (primeira, itens) => `${primeira ? topo : ""}<div class="qui-corpo" style="${corpoCss}">${itens.join("\n\n")}</div>`;
     if (opts && opts.umaPagina) return [montar(true, blocos)];
-    const W = 794, H = 1123, PAD_X = 57, PAD_TOP = 38, PAD_BOTTOM = 64, LOGO = 68;
+    const base = this._paginarFluxo(topo, blocos, corpoCss);
+    const ruim = (r) => r.buraco || r.soAssinatura;
+    if (!ruim(base)) return base.paginas;
+    const lh = parseFloat((String(corpoCss).match(/line-height:\s*([\d.]+)/) || [])[1]) || 1.45;
+    const comLh = (css, v) => /line-height:/.test(css) ? css.replace(/line-height:\s*[\d.]+/, "line-height:" + v) : css + "line-height:" + v + ";";
+    const encolherAss = (b) => this._ehAssinatura(b)
+      ? String(b).replace(/((?:padding|margin)(?:-top|-bottom)?:\s*)(\d+)px(\s+\d+px)?/g, (m, pre, a, resto) => pre + (Number(a) >= 12 ? Math.max(10, Math.round(Number(a) * 0.7)) : a) + "px" + (resto || ""))
+        .replace(/height:(\d+)px/g, (m, a) => "height:" + (Number(a) >= 14 ? Math.max(10, Math.round(Number(a) * 0.7)) : a) + "px")
+      : b;
+    const niveis = [
+      { css: comLh(corpoCss, Math.max(1.3, Math.min(lh, lh - 0.08))), ass: false },
+      { css: comLh(corpoCss, Math.max(1.3, Math.min(lh, lh - 0.15))), ass: true },
+      { css: comLh(corpoCss, 1.3).replace(/font-size:\s*11pt/, "font-size:10.5pt"), ass: true }
+    ];
+    let melhor = base;
+    for (const n of niveis) {
+      const r = this._paginarFluxo(topo, n.ass ? blocos.map(encolherAss) : blocos, n.css);
+      if (r.paginas.length < base.paginas.length || (!ruim(r) && r.paginas.length <= base.paginas.length)) return r.paginas;
+      if (!r.soAssinatura && melhor.soAssinatura) melhor = r;
+    }
+    return melhor.paginas;
+  },
+
+  _ehAssinatura(b) {
+    return /<!--ass|<table|_{5,}/i.test(String(b || ""));
+  },
+
+  /** Divide um bloco entre palavras: blocos do htmlTexto (um <span> por palavra) ou texto simples. Senão, null. */
+  _pedacosBloco(b) {
+    const s = String(b || "");
+    if (this._ehAssinatura(s)) return null;
+    const spans = s.match(/<span data-doc-palavra[^>]*>[\s\S]*?<\/span>/g);
+    if (spans && spans.join("") === s.replace(/<span data-doc-continua><\/span>/g, "")) return { itens: spans, juntar: (a) => a.join("") };
+    if (/[<>]/.test(s)) return null;
+    const tokens = s.split(/(\s+)/);
+    const palavras = [];
+    for (let i = 0; i < tokens.length; i += 2) palavras.push(tokens[i] + (tokens[i + 1] || ""));
+    return palavras.filter((w) => w.trim()).length >= 2 ? { itens: palavras, juntar: (a) => a.join("") } : null;
+  },
+
+  _paginarFluxo(topo, blocos, corpoCss) {
+    // Faixas de assinatura encadeadas (<!--ass-->) entram coladas na anterior, sem a linha em branco entre blocos.
+    const juntar = (itens) => itens.reduce((acc, b, i) => acc + (i && !/^<div[^>]*><!--ass-->/.test(String(b)) ? "\n\n" : "") + b, "");
+    const montar = (primeira, itens) => `${primeira ? topo : ""}<div class="qui-corpo" style="${corpoCss}">${juntar(itens)}</div>`;
+    const W = 794, H = 1123, PAD_X = 57, PAD_TOP = 38, PAD_BOTTOM = 64, LOGO = 68, MIN = 10;
+    const CONT = "<span data-doc-continua></span>";
     const box = document.createElement("div");
     box.style.cssText = `position:fixed;left:-13000px;top:0;width:${W - PAD_X * 2}px;display:flow-root;color:#111;`;
     document.body.appendChild(box);
-    const paginas = [];
-    try {
+    const altura = (primeira, itens) => { box.innerHTML = montar(primeira, itens); return box.getBoundingClientRect().height; };
+    const limiteDe = (primeira) => H - PAD_TOP - PAD_BOTTOM - (primeira ? LOGO : 0);
+    const ehAss1 = (b) => /<!--ass1-->/.test(String(b)) || (this._ehAssinatura(b) && !/<!--ass-->/.test(String(b)));
+    // Divide b para caber em "atual"; devolve [cabeça, resto] ou null.
+    const dividir = (primeira, atual, b, limite) => {
+      const p = this._pedacosBloco(b);
+      if (!p || p.itens.length < MIN * 2) return null;
+      let lo = MIN, hi = p.itens.length - MIN, ok = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (altura(primeira, atual.concat(p.juntar(p.itens.slice(0, mid)) + CONT)) <= limite) { ok = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      return ok ? [p.juntar(p.itens.slice(0, ok)) + CONT, p.juntar(p.itens.slice(ok))] : null;
+    };
+    const rodar = (forcar) => {
+      const paginas = [];
       let atual = [];
-      blocos.forEach((b) => {
+      const fila = blocos.slice();
+      let assinou = false;
+      while (fila.length) {
+        const b = fila.shift();
         const primeira = paginas.length === 0;
-        const limite = H - PAD_TOP - PAD_BOTTOM - (primeira ? LOGO : 0);
-        box.innerHTML = montar(primeira, atual.concat(b));
-        if (atual.length && box.getBoundingClientRect().height > limite) {
-          paginas.push(montar(primeira, atual));
-          atual = [b];
-        } else {
-          atual.push(b);
+        const limite = limiteDe(primeira);
+        const ass1 = !assinou && ehAss1(b);
+        if (ass1) assinou = true;
+        const cabe = altura(primeira, atual.concat(b)) <= limite;
+        if (cabe && !(ass1 && forcar)) { atual.push(b); continue; }
+        if (!atual.length) { atual.push(b); continue; }
+        if (!this._ehAssinatura(b)) {
+          const d = dividir(primeira, atual, b, limite);
+          if (d) { atual.push(d[0]); paginas.push(atual); atual = []; fila.unshift(d[1]); continue; }
+          paginas.push(atual); atual = []; fila.unshift(b); continue;
         }
+        // Assinatura que vai para a página seguinte: o 1º bloco leva junto o fim da cláusula anterior.
+        let leva = [];
+        if (ass1) {
+          let k = atual.length - 1;
+          while (k >= 0 && this._ehAssinatura(atual[k])) k--;
+          if (k >= 0) {
+            const ult = String(atual[k]).replace(CONT, "");
+            const p = this._pedacosBloco(ult);
+            if (p && p.itens.length >= MIN * 2) {
+              const corte = Math.max(MIN, p.itens.length - MIN * 2); // ~2 linhas descem com as assinaturas
+              atual[k] = p.juntar(p.itens.slice(0, corte)) + CONT;
+              leva = [p.juntar(p.itens.slice(corte))];
+            } else if (k > 0) {
+              leva = atual.splice(k, 1).map((x) => String(x).replace(CONT, ""));
+            }
+            leva = leva.concat(atual.splice(k + 1));
+          }
+        }
+        if (atual.length) paginas.push(atual);
+        atual = leva.concat(b);
+      }
+      if (atual.length || !paginas.length) paginas.push(atual);
+      // Mede: buraco = página (fora a última) com mais de 25% livre; soAssinatura = última página sem texto.
+      let buraco = false;
+      paginas.forEach((pg, i) => {
+        if (i === paginas.length - 1) return;
+        if (altura(i === 0, pg) < limiteDe(i === 0) * 0.75) buraco = true;
       });
-      if (atual.length || !paginas.length) paginas.push(montar(paginas.length === 0, atual));
+      const ultima = paginas[paginas.length - 1] || [];
+      const soAssinatura = ultima.length > 0 && ultima.every((b) => this._ehAssinatura(b));
+      return { paginas: paginas.map((pg, i) => montar(i === 0, pg)), buraco, soAssinatura };
+    };
+    try {
+      let r = rodar(false);
+      if (r.soAssinatura && blocos.some(ehAss1)) {
+        const r2 = rodar(true);
+        if (!r2.soAssinatura) r = r2;
+      }
+      return r;
     } finally {
       box.remove();
     }
-    return paginas;
   },
+
 
   limparEscritura() {
     RelacionamentoState.escrituraSeq = (RelacionamentoState.escrituraSeq || 0) + 1;
@@ -2308,7 +2419,7 @@ const RelacionamentoApp = {
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
+        <h2 style="font-family:Arial,Helvetica,sans-serif;text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
       const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
       const customerId = (ctx.customer && ctx.customer.id) || ctx.sale.customerId;
       const billId = String(ctx.sale.receivableBillId || titulo || "").replace(/\D/g, "");
@@ -2321,9 +2432,10 @@ const RelacionamentoApp = {
       const pdf = await this._baixarPaginasPdf(paginas, fileName, { umaPagina: true, retornar: true });
       const extrato = await extratoProm;
       let falhaExtrato = extrato.e ? (extrato.e.message || "erro") : "";
+      let bytesEnvio = null;
       if (!falhaExtrato) {
         try {
-          await this._juntarComExtrato(pdf, extrato.b, fileName);
+          bytesEnvio = await this._juntarComExtrato(pdf, extrato.b, fileName);
         } catch (e) {
           console.error("Juntar extrato à escritura", e);
           falhaExtrato = e.message || "erro";
@@ -2333,6 +2445,21 @@ const RelacionamentoApp = {
         pdf.save(fileName);
         alert("A autorização foi gerada, mas não consegui anexar o extrato do título (" + falhaExtrato + "). Baixe o extrato pelo botão Extrato.");
       }
+      // 19/12/2026: com a assinatura digital ligada no modelo (Documentos padrões), abre o envio para a Clicksign
+      // com o mesmo PDF baixado (cliente, cônjuge e demais compradores; representante na ordem do modelo).
+      try {
+        if (window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel("escritura")) {
+          if (!bytesEnvio) { try { bytesEnvio = pdf.output("arraybuffer"); } catch (eB) { bytesEnvio = null; } }
+          if (bytesEnvio) {
+            DocAssinaturaEnvio.abrir({
+              tipo: "escritura", bytes: bytesEnvio, nomeArquivo: fileName, nome: "Autorização de escritura",
+              cliente: nome, titulo: String(titulo || ""), unidade: unidade || "", centroId: codEmp,
+              titularId: String(customerId || ""),
+              pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(ctx.customer || {}) : []
+            });
+          }
+        }
+      } catch (eCs) { console.warn("[escritura] envio Clicksign", eCs); }
       this.fecharEscrituraModal();
     } catch (err) {
       console.error("Erro ao gerar autorização de escritura", err);
@@ -2471,7 +2598,7 @@ const RelacionamentoApp = {
         </ul>
         <div class="qui-rub-escolha" aria-live="polite"></div>
         <div class="qui-rub-footer">
-          <button type="button" class="btn btn-cancel" data-r="">Cancelar</button>
+          <button type="button" class="btn btn-outline" data-r="">Cancelar</button>
           <button type="button" class="btn btn-outline" data-r="nao">Não</button>
           <button type="button" class="btn btn-primary" data-r="sim">Sim</button>
           <button type="button" class="btn btn-primary qui-rub-gerando" disabled><span class="btn-spin"></span> Gerando...</button>
@@ -2696,7 +2823,7 @@ const RelacionamentoApp = {
         <div id="averb-erro" class="averb-erro"></div>
       </div>
       <div class="averb-foot">
-        <button type="button" class="btn btn-cancel" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
         <button type="button" class="btn btn-primary" id="averb-gerar" onclick="RelacionamentoApp.gerarAverbacaoPdf()"><i data-lucide="file-text" style="width:16px;"></i> Gerar averbação</button>
       </div></div>`;
     document.body.appendChild(ov);
@@ -2825,12 +2952,12 @@ const RelacionamentoApp = {
         </div>`;
       const pag2 = `<div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
         ${P(`Requer, ainda, que conste expressamente do ato registral que a averbação:`)}
-        <ol style="margin:0 0 12px 2.5em;padding-left:1.2em;">
-          <li style="margin-bottom:4px;">se limita aos efeitos previstos no art. 167, inciso II, item 32, da Lei nº 6.015/1973;</li>
-          <li style="margin-bottom:4px;">não implica transferência do domínio ao compromissário comprador;</li>
-          <li style="margin-bottom:4px;">não substitui o registro do título translativo da propriedade; e</li>
-          <li style="margin-bottom:4px;">não prejudica a análise da sujeição passiva tributária pelo Município, na forma da legislação aplicável.</li>
-        </ol>
+        <div style="margin:0 0 12px 2.5em;">
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">1.</div><div style="flex:1;">se limita aos efeitos previstos no art. 167, inciso II, item 32, da Lei nº 6.015/1973;</div></div>
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">2.</div><div style="flex:1;">não implica transferência do domínio ao compromissário comprador;</div></div>
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">3.</div><div style="flex:1;">não substitui o registro do título translativo da propriedade; e</div></div>
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">4.</div><div style="flex:1;">não prejudica a análise da sujeição passiva tributária pelo Município, na forma da legislação aplicável.</div></div>
+        </div>
         ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
         ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
         <p style="margin:18px 0 0;text-indent:2.5em;">Termos em que, pede deferimento.</p>
@@ -2899,7 +3026,7 @@ const RelacionamentoApp = {
       const codEmp = legalBase.CODIGO_EMPREENDIMENTO && legalBase.CODIGO_EMPREENDIMENTO !== "____" ? legalBase.CODIGO_EMPREENDIMENTO : "";
       const unidade = [codEmp, quadraLote].filter(Boolean).join(" - ");
       const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 32px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
+        <h2 style="font-family:Arial,Helvetica,sans-serif;text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 30px;">${docTitle}</h2>`;
       // Cláusulas 1 a 3 na primeira página; a 4 e a assinatura na segunda.
       const corte = filled.search(/(^|\n)\s*(<(strong|b)[^>]*>\s*)?4\.\s/);
       const parte1 = corte > 0 ? filled.slice(0, corte) : filled;
@@ -3147,6 +3274,7 @@ const RelacionamentoApp = {
     const W = 794, H = 1123, PAD_X = 57, PAD_TOP = 38, PAD_BOTTOM = 64;
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
+    if (typeof window.prepararFontesPdf === "function") await window.prepararFontesPdf(pdf);
     for (let i = 0; i < paginas.length; i++) {
       const page = document.createElement("div");
       page.style.cssText = `position:fixed;left:-13000px;top:0;width:${W}px;height:${H}px;background:#fff;box-sizing:border-box;padding:${PAD_TOP}px ${PAD_X}px ${PAD_BOTTOM}px;overflow:hidden;color:#111;`;
@@ -3205,7 +3333,7 @@ const RelacionamentoApp = {
     const res = await SiengeApiService.getCustomerFinancialStatementsPdf(customerId, titulo);
     const r0 = res && res.results && res.results[0];
     const url = r0 && (r0.urlReport || r0.value);
-    if (!url) throw new Error("O Sienge não devolveu o extrato do título.");
+    if (!url) throw new Error("O Sienge não devolveu o extrato do título." + (res && res.erro ? " Sienge: " + String(res.erro).slice(0, 300) : ""));
     const resp = await fetch(`/api/proxy-download?url=${encodeURIComponent(url)}&filename=extrato.pdf`);
     if (!resp.ok) throw new Error("Falha ao baixar o extrato (" + resp.status + ").");
     return resp.arrayBuffer();
@@ -3227,6 +3355,7 @@ const RelacionamentoApp = {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return bytes;
   },
 
   _docCfg(kind) {
@@ -3958,7 +4087,7 @@ const RelacionamentoApp = {
       filled = this._ensureDocHeaderTopo(filled, legalBase);
       const lineHeight = kind === "vencimento" ? "1.85" : "1.75";
       const docHtml = `
-        <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 1.4rem;">${docTitle}</h2>
+        <h2 style="font-family:Arial,Helvetica,sans-serif;text-align:center;color:#111;font-size:13pt;font-weight:bold;margin:0 0 1.4rem;">${docTitle}</h2>
         <div style="font-family:'Times New Roman',serif;font-size:11pt;line-height:${lineHeight};text-align:justify;white-space:pre-wrap;">${filled}</div>`;
       document.getElementById("pdf-modal-title").textContent = cfg.title;
       document.getElementById("pdf-document-content").innerHTML = docHtml;
@@ -4004,8 +4133,9 @@ const RelacionamentoApp = {
       if (pdf && typeof pdf.save === "function") pdf.save(fileName);
       let bytes = null;
       try { bytes = pdf && pdf.output ? pdf.output("arraybuffer") : null; } catch (e) { bytes = null; }
+      let registro = null;
       if ((kind === "vencimento" || kind === "terceiros") && window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function") {
-        DocAssinaturaApp.registrar({
+        registro = DocAssinaturaApp.registrar({
           tipo: kind,
           cliente: nome,
           titulo,
@@ -4015,6 +4145,19 @@ const RelacionamentoApp = {
           bytes
         });
       }
+      // 19/12/2026: com a assinatura digital ligada no modelo (Documentos padrões), abre o envio para a Clicksign:
+      // cliente, cônjuge e demais compradores, na ordem e no prazo do modelo. Usa o registro acima (sem duplicar).
+      try {
+        if (bytes && window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel(kind)) {
+          DocAssinaturaEnvio.abrir({
+            tipo: kind, bytes, nomeArquivo: fileName, nome: cfg.title || docTitle,
+            cliente: nome, titulo: String(titulo || ""), unidade: legalBase.UNIDADE || "", centroId: codEmp,
+            titularId: String((ctx.customer && ctx.customer.id) || ""),
+            pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(ctx.customer || {}) : [],
+            registro: registro || undefined
+          });
+        }
+      } catch (eCs) { console.warn("[" + kind + "] envio Clicksign", eCs); }
       this.fecharDocModal(kind);
     } finally {
       this._docPdfBusy[kind] = false;

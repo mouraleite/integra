@@ -9,7 +9,7 @@
  * A leitura fica guardada em orion_acompanhamento_cache (uma por obra) para a lista abrir rápido; "Atualizar" lê de novo. */
 const OrionObrasApp = {
   carregando: false, passo: "", erro: "", aviso: "",
-  obras: null, grupos: null, viabs: null, cache: {}, aberto: null, visao: "consolidado",
+  obras: null, grupos: null, viabs: null, cache: {}, aberto: null, visao: "empreendedor",
   filtroEmp: [], filtroEmpAberto: false, filtroEmpBusca: "", filtroCat: "", filtroStatus: "", velAbertos: {},
 
   C() { return window.OrionAcompanhamentoCalc; },
@@ -32,6 +32,7 @@ const OrionObrasApp = {
     try {
       const lidas = await window.OrionStore.ler("acompanhamento_obras", []);
       this.obras = lidas.itens || []; this.obrasVersao = lidas.versao || 0;
+      await this.incluirLoteamentosNovos();
       this._curvas = (await window.OrionStore.ler("curvas", [])).itens || [];
       this._regimes = (await window.OrionStore.ler("regimes", [])).itens || [];
       const todos = this.obras;
@@ -46,7 +47,7 @@ const OrionObrasApp = {
         const main = membros.slice().sort((a, b) => a.nome.length - b.nome.length)[0];
         const np = C.nomeProjeto(main.nome);
         const fs = this.faseDaObra(membros, main);
-        vistos.set(chave, { id: "cg-" + chave, chave, tipo: "obra", nome: np.produto, cidade: np.cidade, membros,
+        vistos.set(chave, { id: "cg-" + chave, chave, tipo: "obra", nome: np.produto, cidade: np.cidade, membros, mainCc: main.cc,
           categoria: fs.fase, status: fs.fase, fase_motivo: fs.motivo });
       });
       this.grupos = [...vistos.values()];
@@ -88,10 +89,11 @@ const OrionObrasApp = {
       this.passo = "Lendo o último cálculo guardado…"; this.render();
       const snap = await fc.getDocs(fc.collection(window.OrionBanco.db, "orion_acompanhamento_cache"));
       snap.forEach((x) => { const d = x.data(); if (d && d.chave) this.cache[d.chave] = d; });
-      this.passo = "Lendo o RAO das obras (Engenharia › Custo da obra)…"; this.render();
-      await this.carregarRao();
       this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
       await this.garantirParcerias();
+      this.garantirImpostosEmpresa(); // em segundo plano: quando chegar, a tela redesenha com o imposto pago rateado
+      this.garantirPercMldu(); // em segundo plano: % da Moura Leite no Land Bank para a visão MLDU (22/12/2026)
+      this.garantirOrcadoMkt(); // em segundo plano: marketing e comercial do ano seguinte pelo orçado (21/12/2026)
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
     this.render();
@@ -149,6 +151,8 @@ const OrionObrasApp = {
 
   /** Primeiro ano com Sienge na Moura Leite: o realizado de cada obra é lido desde aqui (pré-lançamento: terreno, infraestrutura). */
   ANO_SIENGE: 2016,
+  /** Curva de terreno do cadastro de curvas (veio do Órion como "Padrão Aquisição"; renomeada "Curva terreno" em 16/12/2026). */
+  CURVA_TERRENO_ID: 10,
 
   /**
    * ctx: { empresas (todas as empresas dos centros da obra: um custo pode ser pago por outra empresa com este centro),
@@ -266,7 +270,12 @@ const OrionObrasApp = {
     }));
     g.membros.forEach((m, i) => centros.push({ cc: m.cc, nome: m.nome, entrada: lidos[i] }));
     this.passo = `${g.nome}: cronograma de desembolso da obra (orçamento no Sienge)…`; this.render();
-    const cronograma = await pCron;
+    let cronograma = await pCron;
+    // 11/12/2026: leitura incompleta do orçamento não é guardada; fica a última leitura completa (se houver) e a tela avisa
+    if (cronograma && cronograma.incompleto) {
+      (this._avisosCron = this._avisosCron || []).push(`${g.nome}: ${cronograma.erro}${cronAnt && cronAnt.meses && !cronAnt.erro ? " Ficou a leitura anterior, de " + String(cronAnt.lidoEm || "").slice(0, 10).split("-").reverse().join("/") + "." : ""}`);
+      if (cronAnt && cronAnt.meses && !cronAnt.erro) cronograma = cronAnt;
+    }
     const doc = { chave: g.chave, nome: g.nome, em: new Date().toISOString(), por: (window.OrionStore && OrionStore.usuario()) || "", centros, cronograma };
     await fc.setDoc(fc.doc(window.OrionBanco.db, "orion_acompanhamento_cache", this.chaveDoc(g.chave)), JSON.parse(JSON.stringify(doc)));
     this.cache[g.chave] = doc;
@@ -275,17 +284,19 @@ const OrionObrasApp = {
    * Cronograma de desembolso da obra (Órion: tracking_engineering): orçamento da obra no Sienge (building-cost-estimations),
    * planilha a planilha, com o % previsto de cada tarefa por mês (building-projects/…/tasks). Um orçamento por obra:
    * tenta o código da obra + "00" e depois os centros. Obra encerrada não tem cronograma. Só leitura.
-   * Devolve { building, meses: { "AAAA-MM": { "04.03": R$ } }, total, lidoEm } ou { erro }.
+   * Devolve { building, meses: { "AAAA-MM": { "04.03": R$ } }, total, lidoEm } ou { erro }. 11/12/2026: se uma consulta ao Sienge
+   * falha no meio (planilhas ou tarefas), devolve { erro, incompleto: true } (a leitura pela metade não vale nem fica guardada).
    */
   async lerCronograma(g) {
     const C = this.C();
     if (g.categoria === "Encerrado") return { meses: {}, total: 0, lidoEm: new Date().toISOString(), nota: "Obra encerrada: sem cronograma." };
     const cand = [...new Set(g.membros.map((m) => m.cc.slice(0, -2) + "00").concat(g.membros.map((m) => m.cc)))];
-    let semPermissao = false;
+    let semPermissao = false, falhou = "";
+    const incompleto = (b, oque) => ({ erro: `Leitura incompleta do orçamento ${b} no Sienge (${oque} não respondeu). Clique em Atualizar com o Sienge de novo.`, incompleto: true, lidoEm: new Date().toISOString() });
     for (const b of cand) {
       let sheets;
       try { sheets = await window.siengeFetchWithRetry(`/building-cost-estimations/${encodeURIComponent(b)}/sheets?limit=50&offset=0`, 1); }
-      catch (e) { if (Number(e && e.status) === 403) semPermissao = true; continue; }
+      catch (e) { const st = Number(e && e.status); if (st === 403) semPermissao = true; else if (st !== 404) falhou = falhou || b; continue; }
       const lista = (sheets && sheets.results) || [];
       if (!lista.length) continue;
       const meses = {};
@@ -296,6 +307,7 @@ const OrionObrasApp = {
         if (!cod) continue;
         for (let off = 0; off < 20000; off += 200) {
           const r = await window.siengeFetchWithRetry(`/building-projects/${encodeURIComponent(b)}/sheets/${encodeURIComponent(sh.id)}/tasks?limit=200&offset=${off}`, 1).catch(() => null);
+          if (!r) return incompleto(b, `tarefas da planilha "${sh.description || sh.id}"`);
           const ts = (r && r.results) || [];
           ts.forEach((t) => {
             if (t.summary) return;
@@ -314,6 +326,7 @@ const OrionObrasApp = {
       }
       return { building: b, meses, total, lidoEm: new Date().toISOString() };
     }
+    if (falhou) return incompleto(falhou, "a lista de planilhas");
     return semPermissao
       ? { erro: "O usuário de API do Integra no Sienge não tem permissão para ler o orçamento de obras (building-cost-estimations). Sem isso, a obra futura conta só com os títulos já lançados.", lidoEm: new Date().toISOString() }
       : { meses: {}, total: 0, lidoEm: new Date().toISOString(), nota: "Sem orçamento de obra cadastrado no Sienge." };
@@ -325,10 +338,12 @@ const OrionObrasApp = {
     // quem clicou em atualizar quer o mês corrente lido agora (não o guardado na memória há até 10 minutos)
     if (window.OrionRealizado) window.OrionRealizado._rapido = {};
     const falhas = [];
+    this._avisosCron = [];
     for (const g of alvo) { try { await this.atualizarGrupo(g, !!completo); } catch (e) { falhas.push(`${g.nome}: ${e.message || e}`); } }
     this.carregando = false; this.passo = "";
     if (falhas.length) this.erro = "Não consegui ler do Sienge: " + falhas.join(" · ");
     else this.aviso = alvo.length === 1 ? `${alvo[0].nome} atualizado com o Sienge.` : `${alvo.length} empreendimentos atualizados com o Sienge.`;
+    if (this._avisosCron.length) this.erro = [this.erro, "Orçamento de obra: " + this._avisosCron.join(" · ")].filter(Boolean).join(" · ");
     this.render();
   },
 
@@ -380,82 +395,291 @@ const OrionObrasApp = {
    * Cada resultado leva _entrada (as linhas usadas), que a DFC de empreendimentos mostra.
    */
   /** opts.semRepasse: sem os repasses ao parceiro/terrenista (04.01, pagos e projetados), para comparar com a viabilidade (100% do empreendimento). */
-  /* ---------- 08/12/2026: custo da obra pelo RAO da engenharia (tela Engenharia › Custo da obra) ----------
-   * Obra com RAO: o que falta pagar de obra é o projetado do RAO (visão financeira), mês a mês, depois do mês do RAO;
-   * os títulos em aberto de obra e o cronograma de obra do Sienge saem (os de marketing, comercial etc. continuam).
-   * Meses do projetado que já passaram ficam fora (o pago vem do Sienge); no mês atual entra o projetado menos o já pago
-   * de obra no mês. Sem RAO, vale o cronograma de desembolso do Sienge. RAO novo de outra obra é lido sozinho. */
-  CAMPOS_OBRA: ["obras", "adm_obra", "custo_extra_obra"],
-  async carregarRao() {
-    this.rao = {};
-    try {
-      if (!window.sb) return;
-      const r = await window.sb.from("engenharia_rao").select("id, obra_cc, obra_nome, ref_mes, dados, atualizado_em");
-      ((r && r.data) || []).forEach((x) => { const k = String(x.obra_cc); if (!this.rao[k] || String(x.ref_mes) > String(this.rao[k].ref_mes)) this.rao[k] = x; });
-    } catch (e) { this.rao = {}; }
-  },
-  raoDoGrupo(g) {
-    if (!this.rao) return null;
-    const ccs = g.membros.map((m) => String(m.cc));
-    const achados = Object.values(this.rao).filter((x) => ccs.indexOf(String(x.obra_cc)) >= 0);
-    return achados.length ? achados.sort((a, b) => String(b.ref_mes).localeCompare(String(a.ref_mes)))[0] : null;
-  },
-  ehObraNatureza(r) {
-    if (!r || r.tipo !== "OUTCOME") return false;
-    const x = this.C().lerLinha(r, {});
-    return !!(x && x.tipo === "SAIDA" && this.CAMPOS_OBRA.indexOf(x.campo) >= 0);
-  },
-  /** Linhas futuras de obra do RAO (visão financeira), já sem os meses passados e com o mês atual descontado do pago. */
-  raoLinhas(g, cache) {
-    const reg = this.raoDoGrupo(g);
-    if (!reg || !reg.dados) return null;
-    const C = this.C(), d = reg.dados, b = d.financeiro || {}, meses = d.meses || [], hoje = this.hoje();
-    let pagoMes = 0;
-    cache.centros.forEach((c) => { const ent = this.entradaDe(g, c); ((ent && ent.real) || []).forEach((r) => { if (r.mes === hoje && this.ehObraNatureza(r)) { const x = C.lerLinha(r, {}); pagoMes += x ? x.val : 0; } }); });
-    const linhas = [];
-    meses.forEach((k, i) => {
-      if (k <= reg.ref_mes || k < hoje) return;
-      let v = Number((b.projetado || [])[i]) || 0;
-      if (k === hoje) v = Math.max(0, v - pagoMes);
-      if (!(v > 0.005)) return;
-      linhas.push({ tipo: "OUTCOME", categoria: `Custo da obra (RAO da engenharia de ${reg.ref_mes.slice(5)}/${reg.ref_mes.slice(0, 4)})`, plano: "", grupo: "OBRAS", gid: C.gidDe("04.03"), mes: k, valor: Math.round(v * 100) / 100, projetado: "rao" });
-    });
-    return { reg, linhas, alvo: String(reg.obra_cc) };
-  },
+  /* 11/12/2026 (decisão do Marcelo): o RAO da Engenharia pode deixar de existir, então o Acompanhamento não o lê mais.
+   * Obra a pagar = títulos de obra em aberto no Sienge + saldo do orçamento da obra no Sienge ainda não pago nem comprometido,
+   * natureza a natureza (obra com obra, projetos com projetos), no cronograma de cada natureza (cronogramaLinhas). */
   actsDe(g, visao, kpisOnly, opts) {
-    opts = opts || {};
-    const ehRepasse = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
+    // 16/12/2026 (decisão do Marcelo): REPASSES TERRENISTAS (Repasses, Adiantamento a Parceiros) não é aquisição de terreno: é a parte
+    // do parceiro distribuída pela parceria (o terreno é do parceiro). Nas visões Empreendedor e Parceiro essa parte já sai pelo % da
+    // Parametrização de Parceiro, então os repasses (pagos e projetados) ficam fora, para não contar duas vezes. A Consolidada (caixa da SPE) segue com eles.
+    // 21/12/2026 (decisão do Marcelo): o repasse aos sócios de uma sociedade (ex.: família Vercellino, empresa 13) é pago em centros
+    // dos sócios, fora das obras; entra como repasse ao parceiro nas visões Empreendedor e Consolidada (repasseSociosRealizados/Linhas).
+    // Só a comparação com a viabilidade (semRepasse pedido pela tela) o tira.
+    // 22/12/2026: na visão MLDU também ficam fora: o % da Moura Leite na sociedade já é a parte dela sem os outros sócios.
+    if (visao === "mldu" && this.semMldu(g)) return null;
+    const comSocios = !(opts && opts.semRepasse) && visao !== "parceiro" && visao !== "mldu";
+    opts = Object.assign({}, opts || {}, visao === "empreendedor" || visao === "parceiro" || visao === "mldu" ? { semRepasse: true } : {});
+    const ehRepasse = (r) => r && r.tipo === "OUTCOME" && !(r.repasseSocio && comSocios) && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
     const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje();
     const extras = this.cronogramaLinhas(g, cache), imp = this.impostosProjetados(!!kpisOnly);
-    const rao = this.raoLinhas(g, cache);
-    if (rao) {
-      // com RAO: o cronograma de obra sai (fica o de projetos, marketing…); o projetado do RAO entra no centro da obra
-      Object.keys(extras).forEach((cc) => { extras[cc] = extras[cc].filter((r) => r.grupo !== "OBRAS"); });
-      const lidos = cache.centros.map((c) => String(c.cc));
-      const alvo = lidos.indexOf(rao.alvo) >= 0 ? rao.alvo : lidos.indexOf(String(this.centroAlvo(g))) >= 0 ? String(this.centroAlvo(g)) : lidos[0];
-      extras[alvo] = (extras[alvo] || []).concat(rao.linhas);
-    }
+    // 21/12/2026 (decisão do Marcelo): marketing e comercial do ano seguinte pelo orçado vigente, por centro e por área (orcadoMktDe)
+    const om = this.orcadoMktDe(g), areaDe = (r) => this.areaMkt(r), noAno = (r) => om && String(r.mes || "").slice(0, 4) === om.ano;
     // impostos futuros: linhas do Lucro Presumido calculadas por empresa (impostosProjetados), não mais dentro do centro
     const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
-      // com RAO, os títulos em aberto de obra já estão no projetado do RAO
-      if (rao && ent) ent = Object.assign({}, ent, { previsto: (ent.previsto || []).filter((r) => !this.ehObraNatureza(r)) });
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
-      const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
+      const oc = om && om.cc[c.cc];
+      if (oc && ent) ent = Object.assign({}, ent, { previsto: (ent.previsto || []).filter((r) => !(noAno(r) && oc[areaDe(r)])).concat(om.linhas[c.cc] || []) });
+      const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent), comSocios ? this.repasseSociosRealizados(c, ent) : []), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
-      r._entrada = entrada;
+      r._entrada = entrada; r._cc = c.cc;
       return r;
     };
-    const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);
+    const base = (c) => (extras[c.cc] || []).filter((r) => !(noAno(r) && om.areas.has(areaDe(r)))).concat(imp[c.cc] || []);
     let acts = cache.centros.map((c) => calc(c, base(c)));
+    const soc = comSocios ? this.repasseSociosLinhas(g, cache, acts) : null;
+    const mais = (c) => base(c).concat((soc && soc[c.cc]) || []);
+    if (soc) acts = cache.centros.map((c, i) => (soc[c.cc] ? calc(c, mais(c)) : acts[i]));
     if (visao === "consolidado" && !opts.semRepasse) {
       const rep = this.repasseLinhas(g, cache, acts);
-      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, base(c).concat(rep[c.cc])) : acts[i]));
+      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, mais(c).concat(rep[c.cc])) : acts[i]));
     }
     return acts;
+  },
+  /**
+   * 16/12/2026 (decisão do Marcelo): o PIS, a COFINS, o IRPJ e a CSLL sobre as vendas são pagos no Sienge num centro da empresa
+   * (ex.: 70100 na empresa 1), e não nos centros das obras. Lê, por empresa, o realizado de todos os centros (o mesmo resumo do
+   * lerCentro: anos fechados gravados, ano atual pelo buscarRapido) e guarda, por mês, o imposto pago e a receita de vendas (01.01)
+   * de cada centro. Carrega uma vez por sessão, em segundo plano; quando termina, a tela redesenha.
+   */
+  garantirImpostosEmpresa() {
+    if (this._impEmp) return Promise.resolve(this._impEmp);
+    if (this._impEmpP) return this._impEmpP;
+    const R = window.OrionRealizado;
+    if (!R || typeof R.buscarResumo !== "function") return Promise.resolve(null);
+    const [ay, am] = this.hoje().split("-").map(Number);
+    // cada empresa é lida a partir do 1º ano com caixa nos centros das obras dela (o PIS/COFINS de janeiro é da receita de dezembro)
+    const inicio = {};
+    (this.grupos || []).forEach((g) => {
+      const cache = this.cache[g.chave];
+      if (!cache) return;
+      cache.centros.forEach((c) => {
+        const e = c.entrada || {}, emp = String(e.empresa || this.empresaDoCc(c.cc) || "");
+        if (!emp) return;
+        if (!(emp in inicio)) inicio[emp] = ay;
+        (e.real || []).forEach((r) => { const a = Number(String(r.mes || "").slice(0, 4)); if (a >= this.ANO_SIENGE && a < inicio[emp]) inicio[emp] = a; });
+      });
+    });
+    this.impEmpLendo = true;
+    this._impEmpP = (async () => {
+      // o resumo gravado confere a assinatura da visão DFC: espera os módulos e o plano de contas do realizado (até 60 s)
+      try { if (typeof R.garantirModulos === "function") await R.garantirModulos(); } catch (err) { /* segue */ }
+      for (let i = 0; i < 60 && !((typeof R.grupos === "function" && R.grupos()) || []).length; i++) await new Promise((ok) => setTimeout(ok, 1000));
+      const out = {};
+      for (const e of Object.keys(inicio)) {
+        const x = (out[e] = { rec: {}, pc: {}, ic: {}, soc: {}, falhou: [] });
+        const socCc = (this.sociosRepasse(e) || {}).centros || new Set();
+        for (let a = inicio[e]; a <= ay; a++) {
+          let l = [];
+          const ler = async () => (a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e], false, { guardarMes: true })).alocacoes || []);
+          try { l = await ler(); } catch (err) { await new Promise((ok) => setTimeout(ok, 5000)); try { l = await ler(); } catch (err2) { x.falhou.push(a); continue; } } // 2ª tentativa depois de 5 s
+          l.forEach((y) => {
+            if (String(y.empresa || e) !== e) return;
+            const m = `${a}-${String(y.mes).padStart(2, "0")}`, v = Number(y.valor) || 0, nome = String(y.nome || "").trim().toUpperCase();
+            if (socCc.has(String(y.cc))) { x.soc[m] = (x.soc[m] || 0) - v; return; } // pago aos sócios (saída: valor negativo)
+            if (y.gid === "g_01_01") { const r = (x.rec[m] = x.rec[m] || {}); r[y.cc] = (r[y.cc] || 0) + v; }
+            else if (y.gid === "g_02_01" && (nome === "PIS" || nome === "COFINS")) x.pc[m] = (x.pc[m] || 0) - v;
+            else if (y.gid === "g_02_02" && (nome === "IRPJ" || nome === "CSLL")) x.ic[m] = (x.ic[m] || 0) - v;
+          });
+        }
+      }
+      this._impEmp = out; this.impEmpLendo = false; this._impEmpP = null;
+      this._kpisV = {}; this._fichasObra = {}; this._impDen = {}; this._socDen = {};
+      try { this.render(); } catch (err) { /* tela fechada */ }
+      try { if (window.OrionObrasDfcApp && typeof OrionObrasDfcApp.render === "function" && OrionObrasDfcApp.root) OrionObrasDfcApp.render(); } catch (err) { /* DFC fechada */ }
+      return out;
+    })().catch(() => { this.impEmpLendo = false; this._impEmpP = null; return null; });
+    return this._impEmpP;
+  },
+  /** Área (marketing | comercial) de uma saída do fluxo, ou null. */
+  areaMkt(r) {
+    if (!r || r.tipo !== "OUTCOME") return null;
+    const x = this.C().lerLinha(r, {});
+    return x && x.tipo === "SAIDA" && (x.campo === "marketing" || x.campo === "comercial") ? x.campo : null;
+  },
+  /**
+   * Orçado de marketing (05.02) e comercial (05.01) do ano seguinte (21/12/2026, decisão do Marcelo): documentos de despesas
+   * vigentes do ano seguinte (orion_orcamentos, com o "Orçamento do Integra"), pela regra das outras telas (documentosVigentes).
+   * Guarda { ano, docs, porCc: { cc: { marketing: { "AAAA-MM": R$ }, comercial: {...} } } }. Sem documento ou com erro: porCc vazio
+   * (tudo segue com o Sienge). Carrega uma vez por sessão, em segundo plano; quando termina, a tela redesenha.
+   */
+  garantirOrcadoMkt() {
+    if (this._orcMkt) return Promise.resolve(this._orcMkt);
+    if (this._orcMktP) return this._orcMktP;
+    const fx = window.OrionBanco, OC = window.OrionOrcamentoCalc, R = window.OrionRealizado;
+    if (!fx || !fx.db || !OC) return Promise.resolve(null);
+    const ano = String(Number(this.hoje().slice(0, 4)) + 1), dig = (v) => String(v == null ? "" : v).replace(/\D/g, "");
+    this._orcMktP = (async () => {
+      try { if (R && typeof R.garantirModulos === "function") await R.garantirModulos(); } catch (err) { /* segue */ }
+      for (let i = 0; i < 60 && !((R && typeof R.grupos === "function" && R.grupos()) || []).length; i++) await new Promise((ok) => setTimeout(ok, 1000));
+      const snap = await fx.getDocs(fx.collection(fx.db, "orion_orcamentos")), cabs = [];
+      snap.forEach((d) => cabs.push(Object.assign({ _id: d.id }, d.data())));
+      const docs = OC.documentosVigentes(cabs, { ano, dept: "TODOS", base: "orcamento", tipos: ["DESPESAS"] }).docs;
+      const porCc = {}, gr = {};
+      for (const cab of docs) {
+        const blocos = [];
+        for (let b = 0; b < (cab.blocos || 1); b++) { const s = await fx.getDoc(fx.doc(fx.db, "orion_orcamento_itens", `${cab._id}_${b}`)); if (s.exists()) blocos.push(s.data()); }
+        (OC.juntarBlocos(blocos).itens || []).forEach((l) => {
+          const pl = dig(l.plano), cc = dig(l.cc);
+          if (!(pl in gr)) gr[pl] = this.grupoDfc(pl, l.plano_nome || "").nome;
+          const area = gr[pl] === "MARKETING" ? "marketing" : gr[pl] === "DESPESAS COMERCIAIS" ? "comercial" : null;
+          if (!area || !cc) return;
+          (l.m || []).forEach((v, i) => {
+            const val = (Number(v) || 0) / 100;
+            if (!val) return;
+            const x = ((porCc[cc] = porCc[cc] || {})[area] = porCc[cc][area] || {}), mes = `${ano}-${String(i + 1).padStart(2, "0")}`;
+            const k = mes + "|" + pl;
+            x[k] = (x[k] || 0) + val;
+          });
+        });
+      }
+      const nomes = docs.map((d) => `${OC.rotuloVersao ? OC.rotuloVersao(d.descricao, "orcamento") : d.descricao || "Orçamento"}${d.departamento && d.departamento.nome ? " · " + d.departamento.nome : ""}`);
+      this._orcMkt = { ano, docs: [...new Set(nomes)], porCc };
+      this._orcMktP = null; this._kpisV = {}; this._fichasObra = {}; this._orcMktG = {};
+      try { this.render(); } catch (err) { /* tela fechada */ }
+      try { if (window.OrionObrasDfcApp && typeof OrionObrasDfcApp.render === "function" && OrionObrasDfcApp.root) OrionObrasDfcApp.render(); } catch (err) { /* DFC fechada */ }
+      return this._orcMkt;
+    })().catch(() => { this._orcMktP = null; return null; });
+    return this._orcMktP;
+  },
+  /**
+   * Orçado de marketing/comercial que vale para um empreendimento: { ano, cc: { cc: { marketing: true } }, areas: Set, linhas: { cc: [linhas] } }
+   * ou null (sem orçado do ano seguinte para os centros dele: segue o Sienge). Linhas a 100% do centro × fator do rateio de obra.
+   */
+  orcadoMktDe(g) {
+    const O = this._orcMkt;
+    if (!O || !g) return null;
+    this._orcMktG = this._orcMktG || {};
+    if (g.chave in this._orcMktG) return this._orcMktG[g.chave];
+    const C = this.C(), out = { ano: O.ano, cc: {}, areas: new Set(), linhas: {} };
+    (g.membros || []).forEach((m) => {
+      const x = O.porCc[String(m.cc)];
+      if (!x) return;
+      const f = typeof m.fator === "number" ? m.fator : 1;
+      Object.entries(x).forEach(([area, porMes]) => {
+        const ls = [];
+        Object.entries(porMes).forEach(([k, v]) => {
+          const [mes, plano] = k.split("|"), val = Math.round(v * f * 100) / 100;
+          if (val > 0.005) ls.push({ tipo: "OUTCOME", categoria: `Orçado ${O.ano} (${area === "marketing" ? "Marketing" : "Comercial"})`, plano, grupo: area === "marketing" ? "MARKETING" : "DESPESAS COMERCIAIS",
+            gid: C.gidDe(area === "marketing" ? "05.02" : "05.01"), mes, valor: val, projetado: "orcamento" });
+        });
+        if (!ls.length) return;
+        (out.cc[m.cc] = out.cc[m.cc] || {})[area] = true; out.areas.add(area);
+        out.linhas[m.cc] = (out.linhas[m.cc] || []).concat(ls);
+      });
+    });
+    return (this._orcMktG[g.chave] = out.areas.size ? out : null);
+  },
+  /**
+   * Linhas realizadas do imposto pago pela empresa que cabem a um centro da obra (rateio pela receita de vendas, 16/12/2026).
+   * PIS/COFINS pago no mês P: competência P−1. IRPJ/CSLL pago em P: último trimestre fechado antes de P (cobre as quotas).
+   * Parte do centro = receita de vendas do centro na competência (a deste empreendimento, já com o rateio de obra entre produtos)
+   * ÷ receita de vendas da empresa na competência, só dos centros que entram na base de imposto (entraNoImposto).
+   * Centro fora da base (parceiro, "imposto pago pela empresa" desmarcado) não recebe. Até o imposto carregar: nada.
+   */
+  impostosRealizados(c, ent) {
+    const E = this._impEmp;
+    if (!E || !ent) return [];
+    const empresa = String(ent.empresa || this.empresaDoCc(c.cc) || ""), x = E[empresa];
+    if (!x || !this.entraNoImposto(c.cc, c.nome, empresa)) return [];
+    this._impDen = this._impDen || {};
+    const den = this._impDen[empresa] || (this._impDen[empresa] = (() => {
+      const d = {}, nomes = {};
+      ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).forEach((k) => { nomes[String(k.id).replace(/\D/g, "")] = k.name || k.nome || ""; });
+      Object.entries(x.rec).forEach(([m, porCc]) => { d[m] = Object.entries(porCc).reduce((s2, [cc, v]) => s2 + (this.entraNoImposto(cc, nomes[cc] || "", empresa) ? v : 0), 0); });
+      return d;
+    })());
+    const recCc = {};
+    (ent.real || []).forEach((r) => {
+      if (!(r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) return;
+      const m = String(r.mes || ""); if (!/^\d{4}-\d{2}$/.test(m)) return;
+      // o lerCentro guarda o valor sem sinal e o sinal no tipo: estorno de receita (saída na 01.01) desconta, como no total da empresa
+      recCc[m] = (recCc[m] || 0) + (r.tipo === "INCOME" ? 1 : -1) * Math.abs(Number(r.valor) || 0);
+    });
+    const ant = (m, n) => { let [a, mm] = m.split("-").map(Number); mm -= n; while (mm < 1) { mm += 12; a--; } return `${a}-${String(mm).padStart(2, "0")}`; };
+    const parte = (meses) => { const num = meses.reduce((s2, m) => s2 + (recCc[m] || 0), 0), d = meses.reduce((s2, m) => s2 + (den[m] || 0), 0); return d > 0 && num > 0 ? Math.min(1, num / d) : 0; };
+    const out = [];
+    Object.entries(x.pc).forEach(([m, v]) => { const val = v * parte([ant(m, 1)]); if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: PIS/COFINS (rateio pela receita)", plano: "", grupo: "IMPOSTOS SOBRE VENDAS", gid: "g_02_01", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true }); });
+    Object.entries(x.ic).forEach(([m, v]) => {
+      const mm = Number(m.slice(5, 7)), recuo = ((mm - 1) % 3) + 1; // meses até o fim do trimestre anterior (abr→1, mai→2, jun→3)
+      const fim = ant(m, recuo), val = v * parte([ant(fim, 2), ant(fim, 1), fim]);
+      if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: IRPJ/CSLL (rateio pela receita do trimestre)", plano: "", grupo: "IMPOSTOS TRIMESTRAIS", gid: "g_02_02", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true });
+    });
+    return out;
+  },
+  /**
+   * 21/12/2026: sociedade da empresa na Parametrização de Parceiro (kind "sociedade") com sócios pagos pelo plano 20708
+   * "Distribuição Lucro - Repasse" (ex.: família Vercellino na empresa 13). Devolve { centros: Set dos centros desses sócios,
+   * obras: Set dos centros das obras da sociedade que estão no Acompanhamento, nome } ou null.
+   */
+  sociosRepasse(empresa) {
+    const PP = window.ParametrizacaoParceiroApp, emp = String(empresa || "");
+    if (!emp || !PP || !Array.isArray(PP.items)) return null;
+    const p = PP.items.find((x) => String(x.companyId) === emp && (typeof PP.kindOf === "function" ? PP.kindOf(x) : x.kind) === "sociedade");
+    if (!p) return null;
+    const ehRep = (s) => String(s.planoId || "") === "20708" || (s.planos || []).some((pl) => String(pl.id) === "20708");
+    const centros = new Set();
+    (p.socios || []).filter(ehRep).forEach((s) => { [s.ccTitulo].concat((s.ccTitulos || []).map((k) => k.id)).forEach((k) => { if (k) centros.add(String(k)); }); });
+    if (!centros.size) return null;
+    const noAcomp = new Set(); (this.grupos || []).forEach((g) => g.membros.forEach((m) => noAcomp.add(String(m.cc))));
+    const obras = new Set(); (p.obras || []).forEach((o) => (o.costCenters || []).forEach((k) => { if (noAcomp.has(String(k.id)) && !centros.has(String(k.id))) obras.add(String(k.id)); }));
+    return obras.size ? { centros, obras, nome: p.partnerName || p.companyName || "" } : null;
+  },
+  /** Pago aos sócios e receita das obras da sociedade, por mês, e o % do realizado (pago acumulado ÷ receita acumulada). */
+  dadosSocios(empresa) {
+    const E = this._impEmp, x = E && E[empresa], S = this.sociosRepasse(empresa);
+    if (!x || !S || !Object.keys(x.soc || {}).length) return null;
+    this._socDen = this._socDen || {};
+    if (this._socDen[empresa]) return this._socDen[empresa];
+    const den = {};
+    Object.entries(x.rec).forEach(([m, porCc]) => { den[m] = Object.entries(porCc).reduce((s2, [cc, v]) => s2 + (S.obras.has(String(cc)) ? v : 0), 0); });
+    const pago = Object.values(x.soc).reduce((s2, v) => s2 + v, 0), rec = Object.values(den).reduce((s2, v) => s2 + v, 0);
+    return (this._socDen[empresa] = { S, soc: x.soc, den, rec: x.rec, pct: rec > 0 ? pago / rec : 0, nome: S.nome });
+  },
+  /**
+   * 21/12/2026 (decisão do Marcelo): repasse pago aos sócios da sociedade (centros dos sócios, fora das obras) que cabe a um centro
+   * de obra da sociedade, pela receita de vendas (01.01) do mês: parte = receita do centro no mês ÷ receita das obras da sociedade no mês
+   * (mês sem receita: pela receita acumulada até ele). Linhas realizadas no grupo REPASSES TERRENISTAS, marcadas repasseSocio.
+   */
+  repasseSociosRealizados(c, ent) {
+    const empresa = String((ent && ent.empresa) || this.empresaDoCc(c.cc) || ""), D = this.dadosSocios(empresa);
+    if (!D || !D.S.obras.has(String(c.cc))) return [];
+    // receita do centro da mesma leitura do total (resumo do realizado da empresa): as partes do mês somam 100%
+    const recCc = {}; Object.entries(D.rec).forEach(([m, porCc]) => { recCc[m] = Number(porCc[String(c.cc)]) || 0; });
+    const meses = Object.keys(D.den).concat(Object.keys(D.soc)).filter((m, i, l) => l.indexOf(m) === i).sort();
+    let accC = 0, accD = 0; const acum = {};
+    meses.forEach((m) => { accC += recCc[m] || 0; accD += D.den[m] || 0; acum[m] = [accC, accD]; });
+    const out = [];
+    Object.entries(D.soc).forEach(([m, v]) => {
+      const d = D.den[m] || 0, parte = d > 0 ? (recCc[m] || 0) / d : acum[m] && acum[m][1] > 0 ? acum[m][0] / acum[m][1] : 0;
+      const val = v * Math.max(0, Math.min(1, parte));
+      if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: `Repasse aos sócios ${D.nome} (rateio pela receita)`, plano: "20708", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes: m, valor: Math.round(val * 100) / 100, repasseSocio: true });
+    });
+    return out;
+  },
+  /**
+   * 21/12/2026 (decisão do Marcelo): repasse futuro aos sócios = o mesmo % do realizado (pago acumulado ÷ receita acumulada das obras
+   * da sociedade) sobre as vendas a receber de cada centro de obra (contas a receber em aberto, vencidas no mês atual, e venda
+   * projetada do estoque), pago no mês seguinte ao recebimento. Devolve { cc: [linhas projetadas] } ou null.
+   */
+  repasseSociosLinhas(g, cache, acts) {
+    const C = this.C(), hoje = this.hoje(), out = {};
+    acts.forEach((a, i) => {
+      const c = cache.centros[i], ent = c && c.entrada;
+      const empresa = String((ent && ent.empresa) || this.empresaDoCc(c && c.cc) || ""), D = c && this.dadosSocios(empresa);
+      if (!D || !(D.pct > 0) || !D.S.obras.has(String(c.cc))) return;
+      const base = {};
+      const somar = (mes, v) => { mes = String(mes || "") < hoje ? hoje : String(mes || ""); if (/^\d{4}-\d{2}$/.test(mes)) base[mes] = (base[mes] || 0) + v * D.pct; };
+      ((a._entrada && a._entrada.previsto) || []).forEach((r) => { if (r.tipo === "INCOME" && (r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) somar(r.mes, Number(r.valor) || 0); });
+      Object.entries((a.projecao && a.projecao.receitas) || {}).forEach(([m, v]) => somar(m, Number(v) || 0));
+      const rp = C.repasseFuturo(base, 0), pctTxt = (D.pct * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+      const l = Object.entries(rp).map(([mes, v]) => ({ tipo: "OUTCOME", categoria: `Repasse projetado aos sócios ${D.nome} (${pctTxt}% = % do realizado)`, plano: "20708", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes, valor: Math.round(v * 100) / 100, projetado: "repasse", repasseSocio: true }));
+      if (l.length) out[c.cc] = l;
+    });
+    return Object.keys(out).length ? out : null;
   },
   /** Alíquotas do Lucro Presumido da tela Fiscal do Integra (as mesmas da tela Estimativas). */
   aliquotasFiscal() {
@@ -535,28 +759,59 @@ const OrionObrasApp = {
     if (preferido && g.membros.some((m) => m.cc === preferido)) return preferido;
     return g.membros.slice().sort((a, b) => (a.nome || "").length - (b.nome || "").length)[0].cc;
   },
-  /** Linhas do cronograma de desembolso ainda não comprometido: { cc: [linhas a pagar projetadas] }. */
-  cronogramaLinhas(g, cache) {
+  /**
+   * Saldo do orçamento da obra no Sienge ainda não pago nem comprometido, por natureza (11/12/2026): para cada natureza do
+   * orçamento (obra, projetos, marketing…), orçamento − (pago + títulos em aberto) da mesma natureza, do mês que vem em diante,
+   * na proporção do cronograma daquela natureza; sem mês futuro no cronograma dela, o saldo vai todo no mês que vem.
+   * Devolve { meses: { "AAAA-MM": { código: R$ } }, comprometido: { natureza: R$ }, cr } ou null (sem cronograma).
+   */
+  saldoCronograma(g, cache) {
     const C = this.C(), cr = cache && cache.cronograma;
-    if (!cr || !cr.meses || !Object.keys(cr.meses).length) return {};
-    const codigos = new Set(); Object.values(cr.meses).forEach((cats) => Object.keys(cats || {}).forEach((k) => codigos.add(k)));
-    const CAMPOS = { "04.03": ["obras", "adm_obra", "custo_extra_obra"], "05.11": ["obras"], "05.02": ["marketing"], "05.01": ["comercial"], "04.02": ["projetos"], "04.05": ["terreno"], "09.02": ["funding"], "05.03": ["administrativas", "despesas_extras"], "05.04": ["administrativas"], "05.07": ["administrativas"] };
-    const campos = new Set(); codigos.forEach((k) => (CAMPOS[k] || []).forEach((x) => campos.add(x)));
-    // comprometido = pago + em aberto nas mesmas naturezas do orçamento (obra com obra, marketing com marketing…)
-    let comprometido = 0;
+    if (!cr || !cr.meses || !Object.keys(cr.meses).length) return null;
+    const nats = new Set(); Object.values(cr.meses).forEach((cats) => Object.keys(cats || {}).forEach((k) => nats.add(C.NATUREZA_CRON[k] || k)));
+    const comprometido = {};
     cache.centros.forEach((c) => { const ent = this.entradaDe(g, c); ["real", "previsto"].forEach((k) => ((ent && ent[k]) || []).forEach((r) => {
       if (r.tipo !== "OUTCOME" || C.foraDoFluxo(r)) return;
-      const x = C.lerLinha(r, {});
-      if (x && x.tipo === "SAIDA" && campos.has(x.campo)) comprometido += x.val;
+      const x = C.lerLinha(r, {}), n = x && x.tipo === "SAIDA" ? C.naturezaDoCampo(x.campo) : null;
+      if (n && nats.has(n)) comprometido[n] = (comprometido[n] || 0) + x.val;
     })); });
     const [a, m] = this.hoje().split("-").map(Number), prox = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, "0")}`;
-    const al = C.alocarCronograma(cr.meses, comprometido, prox);
-    const alvo = this.centroAlvo(g, cr.building), linhas = [];
-    Object.entries(al).forEach(([mes, cats]) => Object.entries(cats).forEach(([cod, v]) => {
+    return { meses: C.alocarCronogramaPorNatureza(cr.meses, comprometido, prox), comprometido, cr };
+  },
+  /** Linhas do cronograma de desembolso ainda não comprometido: { cc: [linhas a pagar projetadas] }. */
+  cronogramaLinhas(g, cache) {
+    const C = this.C(), sc = this.saldoCronograma(g, cache);
+    if (!sc) return {};
+    const alvo = this.centroAlvo(g, sc.cr.building), linhas = [];
+    Object.entries(sc.meses).forEach(([mes, cats]) => Object.entries(cats).forEach(([cod, v]) => {
       if (!(v > 0.005)) return;
       linhas.push({ tipo: "OUTCOME", categoria: "Cronograma de desembolso da obra (orçamento no Sienge)", plano: "", grupo: cod === "09.02" ? "FUNDING" : cod === "05.07" ? "ADMINISTRATIVAS" : C.GRUPO_ORION[cod] || "OBRAS", gid: C.gidDe(cod), mes, valor: Math.round(v * 100) / 100, projetado: "cronograma" });
     }));
     return linhas.length ? { [alvo]: linhas } : {};
+  },
+  /**
+   * Obra a realizar por obra e mês, só a parte não comprometida (11/12/2026; para o Balanço Patrimonial e outras telas usarem
+   * a mesma regra do Acompanhamento): saldo de obra (04.03 Obras e 05.11 Manutenção) do orçamento no Sienge − pago − títulos
+   * em aberto de obra, do mês que vem em diante. Os títulos em aberto NÃO entram (já são contas a pagar).
+   * Usa a última leitura guardada de cada obra (orion_acompanhamento_cache); carrega a base do Acompanhamento se preciso.
+   * Devolve [{ chave, nome, obra (código do orçamento no Sienge, ex. "13900"), centro (centro que recebe o projetado),
+   *   centros, fase, total (R$), meses: { "AAAA-MM": R$ }, lidoEm (leitura do Sienge), cronogramaLidoEm, aviso }].
+   */
+  async obraARealizar() {
+    if (!this.grupos) await this.carregarBase();
+    const C = this.C();
+    return (this.grupos || []).map((g) => {
+      const cache = this.cache[g.chave], cr = cache && cache.cronograma;
+      const sc = cache ? this.saldoCronograma(g, cache) : null, meses = {};
+      let total = 0;
+      if (sc) Object.entries(sc.meses).forEach(([mes, cats]) => Object.entries(cats).forEach(([cod, v]) => {
+        if (C.NATUREZA_CRON[cod] !== "obra" || !(v > 0.005)) return;
+        meses[mes] = (meses[mes] || 0) + v; total += v;
+      }));
+      const aviso = !cache ? "obra ainda não lida do Sienge (Atualizar com o Sienge)" : !cr ? "cronograma de obra ainda não lido" : cr.erro || cr.nota || "";
+      return { chave: g.chave, nome: g.nome, obra: (cr && cr.building) || "", centro: this.centroAlvo(g, cr && cr.building), centros: g.membros.map((x) => x.cc),
+        fase: g.categoria, total: Math.round(total * 100) / 100, meses, lidoEm: (cache && cache.em) || "", cronogramaLidoEm: (cr && cr.lidoEm) || "", aviso };
+    });
   },
   /**
    * Repasse futuro ao parceiro (terrenista), regra da Prestação de Contas do Integra: em cada mês, o que entra e sai nas contas
@@ -592,14 +847,109 @@ const OrionObrasApp = {
     const alvo = parc ? parc.cc : this.centroAlvo(g);
     return { [alvo]: Object.entries(rp).map(([mes, v]) => ({ tipo: "OUTCOME", categoria: `Repasse projetado ao parceiro (${String(par.pct).replace(".", ",")}%, regra da Prestação de Contas)`, plano: "", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes, valor: Math.round(v * 100) / 100, projetado: "repasse" })) };
   },
+  /* ---------- visões de parceria: nomes e % da MLDU (22/12/2026, pedido do Marcelo) ---------- */
+  NOME_VISAO: { consolidado: { curto: "consolidado", de: "consolidada", titulo: "Consolidada" }, empreendedor: { curto: "empreendedor", de: "do empreendedor", titulo: "Empreendedor" }, parceiro: { curto: "parceiro", de: "do parceiro", titulo: "Parceiro" }, mldu: { curto: "MLDU", de: "da MLDU", titulo: "MLDU" } },
+  nomeVisao(v) { return this.NOME_VISAO[v] || this.NOME_VISAO.consolidado; },
+  opcoesVisao(sel) { return ["empreendedor", "parceiro", "mldu"].map((v) => `<option value="${v}" ${sel === v ? "selected" : ""}>${this.nomeVisao(v).titulo}</option>`).join(""); },
+  /**
+   * MLDU = números do empreendedor × parte da Moura Leite dentro do empreendedor (decisões do Marcelo, 22/12/2026):
+   *  - obra do Sienge (e viabilidade ligada a ela): % MLDU da empresa do centro no cadastro de Empresas;
+   *  - Land Bank: % final da Moura Leite em Percentuais dos empreendimentos ÷ % do empreendedor na viabilidade (até 100%);
+   *  - Land Bank feito numa SPE (Terras de Itu, Parque Cidade II): % MLDU da empresa, sobre a parte do empreendedor;
+   *  - Zarif: a parte do empreendedor é toda da MLDU enquanto não houver linha em Percentuais.
+   * Sem %: a visão MLDU mostra "–" e o motivo; nada é estimado. A ligação é pelo nome do produto; produto novo precisa de linha aqui
+   * ou do mesmo nome em Percentuais.
+   */
+  MLDU_PRODUTOS: [[/\bTERRAS DE ITU\b/, { empresa: "4" }], [/\bPARQUE CIDADE II\b/, { empresa: "17" }], [/\bZARIF\b/, { busca: "ZARIF", padrao: 1 }],
+    [/\bGRANJA\b/, { cod: "16900" }], [/\bFAZENDA CERRADO\b/, { cod: "15900" }], [/\bBACIA DA CASCATA\b/, { cod: "16300" }], [/\bPARQUE CIDADE III\b/, { cod: "16500" }],
+    [/\bPIRAPITINGUI I\b/, { cod: "15400" }], [/\bPIRAPITINGUI II\b/, { cod: "15400 - P2" }], [/\bPIRAPITINGUI III\b/, { cod: "15400 - P3" }],
+    [/\bIGAVETA\b/, { cod: "15700" }], [/\bVALE DO ABAETE\b/, { cod: "15500" }], [/\bELLENCO\b/, { cod: "20004" }], [/\bMADUREIRA\b/, { cod: "16000" }], [/\bFAMILIA MENDONCA\b/, { cod: "15200" }],
+    [/\bMARCELO TOLEDO FASE I\b/, { cod: "20002" }], [/\bMARCELO TOLEDO FASE II\b/, { cod: "20003" }], [/\bMIRANTE DA SERRA\b/, { cod: "20001" }],
+    [/\bRAMOS II\b/, { cod: "16200" }], [/\bRAMOS III\b/, { cod: "16700" }], [/\bSHIGUENO\b/, { cod: "15800" }], [/\bGASTAO\b/, { cod: "16400" }], [/\bTRIADE\b/, { cod: "20005" }]],
+  normProduto(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^\s*\d{2}\/\d{2}\/\d{4}\s*-\s*/, "").replace(/[^A-Z0-9]+/g, " ").trim(); },
+  empresasCad() {
+    try { if (typeof EmpresasState !== "undefined" && EmpresasState.customFields && Object.keys(EmpresasState.customFields).length) return EmpresasState.customFields; return JSON.parse(localStorage.getItem("crm_empresas_custom") || "{}") || {}; } catch (e) { return {}; }
+  },
+  txtPct(p) { return (p * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%"; },
+  pctMlduEmpresa(id) {
+    const x = this.empresasCad()[String(id || "")] || {}, b = x.percentual_mldu;
+    const v = typeof b === "string" ? Number(b.replace(/\s|%/g, "").replace(",", ".")) : Number(b);
+    return v > 0 && v <= 100 ? { p: v / 100, fonte: `empresa ${id}${x.nome_usual ? " (" + x.nome_usual + ")" : ""}: ${this.txtPct(v / 100)}, cadastro de Empresas` } : { p: null, fonte: id ? `empresa ${id} sem % MLDU no cadastro de Empresas` : "centro sem empresa no cadastro" };
+  },
+  /** % MLDU de um centro de custo: o da empresa dele (centro sem empresa no cadastro: a mais comum dos outros centros da mesma obra). */
+  pctMlduCc(cc) {
+    let emp = this.empresaDoCc(cc);
+    if (!emp) Object.values(this.cache || {}).some((s) => (s.centros || []).some((c) => String(c.cc) === String(cc) && c.entrada && c.entrada.empresa && (emp = String(c.entrada.empresa))));
+    if (!emp) {
+      const n = {}, g = (this.grupos || []).find((x) => (x.membros || []).some((m) => String(m.cc) === String(cc)));
+      ((g && g.membros) || []).forEach((m) => { const e = this.empresaDoCc(m.cc); if (e) n[e] = (n[e] || 0) + 1; });
+      emp = (Object.entries(n).sort((x, y) => y[1] - x[1])[0] || [""])[0];
+    }
+    return this.pctMlduEmpresa(emp);
+  },
+  /** % MLDU de uma viabilidade: { p (0 a 1, ou null), fonte }. */
+  pctMlduDoc(doc) {
+    if (doc && doc.obra_cc) {
+      const cc = String(doc.obra_cc).replace(/\D/g, ""), g = (this.grupos || []).find((x) => (x.membros || []).some((m) => String(m.cc) === cc));
+      if (g) return this.pctMlduCc(cc);
+    }
+    const nome = this.normProduto(doc && doc.project_name), regra = (this.MLDU_PRODUTOS.find(([re]) => re.test(nome)) || [])[1];
+    if (regra && regra.empresa) return this.pctMlduEmpresa(regra.empresa);
+    const P = this._percMldu;
+    if (!P) return { p: null, fonte: this._percMlduErro ? "não consegui ler Percentuais dos empreendimentos" : "lendo Percentuais dos empreendimentos…" };
+    const l = (P.linhas || []).find((x) => (regra && regra.cod ? String(x.cod).trim() === regra.cod : regra && regra.busca ? this.normProduto(x.projeto).indexOf(regra.busca) >= 0 : nome && this.normProduto(x.projeto) === nome));
+    if (!l) return regra && regra.padrao ? { p: regra.padrao, fonte: "toda a parte do empreendedor é da MLDU" } : { p: null, fonte: "produto sem linha em Percentuais dos empreendimentos" };
+    const ml = (Number((l.E || {}).ML) || 0) + (Number((l.T || {}).ML) || 0);
+    let emp = 100;
+    try { const xc = ((window.OrionViabilidadesApp.fasesDe(doc) || [])[0] || {}).exchanges || {}; if (Number(xc.perc_parceria_empreendedor) > 0) emp = Number(xc.perc_parceria_empreendedor); } catch (e) { /* sem parceria: 100% */ }
+    if (!(ml > 0)) return { p: null, fonte: "Moura Leite sem % em Percentuais dos empreendimentos" };
+    let p = Math.min(1, (ml * 100) / emp); if (p > 0.9999) p = 1;
+    return { p, fonte: `Moura Leite ${this.txtPct(ml)} do projeto em Percentuais dos empreendimentos, ${this.txtPct(emp / 100)} do empreendedor na viabilidade` };
+  },
+  docDoItem(item) { const VA = window.OrionViabilidadesApp; return item && item.tipo === "viabilidade" ? ((VA && VA.lista) || []).find((d) => "v-" + d._id === item.id) || null : null; },
+  /** Motivo de o produto não ter visão MLDU ("" quando tem). */
+  semMldu(item) {
+    if (item && item.tipo === "viabilidade") { const d = this.docDoItem(item), x = d ? this.pctMlduDoc(d) : { p: null, fonte: "viabilidade não encontrada" }; return x.p == null ? x.fonte : ""; }
+    const f = ((item && item.membros) || []).map((m) => this.pctMlduCc(m.cc)).find((x) => x.p == null);
+    return f ? f.fonte : "";
+  },
+  /** Texto curto com o % usado na visão MLDU e de onde ele vem. */
+  textoMldu(item) {
+    const sem = this.semMldu(item);
+    if (sem) return `Sem a visão MLDU: ${sem}.`;
+    const l = item.tipo === "viabilidade" ? [this.pctMlduDoc(this.docDoItem(item))] : item.membros.map((m) => this.pctMlduCc(m.cc));
+    if (item.tipo === "viabilidade") return `MLDU = ${this.txtPct(l[0].p)} da parte do empreendedor (${l[0].fonte}).`;
+    return `MLDU = parte do empreendedor × % da Moura Leite na empresa de cada centro (${[...new Set(l.map((x) => x.fonte))].join("; ")}).`;
+  },
+  /** Muda quando muda algum % usado na MLDU (entra na chave dos cálculos guardados na memória). */
+  mlduSig() { const c = this.empresasCad(); return Object.keys(c).map((k) => (c[k] && c[k].percentual_mldu != null ? k + ":" + c[k].percentual_mldu : "")).join(",") + "|" + ((this._percMldu || {}).id || ""); },
+  /** Percentuais dos empreendimentos vigentes no mês. Só leitura (não chama a sincronização com o Integra, que grava versão nova). */
+  async garantirPercMldu() {
+    const P = window.OrionPercentuais, A2 = window.OrionPercentuaisApp;
+    if (!P || !A2) { this._percMlduErro = true; return; }
+    try { await P.versoes(); const v = A2.versaoEm(A2.hojeYm()) || null, mudou = v && (!this._percMldu || this._percMldu.id !== v.id); this._percMldu = v; this._percMlduErro = !v; if (mudou) this.render(); }
+    catch (e) { this._percMlduErro = true; }
+  },
+  /** Fluxo mensal da viabilidade na visão pedida: cons = 100%; emp = fluxo do empreendedor (null = sem parceria); p = % da MLDU no empreendedor. */
+  fluxoVisao(cons, emp, visao, p) {
+    const por = (l, fn) => l.map((c, i) => { const o = {}; Object.keys(c).forEach((k) => { o[k] = typeof c[k] === "number" ? fn(c[k], k, i) : c[k]; }); return o; });
+    if (visao === "consolidado") return cons;
+    if (visao === "empreendedor") return emp || cons;
+    if (visao === "mldu") return p == null ? null : p === 1 ? emp || cons : por(emp || cons, (v, k) => (k === "Mes" ? v : v * p));
+    return emp && emp.length === cons.length ? por(cons, (v, k, i) => v - (Number((emp[i] || {})[k]) || 0)) : null;
+  },
   /** Regras da visão de parceria de um centro (as mesmas no Acompanhamento e na DFC de empreendimentos). */
   optsVisao(cc, visao) {
-    const obra = (this.obras || []).find((o) => o.cc === cc) || {};
     const par = visao === "consolidado" ? null : this.parceriaDoCc(cc);
-    const p = par ? par.pct / 100 : (Number(obra.participacao) || 0) / 100;
+    // 10/12/2026: sem Parametrização de Parceiro, a fatia do parceiro vem do cadastro de Centros de Custo (% Terrenista);
+    // a antiga coluna "Participação %" desta tela era o % do próprio centro (100 nas obras sem parceiro) e zerava o empreendedor
+    const PPc = window.ParametrizacaoParceiroApp;
+    const pCad = !par && PPc && typeof PPc.rateioParceiroDoCc === "function" ? Number(PPc.rateioParceiroDoCc(cc)) || 0 : 0;
+    const p = par ? par.pct / 100 : pCad / 100;
     // sem parametrização no Integra, o Órion usava as regras da parceria por grupo; sem regra cadastrada, todas desligadas
     const regras = visao === "consolidado" ? null : {};
-    const mult = visao === "empreendedor" ? [1 - p, 1] : visao === "parceiro" ? [p, 0] : [1, 1];
+    const ml = visao === "mldu" ? Number(this.pctMlduCc(cc).p) || 0 : 1; // MLDU = parte do empreendedor × % da Moura Leite na empresa do centro
+    const mult = visao === "empreendedor" || visao === "mldu" ? [(1 - p) * ml, ml] : visao === "parceiro" ? [p, 0] : [1, 1];
     return Object.assign({ regras, multApportioned: mult[0], multDefault: mult[1] }, par ? { rateada: par.rateada, vendasRateadas: par.vendasRateadas } : {});
   },
   linhasLista() {
@@ -612,7 +962,8 @@ const OrionObrasApp = {
   },
 
   /* ---------- tela ---------- */
-  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "consolidado"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); },
+  // 16/12/2026 (pedido do Marcelo): o detalhe só tem Empreendedor e Parceiro e abre em Empreendedor (sem parceria = 100% no empreendedor)
+  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "empreendedor"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); if (typeof this.garantirParcerias === "function") Promise.resolve(this.garantirParcerias()).then(() => { if (this.aberto === id) this.render(); }).catch(() => {}); },
   voltar() { this.telaVV = false; this.aberto = null; this.render(); },
   async setVisao(v) { this.visao = v; if (v !== "consolidado") await this.garantirParcerias(); this.render(); },
   setFiltro(c, v) { this[c] = v; this.render(); },
@@ -736,6 +1087,44 @@ const OrionObrasApp = {
     return this.faseDaObra([{ cc }], null);
   },
 
+  /* ---------- 10/12/2026: centro de loteamento novo entra sozinho (pedido do Marcelo: evitar esquecimento) ----------
+     Centro com tipo Loteamento Aberto ou Fechado no cadastro de Centros de Custo que ainda não está na lista entra marcado.
+     Quem já está na lista (inclusive desmarcado) não muda. Grava só quando um administrador abre a tela. */
+  async incluirLoteamentosNovos() {
+    const PP = window.ParametrizacaoParceiroApp;
+    const mapa = PP && typeof PP.mapaCustomCc === "function" ? PP.mapaCustomCc() || {} : {};
+    const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+    if (!ccs.length || !Object.keys(mapa).length) return;
+    const na = new Set((this.obras || []).map((o) => String(o.cc)));
+    const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+    const novos = [];
+    ccs.forEach((c) => {
+      const id = String(c.id);
+      if (na.has(id) || !/^Loteamento (Aberto|Fechado)$/.test(String((mapa[id] || {}).tipo_cc || ""))) return;
+      na.add(id);
+      novos.push({ cc: id, nome: c.name || c.nome || "", acompanhar: true, fase: "Em Andamento", cidade: "", participacao: 0, participacao_rateio: 0, parceria_orion: null, terreno: null, rateio: [], incluido_auto: hoje });
+    });
+    if (!novos.length) return;
+    this.obras = this.obras.concat(novos);
+    if (!this.podeEditar()) return;
+    try {
+      const v = await window.OrionStore.gravar("acompanhamento_obras", this.obras, this.obrasVersao);
+      if (typeof v === "number") this.obrasVersao = v;
+    } catch (e) { /* outra pessoa gravou agora: entra de novo na próxima abertura */ }
+  },
+  /** Centros que entraram sozinhos nos últimos 60 dias (aviso no editor). */
+  incluidosAuto() {
+    const lim = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    return (this.obras || []).filter((o) => o.incluido_auto && o.incluido_auto >= lim);
+  },
+
+  htmlAvisosObras() {
+    const auto = this.incluidosAuto();
+    const dt = (d) => String(d).split("-").reverse().join("/");
+    const a = auto.length ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem"><b>Entraram sozinhas (loteamento novo no cadastro de Centros de Custo):</b> ${auto.map((o) => `${this.esc(o.cc)} ${this.esc(o.nome)} <span style="color:#64748b">(${dt(o.incluido_auto)})</span>`).join(" · ")}. Para tirar do painel, desmarque e salve.</div>` : "";
+    return a;
+  },
+
   /* ---------- edição das obras acompanhadas (Órion: Apoio › Centro de Custo) ---------- */
   podeEditar() { return typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin(); },
   novoEditor() { return { itens: JSON.parse(JSON.stringify(this.obras || [])), busca: "", soAcomp: true, erro: "" }; },
@@ -747,7 +1136,6 @@ const OrionObrasApp = {
     const e = this.editor; if (!e) return;
     const it = e.itens.find((x) => x.cc === cc); if (!it) return;
     if (campo === "acompanhar") it.acompanhar = !!v;
-    else if (campo === "participacao") it.participacao = Number(String(v).replace(",", ".")) || 0;
     else {
       const t = it.terreno || (it.terreno = { valor: 0, curva: null, inicio: null });
       if (campo === "terreno_valor") t.valor = Number(String(v).replace(/\./g, "").replace(",", ".")) || 0;
@@ -781,18 +1169,22 @@ const OrionObrasApp = {
     const e = this.editor;
     const q = e.busca.trim().toLowerCase();
     const lista = e.itens.filter((x) => (!e.soAcomp || x.acompanhar) && (!q || `${x.cc} ${x.nome}`.toLowerCase().indexOf(q) >= 0)).sort((a, b) => a.cc.localeCompare(b.cc, "pt-BR", { numeric: true }));
-    const curvas = (this._curvas || []).map((c) => c.nome);
+    // 16/12/2026 (pedido do Marcelo): no terreno da obra só a curva de terreno (Premissas › Curvas, código 10, "Curva terreno"), para o
+    // usuário não escolher uma curva de vendas ou de obra; a curva que a obra já tiver gravada continua aparecendo
+    const curvaTerreno = (this._curvas || []).filter((c) => Number(c.orion_id) === this.CURVA_TERRENO_ID).map((c) => c.nome);
     const ccs = ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).map((c) => `<option value="${this.esc(c.id + " - " + (c.name || c.nome || ""))}">`).join("");
     const linhas = lista.map((x) => { const t = x.terreno || {}; const k = this.esc(x.cc); const fs = this.faseDoCc(x.cc); return `<tr>
         <td class="is-center"><input type="checkbox" ${x.acompanhar ? "checked" : ""} onchange="OrionObrasApp.edSet('${k}', 'acompanhar', this.checked)"></td>
         <td><b>${k}</b> ${this.esc(x.nome)}</td>
         <td title="${this.esc(fs.motivo)}">${this.badge(fs.fase)}</td>
-        <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${x.participacao ? String(x.participacao).replace(".", ",") : ""}" placeholder="0" onchange="OrionObrasApp.edSet('${k}', 'participacao', this.value)"></td>
         <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${t.valor ? Number(t.valor).toLocaleString("pt-BR") : ""}" placeholder="0,00" onchange="OrionObrasApp.edSet('${k}', 'terreno_valor', this.value)"></td>
-        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvas.map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
+        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvaTerreno.concat(t.curva_nome && curvaTerreno.indexOf(t.curva_nome) < 0 ? [t.curva_nome] : []).map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
         <td><input type="month" class="idx-select" style="height:30px;width:100%" value="${this.esc(t.inicio || "")}" onchange="OrionObrasApp.edSet('${k}', 'terreno_inicio', this.value)"></td></tr>`; }).join("");
-    return `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
-        <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel, a participação do parceiro (%) e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
+    // 16/12/2026 (pedido do Marcelo): Voltar para o Acompanhamento (descarta o que não foi salvo, como o Cancelar); na tela de
+    // Configurações (modoConfig) o editor é a própria tela e não há para onde voltar
+    const voltar = this.modoConfig ? "" : `<button type="button" class="btn btn-outline" style="height:34px;margin-bottom:8px" onclick="OrionObrasApp.fecharEditor()">‹ Voltar</button>`;
+    return `${voltar}<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
+        <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo. O percentual do parceiro vem do cadastro (Financeiro › Centros de Custo e Parametrização de Parceiro). Centro de loteamento novo no cadastro entra sozinho na lista.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
         <div style="margin-left:auto"><label class="ml-emp-filter-label">Buscar</label><input id="oob-ed-busca" class="idx-select" style="height:40px;width:220px" value="${this.esc(e.busca)}" placeholder="código ou nome" oninput="OrionObrasApp.edBusca(this.value)"></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" ${e.soAcomp ? "checked" : ""} onchange="OrionObrasApp.editor.soAcomp=this.checked;OrionObrasApp.render()"> só os acompanhados</label>
         ${window.MlSelectUnico
@@ -801,10 +1193,11 @@ const OrionObrasApp = {
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionObrasApp.edIncluir()">Incluir</button>
         <button type="button" class="btn btn-secondary" style="height:40px" onclick="OrionObrasApp.fecharEditor()">Cancelar</button>
         <button type="button" class="btn btn-primary" style="height:40px" onclick="OrionObrasApp.edSalvar()">Salvar</button></div>
+      ${this.htmlAvisosObras()}
       ${e.erro ? `<div style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:8px">${this.esc(e.erro)}</div>` : ""}
-      <div class="cc-scroll" style="max-height:66vh"><table class="cc-table"><colgroup><col style="width:70px"><col><col style="width:140px"><col style="width:100px"><col style="width:140px"><col style="width:220px"><col style="width:150px"></colgroup>
-        <thead><tr><th class="is-center">No painel</th><th>Centro de custo</th><th>Fase</th><th class="is-right">Participação %</th><th class="is-right">Terreno (R$)</th><th>Curva do terreno</th><th>Início</th></tr></thead>
-        <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:16px">Nenhum centro de custo neste filtro.</td></tr>`}</tbody></table></div>`;
+      <div class="cc-scroll" style="max-height:66vh"><table class="cc-table"><colgroup><col style="width:70px"><col><col style="width:140px"><col style="width:140px"><col style="width:220px"><col style="width:150px"></colgroup>
+        <thead><tr><th class="is-center">No painel</th><th>Centro de custo</th><th>Fase</th><th class="is-right">Terreno (R$)</th><th>Curva do terreno</th><th>Início</th></tr></thead>
+        <tbody>${linhas || `<tr><td colspan="6" style="text-align:center;padding:16px">Nenhum centro de custo neste filtro.</td></tr>`}</tbody></table></div>`;
   },
 
   render() {

@@ -39,7 +39,7 @@ const ViabilidadeConfigApp = {
     this.devolverRaizObras(); // antes de redesenhar: a raiz do Acompanhamento pode estar dentro desta tela
     const abas = this.ABAS.map((a) => `<button type="button" role="tab" class="ml-tab ${a.id === this.aba ? "is-active" : ""}" aria-selected="${a.id === this.aba}" onclick="ViabilidadeConfigApp.abrirAba('${a.id}')"><i data-lucide="${a.icone}"></i> ${a.rotulo}</button>`).join("");
     root.innerHTML = `
-      <div class="ml-tabs" role="tablist" style="margin-bottom:12px;">${abas}</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><div class="ml-tabs" role="tablist" style="flex:1;margin:0">${abas}</div>${window.ViabIntegra ? ViabIntegra.botao("config") : ""}</div>
       <div id="viab-config-premissas-root" style="${this.aba === "premissas" ? "" : "display:none"}"></div>
       <div id="viab-config-obras-host" style="${this.aba === "obras" ? "" : "display:none"}"></div>
       <div id="viab-config-compartilhadas" style="${this.aba === "compartilhadas" ? "" : "display:none"}">${this.htmlCompartilhadas()}</div>`;

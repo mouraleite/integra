@@ -7,6 +7,8 @@
 //                               selectedId: "4", todos: { id: "TODAS", label: "Todas as empresas" }, largura: "380px" })
 //   depois de pôr o html na tela:  MlSelectUnico.bind("x-emp", { onSelect: (id) => { ... } })
 //   semSeta: true  → sem o botão de seta ao lado; a lista abre ao clicar no campo (setinha discreta dentro dele).
+//   multi: true    → seleção múltipla: selectedIds: ["14100","12400"] (vazio = todos); onSelect recebe a lista de ids.
+//                    Clicar marca/desmarca sem fechar (a tela é avisada ao fechar a lista); "Todos" limpa a seleção.
 window.MlSelectUnico = {
   _cfg: {},
 
@@ -42,9 +44,26 @@ window.MlSelectUnico = {
       ".ml-sel-id{background:#eef8f2;color:#105436;padding:4px 8px;border-radius:4px;font-weight:700;font-size:.8rem;flex-shrink:0;}",
       ".ml-sel-nome{font-weight:500;font-size:.9rem;color:#0f172a;white-space:nowrap;}",
       ".ml-sel-todos .ml-sel-nome{font-weight:700;color:#105436;}",
+      ".ml-sel-chk{width:16px;height:16px;border:1.5px solid #94a3b8;border-radius:4px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1;color:#fff;}",
+      ".ml-sel-item.sel .ml-sel-chk{background:#105436;border-color:#105436;}",
       ".ml-sel-vazio{padding:12px;color:#64748b;font-size:.85rem;white-space:nowrap;}"
     ].join("");
     document.head.appendChild(st);
+  },
+
+  selecionado(cfg, id) {
+    if (cfg.multi) {
+      const ids = (cfg.selectedIds || []).map(String);
+      return cfg.todos && String(id) === String(cfg.todos.id) ? !ids.length : ids.indexOf(String(id)) >= 0;
+    }
+    return String(id) === String(cfg.selectedId);
+  },
+
+  textoMulti(cfg) {
+    const ids = (cfg.selectedIds || []).map(String);
+    if (!ids.length) return cfg.todos ? cfg.todos.label : "";
+    if (ids.length === 1) return this.texto(cfg, ids[0]);
+    return ids.length + " selecionados: " + ids.map((id) => { const it = (cfg.items || []).find((i) => String(i.id) === id); return it ? (cfg.semId ? it.label : it.id) : id; }).join(", ");
   },
 
   texto(cfg, id) {
@@ -57,7 +76,7 @@ window.MlSelectUnico = {
   html(cfg) {
     this.estilo();
     this._cfg[cfg.id] = cfg;
-    const valor = this.texto(cfg, cfg.selectedId);
+    const valor = cfg.multi ? this.textoMulti(cfg) : this.texto(cfg, cfg.selectedId);
     const seta = cfg.semSeta
       ? `<svg class="ml-sel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
       : `<button type="button" class="ml-sel-seta" title="Abrir lista" aria-label="Abrir lista"><i data-lucide="chevron-down" style="width:16px;height:16px;"></i></button>`;
@@ -90,21 +109,41 @@ window.MlSelectUnico = {
       if (!visiveis.length) {
         lista.innerHTML = `<div class="ml-sel-vazio">Nada encontrado</div>`;
       } else {
-        lista.innerHTML = visiveis.map((i, idx) => `<div class="ml-sel-item${i.todos ? " ml-sel-todos" : ""}${String(i.id) === String(cfg.selectedId) ? " sel" : ""}${idx === ativo ? " ativo" : ""}" data-idx="${idx}">
+        lista.innerHTML = visiveis.map((i, idx) => `<div class="ml-sel-item${i.todos ? " ml-sel-todos" : ""}${this.selecionado(cfg, i.id) ? " sel" : ""}${idx === ativo ? " ativo" : ""}" data-idx="${idx}">
+          ${cfg.multi ? `<span class="ml-sel-chk">${this.selecionado(cfg, i.id) ? "✓" : ""}</span>` : ""}
           ${i.todos || cfg.semId ? "" : `<span class="ml-sel-id">${this.esc(i.id)}</span>`}
           <span class="ml-sel-nome">${this.esc(i.label)}</span>
         </div>`).join("");
       }
       lista.hidden = false;
     };
+    // Múltipla: avisa a tela uma vez só, ao fechar a lista (não redesenha a cada clique).
+    let mudouMulti = false;
     const fechar = () => {
+      if (cfg.multi && mudouMulti) {
+        mudouMulti = false;
+        if (handlers && typeof handlers.onSelect === "function") setTimeout(() => handlers.onSelect((cfg.selectedIds || []).slice()), 0);
+      }
       lista.hidden = true;
       ativo = -1;
-      if (digitou) { input.value = this.texto(cfg, cfg.selectedId); digitou = false; }
+      if (digitou) { input.value = cfg.multi ? this.textoMulti(cfg) : this.texto(cfg, cfg.selectedId); digitou = false; }
     };
     const escolher = (idx) => {
       const it = visiveis[idx];
       if (!it) return;
+      if (cfg.multi) {
+        let ids = (cfg.selectedIds || []).map(String);
+        if (it.todos) ids = [];
+        else if (ids.indexOf(String(it.id)) >= 0) ids = ids.filter((x) => x !== String(it.id));
+        else ids.push(String(it.id));
+        cfg.selectedIds = ids;
+        input.value = this.textoMulti(cfg);
+        input.title = input.value;
+        digitou = false;
+        mudouMulti = true;
+        montar("");
+        return;
+      }
       cfg.selectedId = String(it.id);
       input.value = this.texto(cfg, cfg.selectedId);
       input.title = input.value;

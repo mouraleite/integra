@@ -586,13 +586,74 @@ const RecebimentosWebroApp = {
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
       const linhas = this.lerRelatorioWebro(matriz);
-      this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), total: linhas.total, linhas: linhas.linhas };
+      const u = (window.AppState && AppState.currentUser) || {};
+      const anterior = (this.state.repasse && this.state.repasse.quando) || "";
+      this._cruzVer = (this._cruzVer || 0) + 1;
+      this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), por: u.name || u.nome || u.email || "", total: linhas.total, linhas: linhas.linhas, versao: 2 };
       try { localStorage.setItem(this.REPASSE_KEY, JSON.stringify(this.state.repasse)); } catch (e) {}
+      WebroPagamentos.definir(this.state.repasse);
+      // 11/12/2026: o relatório vai para a nuvem para valer para toda a equipe (pagamento Webro passa na frente da
+      // cláusula suspensiva na fila de todos, não só de quem enviou o arquivo).
+      try {
+        if (window.DadosNucleo && typeof DadosNucleo.gravarConfig === "function") await DadosNucleo.gravarConfig(WebroPagamentos.CHAVE, this.state.repasse);
+      } catch (e) { console.warn("[Webro] relatório na nuvem", e); }
+      // 23/12/2026 (Z30): resumo das comissões Moura Leite cruzadas com o CV, sem segurar o upload.
+      setTimeout(() => this.cruzarComissoes(anterior), 0);
     } catch (e) {
       this.state.repasseErro = (e && e.message) || String(e);
     }
     this.state.repasseLendo = false;
     this.render();
+  },
+
+  /* 23/12/2026 (Z30): depois do upload, cruza o relatório novo com as comissões do CV (mesma consulta do
+     Controle de comissão) e mostra o resumo. O resultado também vai para o Controle de comissão. */
+  async cruzarComissoes(anterior) {
+    const s = this.state;
+    s.comCruz = { status: "lendo" };
+    this.render();
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const prazo = ctl ? setTimeout(() => ctl.abort(), 90e3) : null;
+    try {
+      const res = await fetch(this.apiUrl("/api/controle-comissao?visao=situacao"), ctl ? { signal: ctl.signal } : undefined);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d || !d.totais) throw new Error(d && d.error || "Erro " + res.status);
+      const desde = String(anterior || "").slice(0, 10);
+      const recebidas = (d.contratos || []).filter((c) => c && c.situacao === "recebida" && c.dataRepasse && (!desde || String(c.dataRepasse).slice(0, 10) > desde));
+      const valorDe = (c) => Number(c.recebido || c.mouraValor || 0) || 0;
+      s.comCruz = {
+        status: "ok",
+        desde,
+        disponivel: d.totais.disponivel || { n: 0, valor: 0 },
+        recebidas: { n: recebidas.length, valor: Math.round(recebidas.reduce((t, c) => t + valorDe(c), 0) * 100) / 100 },
+        divergencia: d.totais.divergencia || { n: 0, valor: 0 },
+        soWebro: d.totais.soWebro || { n: 0, valor: 0 }
+      };
+      if (window.ControleComissaoApp && ControleComissaoApp.state) {
+        ControleComissaoApp.state.sit = d;
+        ControleComissaoApp.state.sitEm = Date.now();
+        ControleComissaoApp.state.error = "";
+      }
+    } catch (e) {
+      s.comCruz = { status: "erro" };
+    } finally { if (prazo) clearTimeout(prazo); }
+    this.render();
+  },
+
+  comCruzHtml() {
+    const c = this.state.comCruz;
+    if (!c) return "";
+    const abrir = `<button type="button" class="btn btn-outline" style="height:32px;" onclick="if (window.switchTab) switchTab('controle-comissao')">Abrir o Controle de comissão</button>`;
+    if (c.status === "lendo") return `<div class="rweb-com"><b>Comissões Moura Leite</b><span class="rweb-com-msg">Cruzando com o CV…</span></div>`;
+    if (c.status === "erro") return `<div class="rweb-com"><b>Comissões Moura Leite</b><span class="rweb-com-msg">Não consegui cruzar agora; o Controle de comissão mostra ao abrir.</span>${abrir}</div>`;
+    const item = (rot, t, dica) => `<div class="rweb-com-it"><span>${rot}</span><strong>${this.esc(String(t.n))} · R$ ${this.esc(this.money(t.valor))}</strong><small>${dica}</small></div>`;
+    const div = (c.divergencia.n || 0) + (c.soWebro.n || 0);
+    return `<div class="rweb-com"><b>Comissões Moura Leite</b>
+      <div class="rweb-com-grid">
+        ${item("Disponíveis na Webro", c.disponivel, "falta o repasse")}
+        ${item("Recebidas" + (c.desde ? " desde " + this.esc(this.fmtDate(c.desde)) : ""), c.recebidas, "repassadas pela Webro")}
+        <div class="rweb-com-it${div ? " is-alerta" : ""}"><span>Divergências</span><strong>${this.esc(String(div))}</strong><small>${this.esc(String(c.divergencia.n || 0))} no CV · ${this.esc(String(c.soWebro.n || 0))} só na Webro</small></div>
+      </div>${abrir}</div>`;
   },
 
   lerRelatorioWebro(matriz) {
@@ -609,7 +670,9 @@ const RecebimentosWebroApp = {
       contrato: col("IDCONTRATO"), emp: col("EMPREENDIMENTO"), unidade: col("UNIDADE"), parcela: col("NUMEROPARCELA"),
       statusParcela: col("STATUSPARCELA"), venc: col("DATADEVENCIMENTOPARCELA"), pago: col("DATADEPAGAMENTOPARCELA"),
       comissao: col("COMISSAOORIGINAL"), disponivel: col("COMISSAODISPONIVEL"), status: col("STATUSCOMISSAO"),
-      corretor: col("CORRETOR"), pagador: col("PAGADOR"), idExterno: col("IDEXTERNO")
+      corretor: col("CORRETOR"), pagador: col("PAGADOR"), idExterno: col("IDEXTERNO"),
+      // 14/12/2026 (Z30): CPF do pagador, para o Controle de comissão casar sem depender só do nome.
+      cpf: cab.findIndex((h) => h.indexOf("CPF") >= 0 && h.indexOf("PAGADOR") >= 0)
     };
     ["emp", "unidade", "comissao", "status", "corretor", "pagador"].forEach((k) => {
       if (c[k] < 0) throw new Error("O relatório não tem a coluna " + ({ emp: "Empreendimento", unidade: "Unidade", comissao: "Comissão_original", status: "Status_comissão", corretor: "Corretor", pagador: "Pagador" })[k] + ".");
@@ -640,6 +703,9 @@ const RecebimentosWebroApp = {
         vencimento: this.dataIso(v(r, "venc")),
         pagamento: this.dataIso(v(r, "pago")),
         comissao: this.numero(v(r, "comissao")),
+        disponivel: c.disponivel >= 0 ? this.numero(v(r, "disponivel")) : null,
+        status: st === "PAGO" ? "pago" : "disponivel",
+        cpfPagador: String(v(r, "cpf") || "").replace(/\D/g, ""),
         pagador: String(v(r, "pagador") || "").trim(),
         idExterno: String(v(r, "idExterno") || "").trim()
       });
@@ -690,6 +756,19 @@ const RecebimentosWebroApp = {
     return "";
   },
 
+  /** 17/12/2026: parcela em aberto que corresponde ao pagamento da Webro. Antes bastava o mesmo valor, e uma
+   *  parcela vencida de mesmo valor (outra, não a paga) mantinha a tag "Webro pago · falta baixa" depois da baixa.
+   *  Com o vencimento no relatório, exige o mesmo vencimento (até 10 dias de diferença); sem ele, só o valor. */
+  parcelaDoPagamento(parcelas, w) {
+    const mesmoValor = (parcelas || []).filter((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+    if (!mesmoValor.length) return null;
+    const v = String(w.vencimento || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return mesmoValor[0];
+    const t = new Date(v + "T12:00:00").getTime();
+    const perto = mesmoValor.filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.vencimento) && Math.abs(new Date(p.vencimento + "T12:00:00").getTime() - t) <= 10 * 86400000);
+    return perto[0] || null;
+  },
+
   parcelasVencidas(c) {
     const lista = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(c) : [];
     return lista.map((i) => ({
@@ -705,26 +784,39 @@ const RecebimentosWebroApp = {
     const rep = this.state.repasse;
     const fila = window.rawClientList || [];
     if (!rep || !fila.length) return null;
-    const candidatos = [];
-    // Comissão "pago": vale para qualquer cliente da fila (a Webro já pagou; a parcela segue vencida no Integra).
+    // 15/12/2026: o cruzamento comparava cada linha do relatório com cada cliente da fila (milhões de comparações
+    // a cada render) e travava a tela. Agora indexa a fila pela unidade, calcula as parcelas só de quem casa e
+    // guarda o resultado até mudar o relatório, a fila ou uma baixa ser lançada.
+    const c0 = this._cruz;
+    if (c0 && c0.rep === rep && c0.fila === fila && c0.n === fila.length && c0.ver === (this._cruzVer || 0)) return c0.res;
     const temPago = rep.linhas.some((w) => w.repassado);
+    const porUnidade = new Map();
+    let comTag = 0;
     fila.forEach((c) => {
       const tag = this.tagFila(c);
+      if (tag) comTag++;
       if (!tag && !temPago) return;
-      const ccNome = (typeof window.knownCostCenterName === "function" && window.knownCostCenterName(c.costCenterId)) || "";
-      candidatos.push({ c, tag, ccNome, unidades: this.chavesUnidade(c.unitName), parcelas: this.parcelasVencidas(c) });
+      const k = { c, tag, ccNome: null, parcelas: null };
+      this.chavesUnidade(c.unitName).forEach((u) => {
+        if (!porUnidade.has(u)) porUnidade.set(u, []);
+        porUnidade.get(u).push(k);
+      });
     });
     const out = [];
     rep.linhas.forEach((w) => {
-      const unW = this.chavesUnidade(w.unidade);
+      const vistos = new Set();
+      const cands = [];
+      this.chavesUnidade(w.unidade).forEach((u) => (porUnidade.get(u) || []).forEach((k) => { if (!vistos.has(k)) { vistos.add(k); cands.push(k); } }));
+      if (!cands.length) return;
       const cidW = this.cidade(w.empreendimento);
-      candidatos.forEach((k) => {
+      cands.forEach((k) => {
         // Disponível: só clientes com a tag de Webro (0% pago, Boleto WEBRO ou baixa Webro), como antes.
         if (!w.repassado && !k.tag) return;
         if (!this.mesmoNome(w.pagador, k.c.customerName)) return;
-        if (![...unW].some((u) => k.unidades.has(u))) return;
+        if (k.ccNome === null) k.ccNome = (typeof window.knownCostCenterName === "function" && window.knownCostCenterName(k.c.costCenterId)) || "";
         if (k.ccNome && cidW && this.cidade(k.ccNome) !== cidW) return;
-        const igual = k.parcelas.find((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+        if (k.parcelas === null) k.parcelas = this.parcelasVencidas(k.c);
+        const igual = this.parcelaDoPagamento(k.parcelas, w);
         // Pago com parcela já baixada (nenhuma vencida com o mesmo valor) = nada a fazer.
         if (w.repassado && !igual) return;
         out.push({
@@ -744,7 +836,9 @@ const RecebimentosWebroApp = {
       });
     });
     out.sort((a, b) => (b.confere - a.confere) || String(a.cliente).localeCompare(String(b.cliente), "pt-BR"));
-    return { linhas: out, candidatos: candidatos.filter((k) => k.tag).length };
+    const res = { linhas: out, candidatos: comTag };
+    this._cruz = { rep, fila, n: fila.length, ver: this._cruzVer || 0, res };
+    return res;
   },
 
   filtroRepasse(f) {
@@ -814,6 +908,16 @@ const RecebimentosWebroApp = {
       </a>`;
     const nota = `
       <style>
+        .rweb-com{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:4px 0 12px;padding:10px 12px;border:1px solid #cfe3d8;border-radius:10px;background:#f6fbf8;}
+        .rweb-com>b{font-size:0.85rem;color:#1c2e24;}
+        .rweb-com-msg{font-size:0.82rem;color:#475569;flex:1;}
+        .rweb-com-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:1 1 520px;}
+        .rweb-com-it{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid #e2e8f0;}
+        .rweb-com-it span{font-size:0.74rem;color:#64748b;}
+        .rweb-com-it strong{font-size:0.92rem;color:#105436;}
+        .rweb-com-it small{font-size:0.72rem;color:#94a3b8;}
+        .rweb-com-it.is-alerta strong{color:#b45309;}
+        @media (max-width:640px){.rweb-com-grid{grid-template-columns:1fr;}}
         .rweb-passos{display:grid;grid-template-columns:1.5fr 1fr 0.8fr;gap:10px;margin:4px 0 12px;}
         .rweb-passo{display:flex;flex-direction:column;gap:6px;border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#f8fafc;text-decoration:none;color:#1c2e24;min-width:0;}
         .rweb-passo:hover{border-color:#1b8253;background:#f0f9f4;}
@@ -853,7 +957,7 @@ const RecebimentosWebroApp = {
       const conferem = todas.filter((l) => l.confere);
       const semOcc = this.semOcorrenciaWebro(cruz);
       // Lançamento automático: ao cruzar o relatório com a fila, grava sozinho o Aguardando Baixa Webro.
-      if (semOcc.length && !s.lancando) setTimeout(() => this.lancarBaixasWebro(true), 0);
+      if (semOcc.length && !s.lancando && this._autoVer !== (this._cruzVer || 0)) { this._autoVer = this._cruzVer || 0; setTimeout(() => this.lancarBaixasWebro(true), 0); }
       const linhas = s.repasseFiltro === "todos" ? todas : conferem;
       const valor = conferem.reduce((t, l) => t + (Number(l.webro.comissao) || 0), 0);
       const seg = (id, rot, n) => `<button type="button" class="ml-tab${s.repasseFiltro === id ? " is-active" : ""}" onclick="RecebimentosWebroApp.filtroRepasse('${id}')">${rot} <small>${n}</small></button>`;
@@ -911,6 +1015,7 @@ const RecebimentosWebroApp = {
           </button></div></div>
         ${rep ? `<p class="rweb-note">${this.esc(rep.arquivo)} · ${rep.total} linha(s) no arquivo · ${rep.linhas.filter((w) => !w.repassado).length} comissões disponíveis e ${rep.linhas.filter((w) => w.repassado).length} pagas pela Webro (Moura Leite) · enviado em ${this.esc(this.fmtDate(String(rep.quando).slice(0, 10)))}</p>` : ""}
         ${nota}
+        ${this.comCruzHtml()}
       </div>
       ${corpo}`;
   },
@@ -1051,6 +1156,9 @@ const RecebimentosWebroApp = {
       }
     }
     this.state.lancando = false;
+    // A ocorrência mudou a tag dos clientes: refaz o cruzamento uma vez (sem relançar sozinho o que falhou).
+    this._cruzVer = (this._cruzVer || 0) + 1;
+    this._autoVer = this._cruzVer;
     this.state.lancErro = !!falhas.length;
     this.state.lancMsg = (feitos ? feitos + " título(s) receberam Aguardando Baixa Webro automaticamente, com a data paga na Webro." : "")
       + (falhas.length ? (feitos ? " " : "") + "Não foi possível gravar: " + falhas.join(", ") + "." : "");
@@ -1163,12 +1271,102 @@ const RecebimentosWebroApp = {
         if (salvo && Array.isArray(salvo.linhas)) this.state.repasse = salvo;
       } catch (e) {}
     }
+    // A versão da nuvem vale quando é mais nova que a deste navegador.
+    const nuvem = WebroPagamentos.relatorio;
+    if (nuvem && (!this.state.repasse || String(nuvem.quando || "") > String(this.state.repasse.quando || ""))) this.state.repasse = nuvem;
     this.state.inited = true;
     this.render();
   }
 };
 
 window.RecebimentosWebroApp = RecebimentosWebroApp;
+
+/* 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
+   sobre a cláusula suspensiva. Se o operador esquece de registrar a Baixa Webro, o relatório detalhado da Webro
+   (enviado em Recebimentos Webro e guardado na nuvem) já tira o cliente do "Suspender".
+   Vale enquanto a parcela paga na Webro não foi baixada no Sienge: há parcela vencida com o mesmo valor, ou,
+   com a comissão ainda disponível (não repassada), o cliente segue 0% pago. */
+const WebroPagamentos = {
+  CHAVE: "webro_relatorio_detalhado",
+  relatorio: null,
+  indice: null,
+
+  chaveNome(nome) {
+    const t = String(nome || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z ]/g, " ").split(/\s+/).filter(Boolean);
+    return t.length ? t[0] + "|" + t[t.length - 1] : "";
+  },
+
+  definir(rel) {
+    if (!rel || !Array.isArray(rel.linhas)) return;
+    if (this.relatorio && String(this.relatorio.quando || "") > String(rel.quando || "")) return;
+    this.relatorio = rel;
+    const idx = new Map();
+    rel.linhas.forEach((w) => {
+      const k = this.chaveNome(w.pagador);
+      if (!k) return;
+      if (!idx.has(k)) idx.set(k, []);
+      idx.get(k).push(w);
+    });
+    this.indice = idx;
+  },
+
+  async carregar() {
+    try {
+      const local = JSON.parse(localStorage.getItem(RecebimentosWebroApp.REPASSE_KEY) || "null");
+      if (local) this.definir(local);
+    } catch (e) {}
+    try {
+      if (!window.DadosNucleo || typeof DadosNucleo.lerConfig !== "function") return;
+      const snap = await DadosNucleo.lerConfig(this.CHAVE);
+      if (snap && snap.exists && snap.exists()) this.definir(snap.data());
+    } catch (e) { console.warn("[Webro] relatório da nuvem", e); }
+  },
+
+  /** { repassado, pagamento, vencimento, comissao, parcela } ou null. */
+  pago(client) {
+    if (!client || !this.indice || !this.indice.size) return null;
+    const lista = this.indice.get(this.chaveNome(client.customerName));
+    if (!lista || !lista.length) return null;
+    const R = RecebimentosWebroApp;
+    const unidades = R.chavesUnidade(client.unitName);
+    const ccNome = (typeof window.knownCostCenterName === "function" && window.knownCostCenterName(client.costCenterId)) || "";
+    let parcelas = null;
+    let zero = null;
+    for (const w of lista) {
+      if (!R.mesmoNome(w.pagador, client.customerName)) continue;
+      if (![...R.chavesUnidade(w.unidade)].some((u) => unidades.has(u))) continue;
+      const cidW = R.cidade(w.empreendimento);
+      if (ccNome && cidW && R.cidade(ccNome) !== cidW) continue;
+      if (parcelas === null) parcelas = R.parcelasVencidas(client);
+      const igual = R.parcelaDoPagamento(parcelas, w);
+      if (!igual && w.repassado) continue;
+      if (!igual) {
+        if (zero === null) zero = !!(client.isZeroPaid || (typeof window.clientIsZeroPercentPaid === "function" && window.clientIsZeroPercentPaid(client)));
+        if (!zero) continue;
+      }
+      return { repassado: !!w.repassado, pagamento: w.pagamento || "", vencimento: w.vencimento || "", comissao: w.comissao, parcela: igual || null, arquivo: (this.relatorio && this.relatorio.arquivo) || "" };
+    }
+    return null;
+  },
+
+  tagHtml(client) {
+    const p = this.pago(client);
+    if (!p) return "";
+    const days = Number(client && client.maxDaysDelay) || 0;
+    const fmt = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
+    // 15/12/2026: texto curto para caber na coluna Atraso; o detalhe fica no título (passar o mouse).
+    const rotulo = p.repassado ? "Webro pago · falta baixa" : "Webro pago · falta repasse";
+    const tip = "Pagamento" + (p.pagamento ? " de " + fmt(p.pagamento) : "") + " no relatório da Webro"
+      + (p.repassado ? " (a Webro já repassou: falta a baixa do financeiro)" : " (a Webro ainda não repassou)")
+      + ". Tem prioridade sobre a cláusula suspensiva. Registre a Baixa Webro nas ocorrências.";
+    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    return `<div class="delay-badge" title="${esc(tip)}" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #86efac; background-color: #dcfce7; color: #166534; font-weight: 600; cursor: help; white-space: nowrap; max-width: 100%; box-sizing: border-box;"><i data-lucide="banknote" style="width: 14px; height: 14px; flex-shrink: 0;"></i><span style="overflow: hidden; text-overflow: ellipsis;">${rotulo} · ${days} dia${days === 1 ? "" : "s"}</span></div>`;
+  }
+};
+window.WebroPagamentos = WebroPagamentos;
+window.clientPagoNaWebro = function (client) {
+  try { return WebroPagamentos.pago(client); } catch (e) { return null; }
+};
 
 document.addEventListener("tabChanged", function (e) {
   if (e.detail === "recebimentos-webro") RecebimentosWebroApp.init();
@@ -1375,6 +1573,18 @@ window.PopupPrevias = window.PopupPrevias || {};
 window.PopupPrevias["webro-repasse"] = function () { WebroRepasseAviso.previa(); };
 
 document.addEventListener("DOMContentLoaded", function () {
+  // Relatório da Webro (nuvem): pagamento Webro passa na frente da cláusula suspensiva.
+  let tentaRel = 0;
+  const lerRel = function () {
+    tentaRel += 1;
+    if (!window.DadosNucleo && tentaRel < 30) { setTimeout(lerRel, 1000); return; }
+    WebroPagamentos.carregar().then(function () {
+      if (WebroPagamentos.indice && WebroPagamentos.indice.size && typeof window.applyFilters === "function") {
+        try { window.applyFilters(); } catch (e) {}
+      }
+    });
+  };
+  setTimeout(lerRel, 1500);
   // Quem tem a fila carregada mantém a lista atualizada; confere a cada 2 minutos.
   setInterval(function () { WebroRepasseAviso.publicar(); }, 120000);
   let tentativas = 0;

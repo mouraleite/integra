@@ -3,6 +3,8 @@
  * DFC direto, DRE e Balanço projetados mês a mês até 2055, mais o T_Cadastro (participações).
  * Nada é recalculado: a tela lê os números das abas Parametros, Resumo_Anual e DFC de cada M_ e os mostra como estão.
  * Os únicos cálculos são de leitura (menor saldo de caixa mensal, meses com caixa negativo e somas de anos já anuais).
+ * 22/12/2026: o botão da carga saiu da tela (a Modelagem é calculada pelo Integra); a versão guardada segue como lista de
+ * empresas e foto de comparação. As funções de carga ficam no código, sem botão.
  * Carga: o administrador escolhe a pasta sincronizada no computador; a tela lê os arquivos e grava uma VERSÃO nova
  * (orion_config/modelagem_versoes + um documento por empresa em orion_modelagem). Versões anteriores ficam guardadas. */
 (function () {
@@ -213,7 +215,6 @@
           : `<label>Empresa<select class="idx-select" onchange="OrionModelagemApp.setEnt(this.value)" ${ents.length ? '' : 'disabled'}>${opE}</select></label>`}
         <label>Valores em<select class="idx-select" onchange="OrionModelagemApp.setUnid(this.value)"><option value="mil" ${this.unid === 'mil' ? 'selected' : ''}>R$ mil</option><option value="mi" ${this.unid === 'mi' ? 'selected' : ''}>R$ milhões</option></select></label>
         <span class="mf-gap"></span>
-        ${this.ehAdmin() ? `<label class="btn btn-secondary mf-btn"><i data-lucide="folder-open"></i> Carregar pasta 0+12<input type="file" webkitdirectory directory multiple hidden onchange="OrionModelagemApp.escolherPasta(this)"></label>` : ''}
       </div>`;
       const aviso = this.carga ? `<div class="mf-aviso"><b>Carga nova lida da pasta "${this.esc(this.carga.pasta)}"</b> (${this.carga.entidades.length} empresas). Confira e grave como versão.
         <input class="idx-input" style="width:280px;height:36px" value="${this.esc(this.nomeVersao)}" oninput="OrionModelagemApp.nomeVersao=this.value">
@@ -226,10 +227,10 @@
         corpo = `<div class="ml-tabs mf-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionModelagemApp.setAba('${k}')">${t}</button>`).join('')}</div>`
           + (this.aba === 'integra' ? this.htmlIntegra(v, d) : this.aba === 'carteira' ? this.htmlCarteira(v, d) : this.aba === 'viab' && this.htmlViab ? this.htmlViab(v, d) : this.aba === 'caixa' && this.htmlCaixa ? this.htmlCaixa(v, d) : this.aba === 'cen' && this.htmlCenarios ? this.htmlCenarios(v, d) : this.aba === 'real' && this.htmlReal ? this.htmlReal(v, d) : !d ? (this.aba === 'resumo' ? this.htmlGeral(v) : this.aba === 'premissas' ? this.htmlGeralCadastro(v) : this.htmlGeralQuadro(v, this.aba)) : this.aba === 'resumo' ? this.htmlResumo(d) : this.aba === 'premissas' ? this.htmlPremissas(d, v) : this.htmlQuadro(d, this.aba));
       } else if (!this.lendo && !this.passo && !this.carga && this.versoes && !this.versoes.length) {
-        corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
+        corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada. Avise a Controladoria: a lista de empresas da Modelagem sai da versão guardada.</p></div>`;
       }
       el.innerHTML = `<div class="mf">
-        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa (DFC, DRE e Balanço até 2055), lida dos arquivos da Controladoria. Os números são os dos arquivos; a tela não recalcula.</p></div></div>
+        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa até 2055. Resumo, DFC, DRE, Balanço, Caixa projetado e Cenários são calculados pelo Integra (Sienge, DFC gerencial, carteira e viabilidades). Premissas e checks mostra a foto 0+12 de dez/2026, só para comparação.</p></div></div>
         ${barra}${aviso}${estado}${corpo}</div>`;
       if (window.lucide) window.lucide.createIcons();
       if (window.MlSelectUnico && document.getElementById('mf-ent')) MlSelectUnico.bind('mf-ent', { onSelect: (id) => this.setEnt(id) });
@@ -313,7 +314,8 @@
         if (E.erro) throw new Error(E.erro);
         const { porId } = E.grupos();
         const corte = E.C().corteForecast(E.fechamento, String(ano));
-        const porEmp = {};
+        const porEmp = {}, porCc = {}, nomes = {};
+        Object.values(porId).forEach((g) => { const n = String(g.name || g.nome || ''), c = n.split(' ')[0]; if (c && !nomes[c]) nomes[c] = n.slice(c.length).trim(); });
         E.folhas(true).forEach((f) => {
           const g = porId[f.gid]; if (!g) return;
           const cod = String(g.name || g.nome || '').split(' ')[0];
@@ -323,9 +325,11 @@
           for (let i = 0; i < 12; i++) {
             const v = i < corte ? f.real[i] : temFc ? f.fc[i] : f.orc[i];
             s.m[i] += v; if (i < corte) s.real += v; else s.proj += v;
+            // por centro só a obra (04.03 e 05.11): avanço da obra na DRE e no Balanço (22/12/2026)
+            if (v && (cod === '04.03' || cod === '05.11')) { const c = porCc[f.cc] || (porCc[f.cc] = {}); (c[cod] || (c[cod] = new Array(12).fill(0)))[i] += v; }
           }
         });
-        this.integra[ano] = { pronto: true, corte, porEmp, versaoFc: E.versaoAtual() };
+        this.integra[ano] = { pronto: true, corte, porEmp, porCc, nomes, versaoFc: E.versaoAtual() };
       } catch (e) { this.integra[ano] = { pronto: true, erro: e.message || String(e) }; }
       this.render();
     },
