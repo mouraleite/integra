@@ -209,6 +209,7 @@ const ConfigTagsApp = {
               </select>
             </div>
 
+            ${(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()) ? `<label style="display:flex;gap:6px;align-items:flex-start;margin:-10px 0 20px;font-size:.88rem;cursor:pointer;"><input type="checkbox" id="modal-tag-repetir" ${tag && tag.permite_repetir ? "checked" : ""} style="margin-top:3px;"> <span><b>Pode repetir</b> no mesmo lote/cliente (ex.: vários documentos de um processo)</span></label>` : ""}
             <div style="display: flex; flex-direction: column; gap: 10px;">
               <button class="btn btn-primary" style="width: 100%; padding: 12px; background: linear-gradient(135deg, #1b8253 0%, #115736 100%); border: none; color: #fff; font-weight: 600; font-size: 1rem; border-radius: 6px; display: flex; justify-content: center; align-items: center; gap: 8px;" onclick='ConfigTagsApp.saveTag(${idLiteral})'>
                 <i data-lucide="save" style="width: 18px;"></i> Salvar TAG
@@ -243,6 +244,8 @@ const ConfigTagsApp = {
       if (!ready) throw new Error("Banco de dados não inicializado.");
 
       const tagData = { name: nome, destino, status, created_by: email };
+      const rep = document.getElementById("modal-tag-repetir");
+      if (rep) tagData.permite_repetir = !!rep.checked;
 
       if (id) {
         // updateDoc: só os campos de tagData mudam (merge sobre a linha atual).
@@ -623,6 +626,7 @@ const CrmTagSolicitacoes = {
           </select></label>
         </div>
         <div class="tagsol-motivo${motivoVazio ? " is-vazio" : ""}"><b>Motivo:</b> ${motivoVazio ? "não informado por quem pediu" : esc(motivo)}</div>
+        ${(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()) ? `<label class="tagsol-repetir" style="display:flex;gap:6px;align-items:flex-start;margin:6px 0;font-size:.85rem;cursor:pointer;"><input type="checkbox" id="tagsol-rep-${esc(p.id)}" style="margin-top:3px;"> <span><b>Pode repetir</b> no mesmo lote/cliente (ex.: vários documentos de um processo)</span></label>` : ""}
         <div id="tagsol-sim-${esc(p.id)}">${window.crmTagSemelhantesHtml(semelhantes, dest, p.id)}</div>
         <div class="tagsol-msg" id="tagsol-msg-${esc(p.id)}"></div>
         <div class="tagsol-acoes" id="tagsol-acoes-${esc(p.id)}">
@@ -736,7 +740,8 @@ const CrmTagSolicitacoes = {
       const { email, nome: quem } = this.usuario();
       // A TAG (tags) e a solicitação (tag_solicitacoes) estão no Supabase.
       await window.DadosNucleo.tabela("tags").criar({
-        name: nome, destino, status: "Ativa", created_by: email, solicitacao_id: id
+        name: nome, destino, status: "Ativa", created_by: email, solicitacao_id: id,
+        ...(((document.getElementById("tagsol-rep-" + id) || {}).checked) ? { permite_repetir: true } : {})
       });
       await this.tab().gravar(id, {
         status: "Aprovada", tag_criada: nome, destino_final: destino,

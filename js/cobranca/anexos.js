@@ -4231,7 +4231,9 @@ const AnexosApp = {
       id: id || data.id || "",
       name: name,
       destino: this.tagDestino(data),
-      status: this.tagIsActive(data.status) ? "Ativa" : "Inativa"
+      status: this.tagIsActive(data.status) ? "Ativa" : "Inativa",
+      // 28/12/2026: TAG que pode repetir no mesmo lote/cliente (marcada pelo administrador principal).
+      permite_repetir: data.permite_repetir === true
     };
   },
 
@@ -5025,6 +5027,7 @@ const AnexosApp = {
             <label>Motivo</label>
             <textarea id="req-tag-reason" class="form-control" rows="3" placeholder="Por que precisamos dessa tag?"></textarea>
           </div>
+          ${(typeof window.crmAdminPrincipal === 'function' && window.crmAdminPrincipal()) ? `<div class="form-group"><label style="font-weight:normal; display:flex; align-items:flex-start; gap:6px; cursor:pointer; margin-top:4px;"><input type="checkbox" id="req-tag-repetir" style="margin-top:3px;"> <span><b>Pode repetir</b> no mesmo lote/cliente (ex.: vários documentos de um processo)</span></label></div>` : ''}
           <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px;">
             <button class="btn btn-cancel" onclick="document.getElementById('modal-solicitar-tag').remove()">Cancelar</button>
             <button class="btn btn-primary" onclick="AnexosApp.enviarSolicitacaoTag()">Enviar Solicitação</button>
@@ -5116,7 +5119,8 @@ const AnexosApp = {
         }));
         const solId = typeof sol === 'string' || typeof sol === 'number' ? sol : (sol && sol.id) || null;
         await comPrazo(window.DadosNucleo.tabela('tags').criar({
-          name: nome, destino: type, status: 'Ativa', created_by: email, ...(solId ? { solicitacao_id: solId } : {})
+          name: nome, destino: type, status: 'Ativa', created_by: email, ...(solId ? { solicitacao_id: solId } : {}),
+          ...(((document.getElementById('req-tag-repetir') || {}).checked) ? { permite_repetir: true } : {})
         }));
         if (typeof this.loadTagsAtivas === 'function') this.loadTagsAtivas(true);
         const telaTags = document.getElementById('tab-config-tags');
@@ -5218,6 +5222,19 @@ const AnexosApp = {
         }
         let mainTag = AnexosState.tagsAtivas.find(t => t.name === f.tags[0]);
         let isClienteDest = mainTag && mainTag.destino === 'Cliente';
+        // 28/12/2026: TAG marcada "pode repetir" não entra na trava de mesma TAG para a mesma pessoa/unidade.
+        const podeRepetir = (f.tags || []).length > 0 && (f.tags || []).every((nm) => {
+          const t = AnexosState.tagsAtivas.find((x) => x.name === nm);
+          return !!(t && t.permite_repetir);
+        });
+        if (podeRepetir) {
+          if (isClienteDest) {
+            anexosAssignClientTarget(f, { autoDefault: true });
+            const ids0 = (f.targetCustomerIds && f.targetCustomerIds.length) ? f.targetCustomerIds : (f.targetCustomerId ? [f.targetCustomerId] : []);
+            if (!ids0.length) hasMissingTarget = true;
+          }
+          return;
+        }
         
         if (isClienteDest) {
           anexosAssignClientTarget(f, { autoDefault: true });
