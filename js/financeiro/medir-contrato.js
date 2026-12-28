@@ -732,8 +732,10 @@
         }
       }
       const daEmpresa = lista.filter((c) => c.companyId != null && cnpjDe[String(c.companyId)] === cnpj);
-      if (!daEmpresa.length) return lista;
-      s.empresaPagador = daEmpresa[0].companyId;
+      // Empresa do pagador conhecida: contrato de outra empresa nunca aparece (mesmo que a lista fique vazia).
+      const empresa = Object.keys(cnpjDe).find((id) => cnpjDe[id] === cnpj);
+      if (!daEmpresa.length && !empresa) return lista;
+      s.empresaPagador = empresa || daEmpresa[0].companyId;
       s.contratosOutraEmpresa = lista.length - daEmpresa.length;
       return daEmpresa;
     },
@@ -808,7 +810,7 @@
       const ids = Array.from(new Set((c.medicoes || []).map((m) => String(m.buildingId))));
       s.obras = ids.map((id) => ({ buildingId: id, buildingName: this.nomeCentroCusto(id) }));
       if (!s.obras.length) {
-        s.itensErro = "Este contrato ainda não tem nenhuma medição. Faça a primeira no Sienge; as próximas podem ser lançadas aqui.";
+        s.itensErro = "O " + c.documentId + " " + c.contractNumber + " ainda não tem nenhuma medição. A integração do Sienge não deixa o Integra ler as obras e os itens do contrato, então a primeira medição precisa ser feita no Sienge; as próximas podem ser lançadas aqui.";
         this.render();
         return;
       }
@@ -1263,6 +1265,7 @@
       if (!s.credor || s.credor.id == null) corpo = `<p class="tvm-sem">Os contratos aparecem quando o fornecedor for encontrado no Sienge.</p>`;
       else if (s.carregandoContratos) corpo = `<p class="tvm-sem">Buscando os contratos do fornecedor no Sienge…</p>`;
       else if (s.contratosErro) corpo = `<p class="ctit-aviso">${this.esc(s.contratosErro)}</p>`;
+      else if (!(s.contratos || []).length && s.contratosOutraEmpresa) corpo = `<p class="ctit-aviso">Nenhum contrato com saldo deste fornecedor na empresa ${this.esc(s.empresaPagador)} (a do CNPJ do pagador ${this.esc(this.docFmt(s.cnpjTomador))}). ${s.contratosOutraEmpresa} contrato(s) de outra empresa ficaram de fora. Se o contrato for novo (sem medição), digite o número em Outro contrato.</p>`;
       else if (!(s.contratos || []).length) corpo = `<p class="ctit-aviso">${s.contratosForaSaldo
         ? "Nenhum contrato deste fornecedor com saldo a medir (" + s.contratosForaSaldo + " totalmente medido(s) ou concluído(s))."
         : "Nenhum contrato deste fornecedor no Sienge."}</p>`;
@@ -1280,7 +1283,7 @@
               <select id="mdc-contrato" class="form-control"><option value="">Escolha o contrato…</option>${opts}</select></label>
             <label class="tvm-campo"><span class="ctit-label">Obra</span>
               <select id="mdc-obra" class="form-control"${s.obras ? "" : " disabled"}><option value="">${s.contratoKey && !s.obras ? "carregando…" : "Escolha a obra…"}</option>${obras}</select></label>
-          </div>${s.contratosOutraEmpresa ? `<p class="tvm-sem">Só os contratos da empresa ${this.esc(s.empresaPagador)}, a do CNPJ do pagador no documento (${this.esc(this.docFmt(s.cnpjTomador))}). ${s.contratosOutraEmpresa} contrato(s) de outra empresa ficaram de fora; se precisar de um deles, use Outro contrato.</p>` : ""}${this.saldoContratoHtml()}${this.itensHtml()}`;
+          </div>${s.contratoKey && s.obras && !s.obras.length && s.itensErro ? `<p class="ctit-aviso">${this.esc(s.itensErro)}</p>` : ""}${s.contratosOutraEmpresa ? `<p class="tvm-sem">Só os contratos da empresa ${this.esc(s.empresaPagador)}, a do CNPJ do pagador no documento (${this.esc(this.docFmt(s.cnpjTomador))}). ${s.contratosOutraEmpresa} contrato(s) de outra empresa ficaram de fora; se precisar de um deles, use Outro contrato.</p>` : ""}${this.saldoContratoHtml()}${this.itensHtml()}`;
       }
       const outro = s.credor && s.credor.id != null && !s.carregandoContratos
         ? `<form class="mdc-outro" onsubmit="event.preventDefault(); MedirContratoApp.adicionarContrato(document.getElementById('mdc-outro').value);">
