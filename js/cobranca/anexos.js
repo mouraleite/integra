@@ -5103,6 +5103,28 @@ const AnexosApp = {
       if (jaPedida) return alert(`A TAG "${nome}" já foi solicitada e está aguardando aprovação.`);
 
       const parecidas = typeof window.crmTagsSemelhantes === 'function' ? window.crmTagsSemelhantes(nome, tags) : [];
+      // 28/12/2026 (pedido do Israel): o ADMINISTRADOR PRINCIPAL cria a TAG na hora, sem pedir aprovação.
+      // A solicitação fica registrada como já aprovada, para o histórico.
+      if (typeof window.crmAdminPrincipal === 'function' && window.crmAdminPrincipal()) {
+        const agora = new Date().toISOString();
+        const sol = await comPrazo(tabSolic.criar({
+          tag_name: nome, reason: motivo, type: type, status: 'Aprovada',
+          solicitado_por_email: email, solicitado_por_nome: nomeUsuario, criado_em: agora,
+          tag_criada: nome, destino_final: type,
+          decidido_por_email: email, decidido_por_nome: nomeUsuario, decidido_em: agora,
+          email_aprovacao_em: agora, aviso_visto: true, parecidas: []
+        }));
+        const solId = typeof sol === 'string' || typeof sol === 'number' ? sol : (sol && sol.id) || null;
+        await comPrazo(window.DadosNucleo.tabela('tags').criar({
+          name: nome, destino: type, status: 'Ativa', created_by: email, ...(solId ? { solicitacao_id: solId } : {})
+        }));
+        if (typeof this.loadTagsAtivas === 'function') this.loadTagsAtivas(true);
+        const telaTags = document.getElementById('tab-config-tags');
+        if (telaTags && telaTags.classList.contains('active') && window.ConfigTagsApp) ConfigTagsApp.loadTags();
+        document.getElementById('modal-solicitar-tag').remove();
+        alert(`TAG "${nome}" criada e já disponível.`);
+        return;
+      }
       await comPrazo(tabSolic.criar({
         tag_name: nome,
         reason: motivo,
