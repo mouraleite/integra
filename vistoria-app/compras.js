@@ -277,8 +277,7 @@
     };
 
     raiz.innerHTML = `
-      <button type="button" class="ci-voltar" id="ci-voltar">‹ Compras</button>
-      <div class="vd-barra"><span>Pedidos autorizados sem nota${hora ? " · " + hora : ""}</span><button type="button" id="cp-recarregar">${est.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+      <div class="vd-barra u-cab"><button type="button" class="u-volta" id="ci-voltar" aria-label="Voltar para Compras">‹</button><span>Pedidos autorizados sem nota${hora ? " · " + hora : ""}</span><button type="button" id="cp-recarregar">${est.carregando ? "Atualizando…" : "Atualizar"}</button></div>
       ${htmlPeriodo()}
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       <div class="cp-kpis">
@@ -662,8 +661,7 @@
     const d = apr.dados || {};
     const P = d.pedidos || [], M = d.medicoes || [], K = d.contratos || [];
     const L = apr.aba === "pedido" ? P : apr.aba === "contrato" ? K : M;
-    raiz.innerHTML = `<button type="button" class="ci-voltar" id="ca-voltar">‹ Compras</button>
-      <div class="cx-hero"><div class="cx-hero-top"><div><small>Aguardando sua aprovação</small><b>${brlCurto(aprSoma(P) + aprSoma(M) + aprSoma(K))}</b></div>
+    raiz.innerHTML = `<div class="cx-hero"><div class="cx-hero-top"><button type="button" class="u-volta claro" id="ca-voltar" aria-label="Voltar para Compras">‹</button><div style="flex:1"><small>Aguardando sua aprovação</small><b>${brlCurto(aprSoma(P) + aprSoma(M) + aprSoma(K))}</b></div>
         <button type="button" class="cx-hero-at" id="ca-atual" aria-label="Atualizar">${apr.carregando ? "…" : "↻"}</button></div>
         <div class="cx-hero-num ca-num3"><div><span>Pedidos</span><b>${P.length}</b><small>${brlCurto(aprSoma(P))}</small></div><div><span>Medições</span><b>${M.length}</b><small>${brlCurto(aprSoma(M))}</small></div><div><span>Contratos</span><b>${K.length}</b><small>${brlCurto(aprSoma(K))}</small></div></div></div>
       <div class="ca-abas"><button type="button" class="${apr.aba === "pedido" ? "on" : ""}" data-ca-aba="pedido">Pedidos (${P.length})</button><button type="button" class="${apr.aba === "medicao" ? "on" : ""}" data-ca-aba="medicao">Medições (${M.length})</button><button type="button" class="${apr.aba === "contrato" ? "on" : ""}" data-ca-aba="contrato">Contratos (${K.length})</button></div>

@@ -650,8 +650,7 @@
     const corpo = est.aba === "datas" ? htmlPrazo(o)
       : est.aba === "caucao" ? htmlCaucao(o, true)
       : htmlLoteObra(o) + htmlCusto(o) + htmlPrazoBarra(o) + htmlLoteamento(o) + htmlEtapas(o);
-    return `<button type="button" class="ob-voltar" id="ob-voltar">‹ Todas as obras</button>
-      <h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2>
+    return `<div class="u-cab"><button type="button" class="u-volta" id="ob-voltar" aria-label="Voltar para todas as obras">‹</button><h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2></div>
       <div class="mk-abas" role="tablist">${abas.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-ob-aba="${k}" aria-selected="${est.aba === k}">${t}</button>`).join("")}</div>
       ${corpo}
       <p class="ob-rodape">Base: RAO de ${ym(o.ref)} (Engenharia › Custo da obra).</p>`;

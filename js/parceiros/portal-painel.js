@@ -82,7 +82,7 @@
   }
   function prontoApp() {
     if (!S.pronto) {
-      S.pronto = Promise.all([estiloApp(), script("/vistoria-app/padrao.js").then(() => script("/vistoria-app/graficos.js")).then(() => script("/vistoria-app/parceiros.js?v=788234b39e"))])
+      S.pronto = Promise.all([estiloApp(), script("/vistoria-app/padrao.js").then(() => script("/vistoria-app/graficos.js")).then(() => script("/vistoria-app/parceiros.js?v=63f03d63fc"))])
         .catch((e) => { S.pronto = null; throw e; });
     }
     return S.pronto;
@@ -133,7 +133,7 @@
     const est = P()._est, corpo = rootEl.querySelector(".ppn-app-corpo");
     if (id !== S.sel) {
       S.sel = id;
-      Object.assign(est, { sel: id, aba: "inicio", espEmp: "", espLote: "", grupoAberto: "", filtroRasc: null, acessos: null, msgAcesso: "" });
+      Object.assign(est, { sel: id, aba: "inicio", espLote: "", grupoAberto: "", filtroRasc: null, acessos: null, msgAcesso: "" });
     }
     P().abrir(corpo, { simular: S.simular, aoPintar: pintarBarra, aoSairSimulacao: () => { S.simular = false; est.opts.simular = false; P().pintar(); } });
     const a = est.dados[est.sel] || {};

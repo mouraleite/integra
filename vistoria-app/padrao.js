@@ -30,10 +30,10 @@
   }
 
   /** Cabeçalho da página de um tópico. */
-  const pagina = (titulo, sub) => `<div class="u-pag"><button type="button" class="u-voltar" data-u-voltar="1">‹ Voltar</button><div><b>${esc(titulo)}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+  const pagina = (titulo, sub) => `<div class="u-pag"><button type="button" class="u-volta" data-u-voltar="1" aria-label="Voltar">‹</button><div><b>${esc(titulo)}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
 
   /** 19/12/2026: trilha de níveis clicável: "‹ Voltar" + [{t, attr}]; o último é onde você está (sem clique). */
-  const trilha = (partes, voltarAttr) => `<div class="u-trilha"><button type="button" class="u-voltar"${attr(voltarAttr || 'data-u-voltar="1"')}>‹ Voltar</button><nav>${partes.map((p, i) => i === partes.length - 1 || !p.attr
+  const trilha = (partes, voltarAttr) => `<div class="u-trilha"><button type="button" class="u-volta"${attr(voltarAttr || 'data-u-voltar="1"')} aria-label="Voltar">‹</button><nav>${partes.map((p, i) => i === partes.length - 1 || !p.attr
     ? `<b>${esc(p.t)}</b>` : `<button type="button"${attr(p.attr)}>${esc(p.t)}</button><i>›</i>`).join("")}</nav></div>`;
 
   /** 19/12/2026: escolha segmentada (ex.: Ver por Empreendimento | Tempo de atraso): [{id, t}], atual, nome do data-attr. */

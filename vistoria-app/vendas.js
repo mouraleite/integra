@@ -591,8 +591,7 @@
         <span><strong>das vendas com risco de cancelar</strong>${int(z)} com 0% pago · ${int(w)} devendo a entrada · de ${int(ativas.length)} vendas ativas</span></div>` : "";
     }
     const chips = Object.keys(sel).map((k) => `<button type="button" class="vd-pf-chip" data-tira="${k}">${esc(sel[k])} ✕</button>`).join("");
-    raiz.innerHTML = `<button type="button" class="ob-voltar" id="vd-voltar">‹ Voltar para vendas e distratos</button>
-      <h2 class="ob-tit">${venda ? "Perfil das vendas" : "Perfil dos distratos"}</h2>
+    raiz.innerHTML = `<div class="u-cab"><button type="button" class="u-volta" id="vd-voltar" aria-label="Voltar para vendas e distratos">‹</button><h2 class="ob-tit">${venda ? "Perfil das vendas" : "Perfil dos distratos"}</h2></div>
       <div class="card vd-pf-topo"><b>${int(filtradas.length)}</b><span>${chips ? `de ${int(lista.length)} ` : ""}${venda ? "vendas" : "distratos"} · ${est.perfil.nome === "*" ? "Todos os empreendimentos" : esc(A.prodLabel(A.resolveEnterprise(lista[0] || {}).enterpriseId, est.perfil.nome))} · ${esc(periodo)}${ehVgv() && typeof A.vgvDe === "function" ? ` · VGV ${rCurto(filtradas.reduce((t, l) => t + (Number(A.vgvDe(l.c)) || 0), 0))}` : ""}</span></div>
       ${chips ? `<div class="vd-pf-chips">${chips}<button type="button" class="vd-pf-chip limpar" id="vd-pf-limpar">Limpar filtros</button></div>` : `<small class="vd-dica">Toque numa linha para filtrar os outros gráficos.</small>`}
       ${est.lendoPerfil ? `<div class="carregando"><div class="giro"></div>Lendo o cadastro dos clientes…</div>` : ""}

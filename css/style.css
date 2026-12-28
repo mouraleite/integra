@@ -17421,7 +17421,8 @@ button.rel-travado::after { content: " 🔒"; }
   font: 600 0.84rem "Segoe UI", Roboto, Arial, sans-serif; color: #105436; cursor: pointer; }
 .ppn-app-sim.on { background: #e7f6ee; border-color: #1b8253; }
 /* No Integra a parceria e a simulação ficam fora da tela do app; o grupo aparece na barra. */
-.ppn-app .pc-sim-atalho, .ppn-app .pc-sel, .ppn-app .pc-sim, .ppn-app .pc-topo-tp { display: none !important; }
+.ppn-app .pc-sim-atalho, .ppn-app .pc-sel, .ppn-app .pc-sim, .ppn-app #pc-voltar { display: none !important; }
+@media (min-width: 1100px) { .ppn-app .pc-vendas .vd-kpis { grid-template-columns: repeat(3, 1fr); } .ppn-app .pc-vendas .vd-graf-box { height: 320px; } }
 /* Início: grupos lado a lado (no celular, um embaixo do outro). */
 .ppn-app.em-inicio .ppn-app-corpo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; align-items: start; }
 .ppn-app.em-inicio .ppn-app-corpo > * { grid-column: 1 / -1; }
