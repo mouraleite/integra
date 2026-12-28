@@ -155,9 +155,11 @@
       }
     } catch (e) { console.error('Configurações de Projetos: falha ao ler os municípios', e); }
     for (const i of itens || []) if (i.municipio && i.municipio !== TODOS && !contagem.has(norm(i.municipio))) contagem.set(norm(i.municipio), new Map([[i.municipio, 1]]));
-    municipios = [...contagem].map(([k, v]) => ({ id: k, label: [...v].sort((a, b) => b[1] - a[1])[0][0] }))
+    municipios = [...contagem].map(([k, v]) => ({ id: k, label: bonito([...v].sort((a, b) => b[1] - a[1])[0][0]) }))
       .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
   }
+  // Nome todo em minúsculas na Tabela de Projetos (ex.: "pedreira") aparece com as iniciais maiúsculas.
+  const bonito = n => (n === n.toLowerCase() ? n.replace(/(^|\s)(\S)/g, (x, a, b) => a + b.toUpperCase()).replace(/ (Da|De|Do|Das|Dos|E) /g, x => x.toLowerCase()) : n);
   const nomeMun = m => (m === TODOS ? 'Todos os municípios' : (municipios.find(x => x.id === norm(m))?.label || m));
 
   function filtrados() {
