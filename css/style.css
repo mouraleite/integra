@@ -17526,3 +17526,21 @@ button.rel-travado::after { content: " 🔒"; }
 .ficha-sienge-aviso > span { flex: 1; min-width: 0; }
 .ficha-sienge-aviso .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 @media (max-width: 600px) { .ficha-sienge-aviso { flex-wrap: wrap; } }
+
+/* 28/12/2026: aprovação de template: documento anexo e WhatsApp no celular. */
+.cem-extras { display: grid; gap: 14px; margin-top: 16px; }
+.cem-ext-sec { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; background: #fff; }
+.cem-ext-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .86rem; color: #334155; }
+.cem-ext-cab b { color: #105436; }
+.cem-ext-doc { margin-top: 12px; }
+.cem-ext-frame { width: 100%; height: 640px; border: 1px solid #e2e8f0; border-radius: 10px; background: #e5e7eb; }
+.cem-cel { width: 320px; margin: 12px auto 4px; border: 10px solid #111827; border-radius: 34px; overflow: hidden; background: #efe7dd; box-shadow: 0 10px 30px rgba(15,23,42,.18); }
+.cem-cel-topo { display: flex; align-items: center; gap: 10px; background: #075e54; color: #fff; padding: 12px 14px; }
+.cem-cel-topo b { display: block; font-size: .9rem; }
+.cem-cel-topo small { font-size: .7rem; opacity: .8; }
+.cem-cel-av { width: 34px; height: 34px; border-radius: 50%; background: #f37021; display: grid; place-items: center; font-weight: 700; font-size: .78rem; }
+.cem-cel-chat { min-height: 320px; padding: 14px 10px; }
+.cem-cel-bolha { background: #fff; border-radius: 0 10px 10px 10px; padding: 8px 10px 4px; max-width: 92%; box-shadow: 0 1px 1px rgba(0,0,0,.12); font-size: .84rem; color: #111827; line-height: 1.4; }
+.cem-cel-anexo { display: flex; align-items: center; gap: 8px; margin-top: 8px; background: #f3f4f6; border-radius: 8px; padding: 8px; font-size: .76rem; color: #374151; }
+.cem-cel-pdf { background: #dc2626; color: #fff; font-weight: 800; font-size: .62rem; border-radius: 4px; padding: 6px 5px; }
+.cem-cel-hora { display: block; text-align: right; color: #9ca3af; font-size: .66rem; margin-top: 2px; }

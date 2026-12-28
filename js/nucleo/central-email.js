@@ -5061,6 +5061,7 @@ const CentralEmailApp = {
       // Só no pop-up desta abertura (aprovar um fecha e reabre o pop-up com a lista nova).
       const caixa = pop.isConnected ? pop.querySelector("#cem-aprova-previa-" + i) : null;
       if (caixa) caixa.innerHTML = html;
+      if (caixa && cliente) this.extrasPrevia(caixa, t, cliente);
       const ext = pop.isConnected ? pop.querySelector("#cem-aprova-extrato-" + i) : null;
       if (ext && cliente) {
         ext.innerHTML = this.botaoExtrato(cliente);
@@ -5089,6 +5090,86 @@ const CentralEmailApp = {
     if (window.lucide && lucide.createIcons) lucide.createIcons();
     // Um só pendente: já abre.
     if (lista.length === 1) alternar(0);
+  },
+
+  /* 28/12/2026 (pedido do Israel): na aprovação, conferir também o documento anexo (CEC, carta de suspensão ou NEX)
+     e como o WhatsApp da WeSend chega no celular. Tudo só leitura: monta o documento como no envio e troca as variáveis
+     do template da WeSend pelos dados do mesmo cliente da prévia. */
+  extrasPrevia(caixa, t, c) {
+    const tipo = this.ehCec(t) ? "cec" : this.ehSuspensao(t) ? "suspensao" : (t.wesend && t.anexarNex ? "nex" : "");
+    const nomeDoc = { cec: "CEC (Comunicação de Efetivação de Cancelamento)", suspensao: "Carta de suspensão", nex: "Notificação extrajudicial (NEX)" }[tipo];
+    const arq = { cec: "CEC", suspensao: "Carta de suspensão", nex: "NEX" }[tipo];
+    if (!tipo && !t.wesendWhats) return;
+    const box = document.createElement("div");
+    box.className = "cem-extras";
+    box.innerHTML = (tipo ? `<section class="cem-ext-sec"><div class="cem-ext-cab"><span>📎 Anexo do envio: <b>${this.esc(nomeDoc)}</b></span>
+        <button type="button" class="btn btn-outline cem-ext-ver">Ver documento anexo</button></div><div class="cem-ext-doc" hidden></div></section>` : "")
+      + (t.wesendWhats ? `<section class="cem-ext-sec"><div class="cem-ext-cab"><span>📱 WhatsApp WeSend: <b>como chega no celular</b></span></div>
+        <div class="cem-cel"><div class="cem-cel-topo"><span class="cem-cel-av">ML</span><span><b>Moura Leite</b><small>WhatsApp</small></span></div>
+        <div class="cem-cel-chat"><div class="cem-cel-bolha"><div class="cem-cel-txt">Carregando o template da WeSend…</div>${arq ? `<div class="cem-cel-anexo"><span class="cem-cel-pdf">PDF</span><span>${this.esc(arq)} | Título ${this.esc(c.saleId || "")}.pdf</span></div>` : ""}<small class="cem-cel-hora">${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</small></div></div></div></section>` : "");
+    caixa.appendChild(box);
+    const ver = box.querySelector(".cem-ext-ver");
+    if (ver) ver.addEventListener("click", async () => {
+      const alvo = box.querySelector(".cem-ext-doc");
+      if (!alvo.hidden) { alvo.hidden = true; ver.textContent = "Ver documento anexo"; return; }
+      alvo.hidden = false; ver.disabled = true; ver.textContent = "Montando…";
+      alvo.innerHTML = `<p class="cem2-nota">Montando o documento com os dados deste cliente…</p>`;
+      try {
+        let html = "";
+        if (tipo === "suspensao") {
+          if (typeof window.gerarTermoSuspensaoPdf !== "function") throw new Error("gerador da carta de suspensão indisponível");
+          const r = await window.gerarTermoSuspensaoPdf(c.customerId, c.saleId, { returnHtml: true, skipBtn: true });
+          html = r && r.html;
+        } else {
+          if (typeof window.generateSingleNEXHtml !== "function") throw new Error("gerador da NEX/CEC indisponível");
+          try { await this.garantirDatasNex(c); } catch (e) {}
+          html = await window.generateSingleNEXHtml(c.customerId, c.saleId, tipo === "cec" ? "cec" : "nex");
+        }
+        if (!html) throw new Error("o documento não foi montado");
+        alvo.innerHTML = "";
+        const fr = document.createElement("iframe");
+        fr.className = "cem-ext-frame";
+        fr.setAttribute("sandbox", "allow-same-origin");
+        fr.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#e5e7eb;padding:16px;font-family:Arial,sans-serif}.pg{background:#fff;max-width:800px;margin:0 auto;padding:40px 48px;box-shadow:0 2px 10px rgba(0,0,0,.12)}</style></head><body><div class="pg">${html}</div></body></html>`;
+        alvo.appendChild(fr);
+        ver.textContent = "Esconder documento";
+      } catch (e) {
+        alvo.innerHTML = `<p class="cem2-nota" style="color:#b91c1c;">Não consegui montar o documento agora: ${this.esc((e && e.message) || e)}</p>`;
+        ver.textContent = "Ver documento anexo";
+      }
+      ver.disabled = false;
+    });
+    if (t.wesendWhats) this.textoWhatsPrevia(t, c).then((txt) => {
+      const el = box.querySelector(".cem-cel-txt");
+      if (el) el.innerHTML = this.esc(txt).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/_([^_\n]+)_/g, "<i>$1</i>").replace(/\n/g, "<br>");
+    });
+  },
+
+  async textoWhatsPrevia(t, c) {
+    try {
+      if (!this.whatsEd) this.whatsEd = { templates: null, templateId: "", templateNome: "", vars: {} };
+      if (!this.whatsEd.templates) {
+        const r = await this.chamarApi({ wesendWhats: "templates" });
+        if (!r.ok) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+        this.whatsEd.templates = (r.body && r.body.templates) || [];
+      }
+      const w = (this.whatsEd.templates || []).find((x) => String(x.templateId) === String(t.wesendWhatsTemplate));
+      if (!w || !w.layout) return "Template \"" + (t.wesendWhatsTemplateNome || t.wesendWhatsTemplate || "—") + "\" não encontrado entre os aprovados na WeSend.";
+      const ctx = Object.assign({}, this.contextoCliente(c));
+      ctx.titulo = String(c.saleId || ctx.titulo || "");
+      const h = new Date().getHours();
+      ctx.saudacao = h < 12 ? "Bom dia" : (h < 18 ? "Boa tarde" : "Boa noite");
+      const mapa = t.wesendWhatsVars || {};
+      let txt = String(w.layout);
+      Object.keys(mapa).forEach((cod) => {
+        const v = ctx[mapa[cod]] != null ? String(ctx[mapa[cod]]) : "";
+        const e = cod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        txt = txt.replace(new RegExp("\\{\\{\\s*" + e + "\\s*\\}\\}|\\{" + e + "\\}|\\[" + e + "\\]|#" + e + "#", "g"), () => v);
+      });
+      return txt;
+    } catch (e) {
+      return "Não consegui ler o template do WhatsApp na WeSend: " + ((e && e.message) || e);
+    }
   },
 
   async aprovar(id) {
