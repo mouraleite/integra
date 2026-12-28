@@ -13554,6 +13554,12 @@ div.cem-previa { white-space: normal; }
 /* 18/12/2026: velocímetros menores para o relatório caber numa página. */
 .resumo-velocimetro svg { display: block; width: 100%; max-width: 15.5rem; margin: 0 auto; overflow: visible; }
 .resumo-velocimetro .resumo-aviso { margin-top: 0.15rem; font-size: 0.62rem; }
+/* Legenda dos velocímetros (28/12/2026): sempre dentro do quadro, quebrando a linha, com o mesmo espaço (2 linhas)
+   no IDP e no IDT, para os dois quadros ficarem iguais. */
+.resumo-velocimetro .resumo-aviso { line-height: 1.35; min-height: 2.7em; padding-inline: 0.5rem; overflow-wrap: anywhere; white-space: normal; max-width: 100%; box-sizing: border-box; }
+.resumo-velocimetro { min-width: 0; }
+.resumo-velocimetro h3 { overflow-wrap: anywhere; }
+.resumo-velocimetro svg { flex: 0 0 auto; }
 .resumo-scroll { max-height: 24rem; overflow: auto; }
 /* Próximas atividades: sempre com barra de rolagem, acompanha a altura de Previsto x medido. */
 /* A lista não conta na altura da linha: quem manda é Previsto x medido (inteiro); a lista rola por dentro. */
@@ -13584,8 +13590,9 @@ div.cem-previa { white-space: normal; }
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-notas:not([hidden]) { display: contents; }
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:first-child > .resumo-card:first-child { grid-area: gerais; }
   /* IDP e IDT: uma coluna em toda a altura, dividida em duas metades iguais. */
-  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) { grid-area: ind; height: auto; }
-  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card { flex: 1 1 0; min-height: 0; }
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) { grid-area: ind; height: auto; display: grid; grid-template-rows: 1fr 1fr; }
+  /* min-height: auto (28/12/2026): o quadro nunca fica menor que o conteúdo, senão a legenda saía pela borda. */
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card { flex: 1 1 0; min-height: auto; }
   .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card { grid-area: real; height: auto; }
   .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card .resumo-scroll { flex: 1 1 0; contain: size; min-height: 8rem; }
   .resumo-modo-parceiro .resumo-notas > .resumo-card:first-child { grid-area: obs; }
