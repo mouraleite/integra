@@ -185,6 +185,16 @@
   .fn-pago-d{flex:none;display:flex;flex-direction:column;gap:1px;font-size:12px;color:var(--fn-tx,#1c2e24);}
   .fn-pago-d small{display:block;margin:0;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--fn-tm);}
   .fn-pago-d.is-dir{text-align:right;}
+  .fn-pago-d.is-qt b{color:var(--fn-ve);}
+  .fn-pago-bw{flex:1;position:relative;display:flex;flex-direction:column;}
+  .fn-pago .fn-pago-bw .fn-barra.is-grossa{flex:none;height:20px;}
+  .fn-pago-l:has(.fn-pago-bw){align-items:flex-start;}
+  .fn-pago-l:has(.fn-pago-bw) .fn-pago-bw{margin-top:6px;}
+  .fn-pago-m{position:relative;transform:translateX(-50%);width:max-content;max-width:220px;margin-top:4px;text-align:center;font-size:11.5px;color:var(--fn-tx,#1c2e24);line-height:1.25;}
+  .fn-pago-m::before{content:"";display:block;width:0;height:0;margin:0 auto 2px;border:5px solid transparent;border-bottom-color:var(--fn-tm);border-top:0;}
+  .fn-pago-m small{display:block;margin:0;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--fn-tm);}
+  .fn-pago-m span{display:block;font-size:10.5px;color:var(--fn-tm);}
+  .fn-pago-m.is-rd small,.fn-pago-m.is-rd b{color:#b91c1c;}
   .fn-pago .fn-barra.is-grossa{flex:1;height:20px;margin-top:0;}
   .fn-barra.is-grossa>em{top:50%;transform:translateY(-50%);background:none;padding:0;font-size:11px;}
   .fn-barra.is-grossa>em.dentro{color:#fff;}
@@ -282,7 +292,8 @@
   .fn-bol1{display:inline-flex;align-items:center;gap:3px;margin-left:6px;border:1px solid #f37021;background:#fff;color:#c2410c;border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:800;cursor:pointer;vertical-align:middle;}
   .fn-bol1 svg{width:11px;height:11px;}
   .fn-bol1:hover{background:#f37021;color:#fff;}
-  .fn-selbar{position:sticky;bottom:58px;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin-bottom:8px;padding:9px 14px;background:#fff;border:2px solid #f37021;border-radius:12px;box-shadow:0 -2px 14px rgba(243,112,33,.22);}
+  /* 28/12/2026: dentro do extrato, acima da tabela (antes ficava fixa embaixo e cobria a tela ao rolar). */
+  .fn-selbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:0 12px 8px;padding:9px 14px;background:#fff7ed;border:2px solid #f37021;border-radius:12px;}
   .fn-selbar .fn-sel-q{font-size:12px;font-weight:800;color:#9a3412;}
   .fn-selbar .fn-sel-v{display:flex;flex-direction:column;line-height:1.15;}
   .fn-selbar .fn-sel-v b{font-size:18px;color:var(--fn-tx);}
@@ -417,7 +428,6 @@
           <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
-        ${this.htmlSelecao(d)}
         ${this.htmlBarra(d)}
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
@@ -475,7 +485,6 @@
     htmlDados(d) {
       const c = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b>${val ? esc(val) : "<i>no Sienge</i>"}</b></div>`;
       const q = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b class="is-q">${val ? esc(val) : "—"}</b></div>`;
-      const ult = d.ult ? br(d.ult.data) + " (parc. " + d.ult.parc + ")" : "—";
       const k = d.cad || {};
       const sec = (icone, tit, corpo, id) => `<details class="fn-sec"${this.secAberta(id) ? " open" : ""} ontoggle="FichaNova.secGravar('${id}', this.open)"><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
       return `<div class="fn-card">
@@ -485,8 +494,7 @@
           ${c("Empreendimento", [d.cc, d.empreendimento].filter(Boolean).join(" - "), true)}
           ${c("Unidade", d.unidade)}${c("Área", d.area)}
           ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
-          ${c("Data da venda", d.venda)}${c("Data da quitação", d.quitado && d.ult ? br(d.ult.data) : "—")}
-          ${c("Data do distrato", d.distr && d.ult ? br(d.ult.data) : "—")}${c("Último pagamento", ult)}
+          ${/* 28/12/2026: venda, quitação, distrato e último pagamento foram para a barra "Já pago". */""}
           ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`, "unidade")}
         ${sec("phone", "Contato", `${q("Telefone", (k.telefones || []).slice(0, 2).join(" · "), true)}${q("E-mail", k.email, true)}`, "contato")}
         ${sec("user", "Pessoal", `${q("CPF/CNPJ", k.cpf)}${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
@@ -508,6 +516,11 @@
       const kq = { pagas: K.kpiQtdPagas != null ? K.kpiQtdPagas : d.pagas.length, vencidas: K.kpiQtdVencidas != null ? K.kpiQtdVencidas : d.vencidas.length,
         aVencer: K.kpiQtdAVencer != null ? K.kpiQtdAVencer : d.aVencer.length, total: K.kpiTotalQtd != null ? K.kpiTotalQtd : total };
       const pctValor = Number(d.valorTotal) > 0 ? (Number(d.valorPago) || 0) / Number(d.valorTotal) * 100 : pct;
+      // 28/12/2026 (pedido do Israel): debaixo do % pago, o último pagamento ou o distrato (até onde ele pagou).
+      const pos = Math.max(8, Math.min(92, pctValor));
+      const marco = d.distr && d.ult
+        ? `<div class="fn-pago-m is-rd" style="left:${pos.toFixed(1)}%"><small>Distrato</small><b>${esc(br(d.ult.data))}</b><span>pagou ${Math.round(pctValor)}% antes de distratar</span></div>`
+        : d.ult && !d.quitado ? `<div class="fn-pago-m" style="left:${pos.toFixed(1)}%"><small>Último pagamento</small><b>${esc(br(d.ult.data))} (parc. ${esc(d.ult.parc)})</b></div>` : "";
       return `<div class="fn-card">
         <div class="fn-meio is-pago">
           <div class="fn-cards4">
@@ -520,8 +533,12 @@
             <div class="fn-pago-t"><span>JÁ PAGO</span></div>
             <div class="fn-pago-l">
               <div class="fn-pago-d"><small>Emissão do contrato</small><b>${d.emissao ? esc(d.emissao) : "—"}</b></div>
-              <div class="fn-barra is-grossa" title="R$ ${esc(num(d.valorPago))} de R$ ${esc(num(d.valorTotal))}"><i style="width:${Math.min(100, pctValor).toFixed(1)}%"></i><em class="${pctValor >= 12 ? "dentro" : "fora"}" style="${pctValor >= 12 ? "right:calc(" + (100 - Math.min(100, pctValor)).toFixed(1) + "% + 8px)" : "left:calc(" + Math.max(0, pctValor).toFixed(1) + "% + 6px)"}">${Math.round(pctValor)}%</em></div>
-              <div class="fn-pago-d is-dir"><small>Última parcela</small><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>
+              <div class="fn-pago-bw">
+                <div class="fn-barra is-grossa" title="R$ ${esc(num(d.valorPago))} de R$ ${esc(num(d.valorTotal))}"><i style="width:${Math.min(100, pctValor).toFixed(1)}%"></i><em class="${pctValor >= 12 ? "dentro" : "fora"}" style="${pctValor >= 12 ? "right:calc(" + (100 - Math.min(100, pctValor)).toFixed(1) + "% + 8px)" : "left:calc(" + Math.max(0, pctValor).toFixed(1) + "% + 6px)"}">${Math.round(pctValor)}%</em></div>
+                ${marco}
+              </div>
+              ${d.quitado && d.ult ? `<div class="fn-pago-d is-dir is-qt"><small>Quitação</small><b>${esc(br(d.ult.data))}</b></div>`
+                : `<div class="fn-pago-d is-dir"><small>Última parcela</small><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>`}
             </div>
             <div class="fn-pago-q">${d.pagas.length} ${d.pagas.length === 1 ? "parcela paga" : "parcelas pagas"} de ${total}</div>
           </div>
@@ -709,6 +726,7 @@
           <button type="button" class="fn-chip"${pMes ? ` onclick="window.boletoParcelaDoMes && boletoParcelaDoMes()" title="Parcela ${esc(pMes.installmentNumber || "")} · vence ${esc(br(pMes.dueDate))}"` : ` disabled title="Sem parcela em aberto vencendo neste mês"`}>Boleto do mês</button>
           <button type="button" class="fn-chip" onclick="FichaNova.acao('extrato')">Extrato completo</button>
         </div>
+        ${this.htmlSelecao(d)}
         <div class="fn-ext"><table class="cc-table">
           <thead><tr><th>${selVis.length ? `<input type="checkbox" class="fn-ck" title="Marcar todas as vencidas" aria-label="Marcar todas as vencidas"${todasSel ? " checked" : ""} onclick="FichaNova.marcarTodas(this.checked)">` : ""}</th><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
           <tbody>${tr || `<tr><td colspan="${nCol}" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
