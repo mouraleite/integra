@@ -1425,7 +1425,7 @@
     else {
       const nf = d.filtro && d.filtro.length ? ` · ${d.filtro.length} de ${(d.empreendimentos || []).length} empreendimentos` : "";
       // 12/12/2026: uma linha só (posição + atualizar); o filtro de empreendimentos aparece só na lista de tópicos.
-      corpo = `<div class="pc-linha"><span>${est.opts.simular ? "" : esc(d.parceria.nome) + " · "}${d.posicaoEm ? "posição de " + dataBr(d.posicaoEm) : ""}${est.aba !== "inicio" ? nf : ""}</span><button type="button" id="pc-atualizar" aria-label="Atualizar">${atual.carregando ? "…" : "↻"}</button></div>
+      corpo = `<div class="pc-linha"><span>${est.sel === "demo" ? `<b class="selo" style="background:#fef3c7;color:#92400e;margin-right:6px">Demonstração · dados fictícios</b>` : ""}${est.opts.simular ? "" : esc(d.parceria.nome) + " · "}${d.posicaoEm ? "posição de " + dataBr(d.posicaoEm) : ""}${est.aba !== "inicio" ? nf : ""}</span><button type="button" id="pc-atualizar" aria-label="Atualizar">${atual.carregando ? "…" : "↻"}</button></div>
         ${est.aba === "inicio" ? htmlFiltroEmps(d) : ""}
         ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
         ${est.aba === "inicio" ? htmlInicio(d) : htmlTopico(d)}`;

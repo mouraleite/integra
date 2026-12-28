@@ -592,6 +592,14 @@ const ConfigUsersApp = {
             { id: "pub_engenharia", label: "Publicar · Engenharia (pasta 06)", permBase: "sub_parc_portal_pub_engenharia" },
             { id: "pub_gerente", label: "Publicar · Gerente de conta (pasta 07)", permBase: "sub_parc_portal_pub_gerente" }
           ]
+        },
+        {
+          // 28/12/2026: só a parceria fictícia no app (Parceiros), para apresentar o portal sem dado real.
+          // Sozinha, não abre nenhuma parceria real (api/_lib/parceiro.js quemPode).
+          name: "Parceiro de demonstração", key: "sub_parc_demo",
+          actions: [
+            { id: "demo", label: "Ver o parceiro de demonstração no app (só dados fictícios)", permBase: "sub_parc_demo_app" }
+          ]
         }
       ]
     },

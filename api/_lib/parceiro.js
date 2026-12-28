@@ -15,6 +15,8 @@ const { verificarTokenParceiro, cadastrosAtivos, acessoPermitidoNaFaseDeTeste } 
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const core = require("../../lib/parceiro-core");
 const REL = require("../../lib/parceiro-relatorios");
+// 28/12/2026: parceria de demonstração (só dados fictícios), para o gerente de novos negócios mostrar o portal.
+const DEMO = require("../../lib/parceiro-demo");
 
 const SIENGE_BASE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const CACHE_MS = 30 * 60 * 1000;
@@ -60,11 +62,15 @@ async function quemPode(login) {
     if (!perfis.length) return null;
     const r = await db.from("perfis").select("permissoes").in("nome", perfis);
     if (r.error) throw r.error;
-    const pode = (r.data || []).some((p) => {
-      const perms = (p && p.permissoes) || {};
-      return perms.mod_parceiros === true || Object.keys(perms).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true);
-    });
-    return pode ? { tipo: "interno", admin: false, parcerias: "todas" } : null;
+    const perms = Object.assign({}, ...(r.data || []).map((p) => {
+      const o = {}; const pp = (p && p.permissoes) || {}; Object.keys(pp).forEach((k) => { if (pp[k] === true) o[k] = true; }); return o;
+    }));
+    const tem = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0);
+    // 28/12/2026: quem tem só a permissão de demonstração vê só a parceria fictícia, mesmo que a tela de perfis
+    // tenha ligado o módulo Parceiros junto (mod_parceiros). Parcerias reais pedem uma permissão real do portal.
+    const real = tem("sub_parc_portal_") || perms.sub_fin_pc === true || tem("sub_fin_cp_prestacao_") || tem("sub_fin_cp_parametrizacao_parceiro_");
+    if (tem("sub_parc_demo") && !real) return { tipo: "interno", admin: false, parcerias: [DEMO.ID] };
+    return perms.mod_parceiros === true || tem("sub_parc_portal_") ? { tipo: "interno", admin: false, parcerias: "todas" } : null;
   }
   const r = await db.from("parceiros_acesso").select("parceria_id").eq("email", email).eq("ativo", true);
   if (r.error) throw r.error;
@@ -73,6 +79,12 @@ async function quemPode(login) {
 }
 
 async function lerParcerias(ids) {
+  const querDemo = !Array.isArray(ids) || ids.map(String).indexOf(DEMO.ID) >= 0;
+  const reais = Array.isArray(ids) ? ids.map(String).filter((x) => x !== DEMO.ID) : null;
+  const lista = reais && !reais.length ? [] : await lerParceriasBanco(reais);
+  return querDemo ? lista.concat([DEMO.parceria()]) : lista;
+}
+async function lerParceriasBanco(ids) {
   let q = supabaseAdmin().from("parcerias").select("id, company_id, company_name, partner_name, kind, obra_code, obras, cost_centers, ordem, socios").order("ordem");
   if (Array.isArray(ids)) q = q.in("id", ids);
   const r = await q;
@@ -105,6 +117,7 @@ async function paginasSienge(base) {
 }
 
 async function lerLotes(ids) {
+  if (DEMO.soDemo(ids)) return DEMO.lotes(hojeSP());
   const out = [];
   for (const id of ids) {
     for (let de = 0; de < 50000; de += 1000) {
@@ -130,6 +143,7 @@ const empDoContrato = (c) => {
 /* 13/12/2026: todos os contratos de venda gravados no batimento (desde 2023), para a data da venda e o plano de
    cada lote. Só os campos usados; nada do comprador sai daqui. */
 async function lerContratosVenda(emps) {
+  if (DEMO.soDemo(emps)) return DEMO.contratosVenda(hojeSP());
   const set = new Set(emps.map(String));
   const r = await supabaseAdmin().from("comercial_batimento").select("id, vendas").like("id", "____-__");
   if (r.error) throw r.error;
@@ -141,6 +155,7 @@ async function lerContratosVenda(emps) {
 }
 
 async function lerVendasDistratos(emps, hoje) {
+  if (DEMO.soDemo(emps)) return DEMO.vendasDistratos(hoje);
   const set = new Set(emps.map(String));
   const ano = Number(hoje.slice(0, 4));
   const vendas = [], distratos = [];
@@ -194,6 +209,10 @@ async function lerVendasDistratos(emps, hoje) {
 /** Obras dos centros da parceria: acompanhamento (datas) + último RAO (avanço físico). Sem custos. */
 async function lerObras(ids, hoje) {
   if (!ids.length) return [];
+  if (DEMO.soDemo(ids)) {
+    const o = DEMO.obraLinhas(hoje);
+    return core.resumoObras(o.acomps, o.raos, hoje).map((x) => Object.assign(x, { etapas: DEMO.etapas() }));
+  }
   const sb = supabaseAdmin();
   const [a, r] = await Promise.all([
     sb.from("engenharia_acompanhamento").select("id, nome, infra, lazer, cliente, lo").in("id", ids),
@@ -245,7 +264,9 @@ async function montarResumo(parceria, hoje, filtro) {
   try { obras = await lerObras(centros.map((c) => c.id), hoje); } catch (e) { console.warn("[parceiro] obras: " + (e && e.message)); }
   if (sel) obras = obras.filter((o) => sel.some((id) => String(o.id) === id || String(o.id).slice(0, 3) === id.slice(0, 3)));
   let verbas = { mkt: null, comercial: null };
-  try {
+  const demo = parceria.id === DEMO.ID;
+  if (demo) verbas = core.verbasParceria(DEMO.verbaMkt(hoje), DEMO.verbaCom(hoje), emps);
+  else try {
     const r = await supabaseAdmin().from("configuracoes").select("chave, valor").in("chave", ["marketing/budget_celular", "comercial/budget_celular"]);
     if (r.error) throw r.error;
     const doc = (k) => ((r.data || []).find((x) => x.chave === k) || {}).valor || null;
@@ -253,7 +274,8 @@ async function montarResumo(parceria, hoje, filtro) {
   } catch (e) { console.warn("[parceiro] verbas: " + (e && e.message)); }
   // 13/12/2026: carteira a vencer mês a mês da conferência do estoque com o Sienge (todas as parcelas reais).
   let carteira = {};
-  try {
+  if (demo) carteira = DEMO.carteira(hoje);
+  else try {
     const r = await supabaseAdmin().from("estoque_comercial_controle").select("dados").eq("id", "_conferencia_geral").maybeSingle();
     if (r.error) throw r.error;
     const set = new Set(emps.map(String));
@@ -329,6 +351,7 @@ const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10
 const listaEmails = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(/[,;\s]+/)).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean))];
 
 async function lerLotesRel(ids) {
+  if (DEMO.soDemo(ids)) return DEMO.lotesRel(hojeSP());
   const out = [];
   for (const id of ids) {
     for (let de = 0; de < 50000; de += 1000) {
@@ -353,6 +376,7 @@ async function lerLotesRel(ids) {
   return out;
 }
 async function lerCcRows(parceria) {
+  if (parceria && parceria.id === DEMO.ID) return DEMO.ccRows();
   const ids = core.centrosDaParceria(parceria).map((c) => c.id);
   if (!ids.length) return [];
   const r = await supabaseAdmin().from("centros_custo").select("id, perc_ml, perc_terrenista, tipo_cc").in("id", ids);
@@ -380,6 +404,7 @@ async function previaMensal(p, hoje, filtro, visaoId) {
 /* 15/12/2026: despesas pagas nos centros de custo da parceria (base do Controle financeiro até o último mês gravado;
    depois, Sienge direto por centro de custo, com tempo limite e aviso de parcial). */
 async function lerDespesas(ccs, de, ate) {
+  if (DEMO.soDemo(ccs)) return { bills: DEMO.despesas(hojeSP()), aviso: "" };
   const G = require("./pergunte-gastos");
   const prazo = Date.now() + 30000;
   const cat = await G.catalogo();
@@ -449,7 +474,7 @@ async function gerarRelatorio(p, o, hoje) {
     const emps = core.centrosDaParceria(p).map((c) => String(c.id));
     const sel = core.filtrarEmps(emps, filtro);
     const ccs = sel || emps;
-    const visoes = await lerVisoesDfc();
+    const visoes = p.id === DEMO.ID ? DEMO.visoesDfc() : await lerVisoesDfc();
     const liberados = gruposLiberados(visoes, o.ocultos).map((g) => g.id);
     const pedidos = (Array.isArray(o.grupos) ? o.grupos : []).filter((g) => liberados.indexOf(g) >= 0);
     const grupos = pedidos.length ? pedidos : liberados;
@@ -564,6 +589,17 @@ module.exports = async function handler(req, res) {
   if (parametros(req).get("acao") === "rel-rotina") {
     try { return await rotinaRelatorios(req, res); } catch (e) { console.error("[parceiro] rotina: " + (e && e.message)); return responder(res, 500, { error: "Falha na rotina." }); }
   }
+  // 28/12/2026: PDF de exemplo da demonstração (só texto fictício, nenhum dado real): abre direto numa aba.
+  if (parametros(req).get("acao") === "demo-pdf") {
+    const d = DEMO.documentoPorId(parametros(req).get("id"), hojeSP());
+    if (!d) return responder(res, 404, { error: "Documento não encontrado." });
+    const buf = DEMO.pdfExemplo(d.documento + (d.competencia ? " · " + d.competencia.split("-").reverse().join("/") : ""));
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", "inline; filename=\"" + d.arquivo_nome.replace(/[^\w .-]/g, "") + "\"");
+    res.setHeader("Cache-Control", "no-store");
+    return res.end(buf);
+  }
   const login = await verificarTokenParceiro(req);
   if (!login.ok) {
     console.warn("[parceiro] " + JSON.stringify({ motivo: login.motivo, email: login.email || "" }));
@@ -585,7 +621,7 @@ module.exports = async function handler(req, res) {
       const lista = await lerParcerias(pode.parcerias === "todas" ? null : pode.parcerias);
       return responder(res, 200, {
         email: login.email, tipo: pode.tipo, admin: pode.admin,
-        parcerias: lista.map((p) => ({ id: p.id, nome: core.nomeParceria(p), empresa: p.company_name || "", tipo: p.kind || "" }))
+        parcerias: lista.map((p) => Object.assign({ id: p.id, nome: core.nomeParceria(p), empresa: p.company_name || "", tipo: p.kind || "" }, p.demo ? { demo: true } : {}))
       });
     }
     // 13/12/2026: nota (anexo do título no Sienge) de um pagamento da verba de marketing/comercial da parceria.
@@ -594,6 +630,7 @@ module.exports = async function handler(req, res) {
       const id = String(q.get("parceria") || ""), titulo = String(q.get("titulo") || "").replace(/\D/g, "");
       if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
       if (!titulo) return responder(res, 400, { error: "Título inválido." });
+      if (id === DEMO.ID) return responder(res, 200, { arquivos: [{ nome: "Nota " + titulo + " (exemplo).pdf", tipo: "application/pdf", b64: DEMO.pdfExemplo("Nota fiscal " + titulo + " (exemplo)").toString("base64") }] });
       let dados = (cache.get(id + "|") || {}).dados;
       if (!dados) {
         const [p] = await lerParcerias([id]);
@@ -660,6 +697,7 @@ module.exports = async function handler(req, res) {
         return responder(res, 200, { ok: true });
       }
       if (!liberada(id)) return responder(res, 403, { error: "Parceria não liberada para você." });
+      if (id === DEMO.ID && (acao === "rel-enviar" || acao === "rel-agendar")) return responder(res, 400, { error: "Na demonstração o envio por e-mail e o agendamento ficam desligados. O download funciona normalmente." });
       if (ehParceiro) {
         let oc = [];
         try { oc = (await lerVisibilidade())[id] || []; } catch (e) {}
@@ -674,7 +712,7 @@ module.exports = async function handler(req, res) {
       if (acao === "rel-grupos") {
         let oc = [];
         if (ehParceiro) { try { oc = (await lerVisibilidade())[id] || []; } catch (e) {} }
-        return responder(res, 200, { grupos: gruposLiberados(await lerVisoesDfc(), oc), limite: REL.limiteFechado(hoje) });
+        return responder(res, 200, { grupos: gruposLiberados(id === DEMO.ID ? DEMO.visoesDfc() : await lerVisoesDfc(), oc), limite: REL.limiteFechado(hoje) });
       }
       if (acao === "rel-previa") {
         const pr = await previaMensal(p, hoje, filtroDe(q.get("emps")), String(q.get("visao") || ""));
@@ -725,6 +763,7 @@ module.exports = async function handler(req, res) {
       if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
       const interno = pode.tipo === "interno";
       const socioId = interno ? "" : await socioDoEmail(login.email, id);
+      if (id === DEMO.ID) return responder(res, 200, core.montarDfc(DEMO.dfc(hojeSP()), socioId, interno));
       const pref = "parceiros/dfc_" + id.replace(/[%_]/g, "\\$&") + "\\_";
       const r = await supabaseAdmin().from("configuracoes").select("chave, valor").like("chave", pref + "%").limit(240);
       if (r.error) throw r.error;
@@ -736,6 +775,12 @@ module.exports = async function handler(req, res) {
       const db = supabaseAdmin();
       const interno = pode.tipo === "interno";
       const socioId = interno ? "" : await socioDoEmail(login.email, id);
+      if (id === DEMO.ID) {
+        if (acao === "documentos") return responder(res, 200, { pastas: core.bibliotecaParceria(require("../../lib/portal-pastas").PASTAS, DEMO.documentos(hojeSP()), socioId, interno) });
+        const dd = DEMO.documentoPorId(q.get("id"), hojeSP());
+        if (!dd) return responder(res, 404, { error: "Documento não encontrado." });
+        return responder(res, 200, { url: "/api/parceiro?acao=demo-pdf&id=" + encodeURIComponent(dd.id), nome: dd.arquivo_nome });
+      }
       if (acao === "documentos") {
         const r = await db.from("portal_documentos").select("id, pasta, documento, competencia, versao, chave_doc, visibilidade, socio_id, socio_nome, arquivo_nome, tamanho, publicado_em, observacao").eq("parceria_id", id).limit(2000);
         if (r.error) throw r.error;
@@ -759,6 +804,7 @@ module.exports = async function handler(req, res) {
       const b = await lerCorpo(req);
       const email = String(b.email || "").toLowerCase().trim(), id = String(b.parceria || ""), socio = String(b.socio || "");
       if (!emailOk(email) || !id) return responder(res, 400, { error: "Informe o e-mail e a parceria." });
+      if (id === DEMO.ID) return responder(res, 400, { error: "Na demonstração isso não é gravado." });
       const [pp] = await lerParcerias([id]);
       if (!pp) return responder(res, 404, { error: "Parceria não encontrada." });
       if (socio && !(Array.isArray(pp.socios) ? pp.socios : []).some((x) => String(x && x.id) === socio)) return responder(res, 400, { error: "Sócio não é desta parceria." });
@@ -780,6 +826,7 @@ module.exports = async function handler(req, res) {
       if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
       const b = await lerCorpo(req);
       const id = String(b.parceria || "");
+      if (id === DEMO.ID) return responder(res, 400, { error: "Na demonstração isso não é gravado." });
       if (!id || !(await lerParcerias([id])).length) return responder(res, 404, { error: "Parceria não encontrada." });
       const ocultos = [...new Set((Array.isArray(b.ocultos) ? b.ocultos : []).map(String).filter((x) => TOPICOS_OCULTAVEIS.includes(x)))];
       const vis = await lerVisibilidade();
@@ -806,6 +853,7 @@ module.exports = async function handler(req, res) {
         const id = String(b.parceria || "");
         const ativo = b.ativo !== false;
         if (!emailOk(email) || !id) return responder(res, 400, { error: "Informe um e-mail válido e a parceria." });
+        if (id === DEMO.ID) return responder(res, 400, { error: "A demonstração não recebe acesso de parceiro: libere a permissão no perfil do usuário interno." });
         if (/@mouraleite\.com(\.br)?$/.test(email)) return responder(res, 400, { error: "E-mail da Moura Leite não precisa de acesso de parceiro: use o perfil no Integra." });
         const [p] = await lerParcerias([id]);
         if (!p) return responder(res, 404, { error: "Parceria não encontrada." });

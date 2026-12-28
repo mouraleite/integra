@@ -72,7 +72,7 @@
     // 10/12/2026: resumo da parceria (vendas, distratos, estoque, recebíveis, inadimplência). Interno: menu Parceiros.
     // O próprio parceiro (e-mail de fora) entra só aqui, pelo /api/parceiro (modo parceiro, abaixo).
     { id: "parceiros", nome: "Parceiros", icone: "🤝", texto: "Vendas, estoque, recebíveis e inadimplência de cada parceria",
-      pode: (u, perms) => perms.mod_parceiros === true || Object.keys(perms || {}).some((k) => k.indexOf("sub_parc_portal_") === 0 && perms[k] === true) }
+      pode: (u, perms) => perms.mod_parceiros === true || Object.keys(perms || {}).some((k) => (k.indexOf("sub_parc_portal_") === 0 || k.indexOf("sub_parc_demo") === 0) && perms[k] === true) }
   ];
   // 10/12/2026: telas consultam permissões finas (ex.: liberar caução) e quem está usando.
   window.IntegraCelular = {
