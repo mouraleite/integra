@@ -36042,19 +36042,19 @@ window.generateDemonstrativoDistratoPDF = function() {
   const pageTitle = String(window.nomeArquivoDemonstrativoDistrato()).replace(/\.pdf$/i, "");
   
   const docHtml = `
-    <div style="text-align: center; margin-bottom: 2rem;">
+    <div style="text-align: center; margin-bottom: 1rem;">
       <h2 style="font-family:Arial,Helvetica,sans-serif; color: #000; font-size: 16pt; font-weight: bold; margin-bottom: 5px;">DEMONSTRATIVO DE C\u00C1LCULO DE DISTRATO</h2>
       <h3 style="font-size: 12pt; color: #333; margin: 0;">${companyName}</h3>
       <div style="font-size: 11pt; color: #333; font-weight: bold; margin-top: 5px;">${enterpriseName}</div>
       <div style="font-size: 10pt; color: #666; margin-top: 5px;">Gerado em: ${dataGeracao}</div>
     </div>
 
-    <div style="margin-bottom: 1.5rem; font-size: 11pt; padding: 10px 0; border-top: 1px solid #000; border-bottom: 1px solid #000;">
+    <div style="margin-bottom: 0.8rem; font-size: 11pt; padding: 6px 0; border-top: 1px solid #000; border-bottom: 1px solid #000;">
       <strong>Cliente:</strong> ${txt(g_distCustomer.name)} (CPF/CNPJ: ${g_distCustomer.cpfCnpj})<br>
       <strong>Unidade:</strong> ${cleanUnitId}
     </div>
     
-    <div style="margin-bottom: 2rem;">
+    <div style="margin-bottom: 1rem;">
       <h4 style="color: #000; margin: 0 0 10px 0; font-weight: bold; font-size: 12pt;">RESUMO DO CONTRATO</h4>
       <table style="width: 100%; border-collapse: collapse; font-size: 11pt;">
         <tr style="background-color: #f1f5f9;">
@@ -36062,17 +36062,17 @@ window.generateDemonstrativoDistratoPDF = function() {
           <td style="padding: 8px 5px; text-align: right; border-bottom: 1px solid #ddd; border-top: 1px solid #000; font-weight: bold;">${contractValStr} <span style="font-weight:normal; color:#555; margin-left: 8px;">| ${totalQty} parcelas</span></td>
         </tr>
         <tr>
-          <td style="padding: 5px 0; border-bottom: 1px solid #ddd;">Recebido:</td>
-          <td style="padding: 5px 0; text-align: right; border-bottom: 1px solid #ddd;">${brl(results.totalPaid)} <span style="font-weight:normal; color:#555; margin-left: 8px;">| ${paidQty} parcelas</span></td>
+          <td style="padding: 4px 0; border-bottom: 1px solid #ddd;">Recebido:</td>
+          <td style="padding: 4px 0; text-align: right; border-bottom: 1px solid #ddd;">${brl(results.totalPaid)} <span style="font-weight:normal; color:#555; margin-left: 8px;">| ${paidQty} parcelas</span></td>
         </tr>
         <tr>
-          <td style="padding: 5px 0; border-bottom: 1px solid #ddd;">A Receber:</td>
-          <td style="padding: 5px 0; text-align: right; border-bottom: 1px solid #ddd;">${unpaidTotalStr} <span style="font-weight:normal; color:#555; margin-left: 8px;">| ${unpaidQty} parcelas</span></td>
+          <td style="padding: 4px 0; border-bottom: 1px solid #ddd;">A Receber:</td>
+          <td style="padding: 4px 0; text-align: right; border-bottom: 1px solid #ddd;">${unpaidTotalStr} <span style="font-weight:normal; color:#555; margin-left: 8px;">| ${unpaidQty} parcelas</span></td>
         </tr>
       </table>
     </div>
 
-    <div style="margin-bottom: 2rem;">
+    <div style="margin-bottom: 1rem;">
       <h4 style="color: #000; margin: 0 0 10px 0; font-weight: bold; font-size: 12pt;">C\u00C1LCULO DE DISTRATO</h4>
       <table style="width: 100%; border-collapse: collapse; font-size: 11pt;">
         <tr style="background-color: #f1f5f9;">
@@ -36080,62 +36080,62 @@ window.generateDemonstrativoDistratoPDF = function() {
           <td style="padding: 8px 5px; text-align: right; border-bottom: 1px solid #000; border-top: 1px solid #000; font-weight: bold;">${brl(results.totalPaid)}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">Multa por Rescisão (10%):</td>
-          <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.penalty)}</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">Multa por Rescisão (10%):</td>
+          <td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.penalty)}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">Fruição (0,75%):</td>
-          <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.fruition)}</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">Fruição (0,75%):</td>
+          <td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.fruition)}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">Homologação do Acordo:</td>
-          <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.homolog)}</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">Homologação do Acordo:</td>
+          <td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.homolog)}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">Comissão:</td>
-          <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.comissao)}</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">Comissão:</td>
+          <td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.comissao)}</td>
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">IPTU:</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">IPTU:</td>
           ${(results.extraDebits && results.extraDebits.iptuDispensado)
-            ? '<td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #166534; font-weight: 700;">Dispensado</td>'
-            : `<td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.iptu)}</td>`}
+            ? '<td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #166534; font-weight: 700;">Dispensado</td>'
+            : `<td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.iptu)}</td>`}
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">\u00C1gua:</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">\u00C1gua:</td>
           ${(results.extraDebits && results.extraDebits.utilidadesDispensadas)
-            ? '<td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #166534; font-weight: 700;">Dispensado</td>'
-            : `<td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.agua)}</td>`}
+            ? '<td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #166534; font-weight: 700;">Dispensado</td>'
+            : `<td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.agua)}</td>`}
         </tr>
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">Energia (Luz):</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">Energia (Luz):</td>
           ${(results.extraDebits && results.extraDebits.utilidadesDispensadas)
-            ? '<td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #166534; font-weight: 700;">Dispensado</td>'
-            : `<td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.luz)}</td>`}
+            ? '<td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #166534; font-weight: 700;">Dispensado</td>'
+            : `<td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.luz)}</td>`}
         </tr>
         ${(results.extraDebits && results.extraDebits.taxaAplicavel) ? `<tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #ddd;">Taxa associativa:</td>
-          <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.taxaAssoc)}</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #ddd;">Taxa associativa:</td>
+          <td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #ddd; color: #b91c1c;">- ${brl(results.extraDebits.taxaAssoc)}</td>
         </tr>` : ""}
         <tr>
-          <td style="padding: 5px 5px; border-bottom: 1px solid #000;">Outras despesas:</td>
-          <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #000; color: #b91c1c;">- ${brl(results.extraDebits.outros)}</td>
+          <td style="padding: 4px 5px; border-bottom: 1px solid #000;">Outras despesas:</td>
+          <td style="padding: 4px 5px; text-align: right; border-bottom: 1px solid #000; color: #b91c1c;">- ${brl(results.extraDebits.outros)}</td>
         </tr>
         <tr><td colspan="2" style="padding: 14px 5px 6px; font-weight: bold; font-size: 10pt; color: #105436; text-transform: uppercase; letter-spacing: .5px;">Resultado da restituição</td></tr>
         ${linhasResultado}
       </table>
     </div>
     
-    <div style="margin-top: 2rem; font-size: 10pt; text-align: justify; line-height: 1.5;">
+    <div style="margin-top: 1rem; font-size: 9.5pt; text-align: justify; line-height: 1.35;">
       <h5 style="margin: 0 0 10px 0; font-size: 11pt; font-weight: bold;">Amparo Legal - Lei nº 13.786/2018 (Lei do Distrato) e Lei nº 6.766/79</h5>
-      <p style="margin-top: 0;"><strong>Multa por Rescisão (10%):</strong> Aplicada sobre o valor atualizado do contrato (Art. 32-A, inciso II).</p>
-      <p><strong>Taxa de Fruição (0,75% a.m.):</strong> Aplicada sobre o valor atualizado do contrato, exigível a partir da transmissão da posse (Art. 32-A, inciso I).</p>
-      <p><strong>Débitos de IPTU, Taxas Associativas e Consumo:</strong> Serão descontados os valores devidos e não pagos pelo comprador (Art. 32-A, inciso IV).</p>
-      <p><strong>Comissão de Corretagem:</strong> Desconto de valores referentes à corretagem, se houver (Art. 32-A, inciso V).</p>
-      <p><strong>Prazo de Pagamento:</strong> A restituição ocorrerá em até 12 (doze) parcelas mensais, respeitando os prazos de carência definidos em lei, como 180 dias após o prazo previsto para conclusão das obras ou 12 meses após formalização para obras concluídas (Art. 32-A, Â§ 1º).</p>
+      <p style="margin: 0 0 4px;"><strong>Multa por Rescisão (10%):</strong> Aplicada sobre o valor atualizado do contrato (Art. 32-A, inciso II).</p>
+      <p style="margin: 0 0 4px;"><strong>Taxa de Fruição (0,75% a.m.):</strong> Aplicada sobre o valor atualizado do contrato, exigível a partir da transmissão da posse (Art. 32-A, inciso I).</p>
+      <p style="margin: 0 0 4px;"><strong>Débitos de IPTU, Taxas Associativas e Consumo:</strong> Serão descontados os valores devidos e não pagos pelo comprador (Art. 32-A, inciso IV).</p>
+      <p style="margin: 0 0 4px;"><strong>Comissão de Corretagem:</strong> Desconto de valores referentes à corretagem, se houver (Art. 32-A, inciso V).</p>
+      <p style="margin: 0 0 4px;"><strong>Prazo de Pagamento:</strong> A restituição ocorrerá em até 12 (doze) parcelas mensais, respeitando os prazos de carência definidos em lei, como 180 dias após o prazo previsto para conclusão das obras ou 12 meses após formalização para obras concluídas (Art. 32-A, Â§ 1º).</p>
     </div>
     
-    <p style="text-align: center; margin-top: 3rem; font-size: 9pt; color: #666; font-style: italic;">
+    <p style="text-align: center; margin-top: 0.8rem; font-size: 9pt; color: #666; font-style: italic;">
       * Este é apenas um demonstrativo de cálculo dos valores previstos na Lei do Distrato.<br>Não possui validade como Termo de Rescisão.
     </p>
   `;

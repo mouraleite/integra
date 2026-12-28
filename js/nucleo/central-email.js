@@ -932,6 +932,25 @@ const CentralEmailApp = {
     if (noTexto && typeof this.atualizarPreview === "function" && document.getElementById("cem-previa")) this.atualizarPreview();
   },
 
+  // 28/12/2026 (pedido do Israel): para a frente só pelo Avançar. O clique na etapa só abre a atual
+  // e as que já ficaram verdes (Pronto), ou a seguinte a uma etapa verde já percorrida.
+  podeIrEtapa(aba) {
+    const alvo = this.ABAS_EDITOR.findIndex((a) => a.id === aba);
+    if (alvo < 0) return false;
+    const vis = this.concluidas || {};
+    for (let k = 0; k < alvo; k++) if (!vis[this.ABAS_EDITOR[k].id]) return false;
+    return true;
+  },
+
+  clicarEtapa(aba) {
+    if (aba === this.abaEd) return;
+    if (!this.podeIrEtapa(aba)) {
+      this.aviso("Use o botão Avançar para seguir para a próxima etapa.");
+      return;
+    }
+    this.abaEditor(aba);
+  },
+
   andarEtapa(passo) {
     const i = this.ABAS_EDITOR.findIndex((a) => a.id === this.abaEd);
     // Só fica "Pronto" a etapa de onde a pessoa clicou em Avançar.
@@ -977,6 +996,7 @@ const CentralEmailApp = {
       const pronto = !pend && !!vis[id];
       b.classList.toggle("tem-pend", pend);
       b.classList.toggle("is-pronto", pronto);
+      b.classList.toggle("is-bloq", !atual && !this.podeIrEtapa(id));
       const est = b.querySelector(".cem3-aba-est");
       if (est) est.textContent = pend ? "Falta preencher" : pronto ? "Pronto" : atual ? "Etapa atual" : "A configurar";
       const n = b.querySelector(".cem3-aba-n");
@@ -2831,7 +2851,7 @@ const CentralEmailApp = {
       </div>
       <div class="cem-body cem2">
         <div class="cem3-abas" role="tablist" aria-label="Etapas do template">
-          ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" data-n="${i + 1}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.abaEditor('${a.id}')"><span class="cem3-aba-n">${i + 1}</span><span class="cem3-aba-txt"><b>${this.esc(a.rotulo)}</b><small class="cem3-aba-est"></small></span></button>`).join("")}
+          ${this.ABAS_EDITOR.map((a, i) => `<button type="button" role="tab" class="cem3-aba${i === 0 ? " is-on" : ""}" data-aba="${a.id}" data-n="${i + 1}" aria-selected="${i === 0 ? "true" : "false"}" onclick="CentralEmailApp.clicarEtapa('${a.id}')"><span class="cem3-aba-n">${i + 1}</span><span class="cem3-aba-txt"><b>${this.esc(a.rotulo)}</b><small class="cem3-aba-est"></small></span></button>`).join("")}
         </div>
         <div class="cem-editor etapa-config${this.varsOcultas() ? " vars-off" : ""}" id="cem-editor">
           <div class="cem-escrever cem-config">

@@ -14042,6 +14042,8 @@ div.cem-previa { white-space: normal; }
 .cem2 .cem3-aba { height: 54px; justify-content: flex-start; gap: 10px; padding: 0 16px; border-radius: 0; border-bottom: 3px solid transparent; border-right: 1px solid #eef2f6; font-size: 0.86rem; white-space: normal; text-align: left; line-height: 1.15; }
 .cem2 .cem3-aba:last-child { border-right: 0; }
 .cem2 .cem3-aba:hover { background: #f8fafc; }
+.cem2 .cem3-aba.is-bloq { cursor: not-allowed; opacity: .6; }
+.cem2 .cem3-aba.is-bloq:hover { background: transparent; }
 .cem2 .cem3-aba.is-on { background: #f0f7f3; box-shadow: none; border-bottom-color: #105436; }
 .cem2 .cem3-aba-n { flex: 0 0 auto; width: 28px; height: 28px; font-size: 0.82rem; }
 .cem2 .cem3-aba .cem3-pend { top: 10px; right: 10px; }
