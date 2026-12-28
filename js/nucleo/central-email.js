@@ -1290,7 +1290,9 @@ const CentralEmailApp = {
   /* ---------- WhatsApp da WeSend no editor ---------- */
   CAMPOS_WHATS: [
     ["primeiro_nome", "Primeiro nome"], ["nome", "Nome completo"], ["unidade", "Unidade"], ["empreendimento", "Empreendimento"],
-    ["cidade", "Cidade"], ["titulo", "Título"], ["vencimento", "Vencimento"], ["texto_abertas", "Parcelas em aberto"], ["saudacao", "Bom dia / Boa tarde"]
+    ["cidade", "Cidade"], ["titulo", "Título"], ["vencimento", "Vencimento"], ["texto_abertas", "Parcelas em aberto"], ["saudacao", "Bom dia / Boa tarde"],
+    ["data_entrega_nex", "NEX recebida em"], ["data_fim_prazo", "Fim do prazo de 30 dias"], ["data_cancelamento", "Data do cancelamento"],
+    ["prazo_dias", "Prazo da cláusula suspensiva (dias)"], ["vencimento_sinal", "Vencimento do sinal"]
   ],
 
   trocarWhats() {

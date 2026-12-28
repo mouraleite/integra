@@ -324,7 +324,7 @@ function money(n) {
   return "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao", "dias_atraso", "data_entrega_nex", "data_fim_prazo", "data_cancelamento"];
+const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao", "dias_atraso", "data_entrega_nex", "data_fim_prazo", "data_cancelamento", "prazo_dias", "vencimento_sinal"];
 const TEXTO_EXTRATO = "Segue em anexo o extrato financeiro atualizado.";
 
 function quadroHtml(parcelas) {
