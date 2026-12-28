@@ -13712,6 +13712,9 @@ div.cem-previa { white-space: normal; }
 #projetos-orcamento-consultar, #projetos-doacao-orcamento-consultar { display: none !important; }
 #tab-projetos-aprovacao .tvig-empty, #tab-projetos-doacao .tvig-empty { margin: 0 0 8px; padding: 0; min-height: 0; background: none; border: 0; box-shadow: none; text-align: left; font-size: .8rem; color: #64748b; }
 #tab-projetos-aprovacao .tvig-empty:empty, #tab-projetos-doacao .tvig-empty:empty { display: none; }
+/* Seta de abrir/fechar grupo nas tabelas do Planejamento: discreta, na cor do padrão. */
+.proj-abrir { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #105436; font-size: .7rem; line-height: 1; cursor: pointer; vertical-align: middle; }
+.proj-abrir:hover { background: #e7f6ee; border-color: #1b8253; }
 .aprov-painel-vazio {
   padding: 2rem 1.25rem;
   text-align: center;

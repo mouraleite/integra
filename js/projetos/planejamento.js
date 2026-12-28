@@ -554,7 +554,7 @@
         if (parent && !parent.toggle) {
           const toggle = document.createElement('button');
           toggle.type = 'button';
-          toggle.className = 'btn btn-secondary btn-sm';
+          toggle.className = 'proj-abrir';
           toggle.style.marginInlineEnd = '0.5rem';
           toggle.addEventListener('click', () => {
             parent.expanded = !parent.expanded;

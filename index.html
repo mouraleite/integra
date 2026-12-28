@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=33274550d3">
+  <link rel="stylesheet" href="css/style.css?v=b9f30ccdf7">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4762,7 +4762,7 @@ Promitente comprador(a)</textarea>
                 <option value="parceiro">Parceiro</option>
               </select>
             </label>
-            <button id="projetos-resumo-pdf" class="btn btn-primary btn-sm" type="button" disabled>Gerar PDF</button>
+            <button id="projetos-resumo-pdf" class="btn btn-primary" type="button" disabled><i data-lucide="file-down" style="width:14px;height:14px;"></i> Gerar PDF</button>
             <span id="projetos-resumo-pdf-info" class="aprov-pesos-info" aria-live="polite"></span>
           </div>
           <p id="projetos-resumo-status" class="tvig-empty" role="status">Selecione um projeto para ver o resumo.</p>
@@ -4861,8 +4861,8 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
             <p id="projetos-planejamento-filtro-status" role="status"></p>
           </div>
           <div id="projetos-planejamento-hierarquia" role="group" aria-label="Níveis do planejamento" hidden>
-            <button type="button" class="btn btn-secondary btn-sm" data-expand="true">Expandir tudo</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-expand="false">Recolher tudo</button>
+            <button type="button" class="btn btn-outline" data-expand="true"><i data-lucide="chevrons-down" style="width:14px;height:14px;"></i> Expandir tudo</button>
+            <button type="button" class="btn btn-outline" data-expand="false"><i data-lucide="chevrons-up" style="width:14px;height:14px;"></i> Recolher tudo</button>
           </div>
           <div id="projetos-planejamento-lista" class="table-container" hidden>
             <h3 class="planejamento-tabela-titulo">Tarefas planejadas</h3>
@@ -4943,7 +4943,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                 <div class="orcamento-etapas-topo">
                   <h3 id="projetos-orcamento-etapas-titulo">Orçado por etapa</h3>
                   <div class="planejamento-gantt-legenda orc-pbi-legenda"><span>Orçado</span><span title="Ainda sem dados">Tendência</span><span title="Ainda sem dados">Comprometido</span></div>
-                  <button id="projetos-orcamento-limpar-etapa" class="btn btn-secondary btn-sm" type="button" hidden>Limpar etapa</button>
+                  <button id="projetos-orcamento-limpar-etapa" class="btn btn-outline" type="button" hidden>Limpar etapa</button>
                 </div>
                 <div class="orc-pbi-colunas-area"><canvas id="projetos-orcamento-colunas" aria-label="Orçado por etapa (clique numa coluna para filtrar a estrutura)"></canvas></div>
               </section>
@@ -5058,7 +5058,7 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                 <option value="parceiro">Parceiro</option>
               </select>
             </label>
-            <button id="projetos-doacao-resumo-pdf" class="btn btn-primary btn-sm" type="button" disabled>Gerar PDF</button>
+            <button id="projetos-doacao-resumo-pdf" class="btn btn-primary" type="button" disabled><i data-lucide="file-down" style="width:14px;height:14px;"></i> Gerar PDF</button>
             <span id="projetos-doacao-resumo-pdf-info" class="aprov-pesos-info" aria-live="polite"></span>
           </div>
           <p id="projetos-doacao-resumo-status" class="tvig-empty" role="status">Selecione um projeto para ver o resumo.</p>
@@ -5159,8 +5159,8 @@ FINANCEIRO = NOTAS PAGAS</p>
             <p id="projetos-doacao-planejamento-filtro-status" role="status"></p>
           </div>
           <div id="projetos-doacao-planejamento-hierarquia" role="group" aria-label="Níveis do planejamento" hidden>
-            <button type="button" class="btn btn-secondary btn-sm" data-expand="true">Expandir tudo</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-expand="false">Recolher tudo</button>
+            <button type="button" class="btn btn-outline" data-expand="true"><i data-lucide="chevrons-down" style="width:14px;height:14px;"></i> Expandir tudo</button>
+            <button type="button" class="btn btn-outline" data-expand="false"><i data-lucide="chevrons-up" style="width:14px;height:14px;"></i> Recolher tudo</button>
           </div>
           <div id="projetos-doacao-planejamento-lista" class="table-container" hidden>
             <h3 class="planejamento-tabela-titulo">Tarefas planejadas</h3>
@@ -5241,7 +5241,7 @@ FINANCEIRO = NOTAS PAGAS</p>
                 <div class="orcamento-etapas-topo">
                   <h3 id="projetos-doacao-orcamento-etapas-titulo">Orçado por etapa</h3>
                   <div class="planejamento-gantt-legenda orc-pbi-legenda"><span>Orçado</span><span title="Ainda sem dados">Tendência</span><span title="Ainda sem dados">Comprometido</span></div>
-                  <button id="projetos-doacao-orcamento-limpar-etapa" class="btn btn-secondary btn-sm" type="button" hidden>Limpar etapa</button>
+                  <button id="projetos-doacao-orcamento-limpar-etapa" class="btn btn-outline" type="button" hidden>Limpar etapa</button>
                 </div>
                 <div class="orc-pbi-colunas-area"><canvas id="projetos-doacao-orcamento-colunas" aria-label="Orçado por etapa (clique numa coluna para filtrar a estrutura)"></canvas></div>
               </section>
@@ -10515,7 +10515,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/projetos/aprovacao-dados.js?v=49b6a61981"></script>
   <script defer src="js/projetos/paineis.js?v=22a00d07bc"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
-  <script defer src="js/projetos/planejamento.js?v=07a4ead5a1"></script>
+  <script defer src="js/projetos/planejamento.js?v=b05920ac8a"></script>
   <script defer src="js/projetos/comprometidos.js?v=8bdc9dd6b8"></script>
   <script defer src="js/projetos/orcamento.js?v=0f8ee924c0"></script>
   <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
