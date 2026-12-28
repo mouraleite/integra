@@ -30,7 +30,9 @@
   function codigo(l) {
     const raw = String(l.commercial_stock || "").trim().toUpperCase();
     const rel = String(l.rel_fin || "").toLowerCase();
-    if (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente") return "V";
+    // 28/12/2026: contrato cancelado (distrato) deixa a marca de quitado antiga; o lote voltou ao estoque.
+    const cancelado = /^cancelad/i.test(String(l.situation || "").trim());
+    if (!cancelado && (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente")) return "V";
     if (raw === "T" || raw === "O") return "V";
     return raw || "?";
   }
@@ -44,7 +46,7 @@
       await pronto();
       const out = [];
       const pagina = (de) => window.sb.from("estoque_comercial")
-        .select("id, enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado, date")
+        .select("id, enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado, situation, date")
         .order("id").range(de, de + 999);
       // Cerca de 12 mil lotes: lê de 4 em 4 páginas em paralelo.
       for (let de = 0, fim = false; !fim && de < 60000; de += 4000) {

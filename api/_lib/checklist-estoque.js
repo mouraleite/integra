@@ -52,7 +52,7 @@ const gravarConfig = (c) => dados().DadosNucleo.gravarConfig(Core.DOC, c, {}, Co
 async function lerLotes(sb) {
   const out = [];
   for (let de = 0; de < 60000; de += 1000) {
-    const r = await sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado").order("id").range(de, de + 999);
+    const r = await sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado, situation").order("id").range(de, de + 999);
     if (r.error) throw new Error(r.error.message);
     out.push(...(r.data || []));
     if (!r.data || r.data.length < 1000) break;
