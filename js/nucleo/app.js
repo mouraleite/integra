@@ -36023,11 +36023,17 @@ window.generateDemonstrativoDistratoPDF = function() {
   const valorNeg = results.refundNet != null ? Number(results.refundNet) : Number(results.baseRefund);
   const ehLei = !results.escolha || results.escolha === "lei" || Math.abs(valorNeg - (Number(results.baseRefund) || 0)) < 0.01;
   const comParcelas = (v) => parcelas > 1 ? `${brl(v)} em ${parcelas} parcelas de ${brl(results.refundInstallment)}` : brl(v);
-  const refundText = results.isPermuta ? brl(results.refundNet) : ehLei ? comParcelas(results.baseRefund) : brl(results.baseRefund);
-  const linhaNegociada = (results.isPermuta || ehLei) ? "" : `<tr style="font-weight: bold; font-size: 12pt; background-color: #fff7ed;">
-          <td style="padding: 12px 5px; border-bottom: 1px solid #000;">Restituição negociada – ${results.escolhaRotulo || "Negociada"} (${pctTxt(results.restitutionPct)} do valor pago)</td>
-          <td style="padding: 12px 5px; text-align: right; color: #000; border-bottom: 1px solid #000;">${comParcelas(valorNeg)}</td>
+  // 28/12/2026 (pedido do Israel): Lei do Distrato e negociação no mesmo formato, lado a lado na leitura:
+  // nome e % do valor pago à esquerda; valor e parcelas à direita. A negociação sai em destaque laranja.
+  const parcTxt = parcelas > 1 ? `em ${parcelas} parcelas de ${brl(results.refundInstallment)}` : "à vista";
+  const linhaRestituicao = (rotulo, sub, valor, subValor, fundo, borda, corValor) => `<tr style="background-color: ${fundo};">
+          <td style="padding: 10px 10px; border-bottom: 1px solid #cbd5e1; border-left: 5px solid ${borda};"><div style="font-weight: bold; font-size: 11.5pt;">${rotulo}</div><div style="font-size: 9pt; color: #475569; margin-top: 2px;">${sub}</div></td>
+          <td style="padding: 10px 10px; text-align: right; border-bottom: 1px solid #cbd5e1; white-space: nowrap;"><div style="font-weight: bold; font-size: 13pt; color: ${corValor};">${valor}</div><div style="font-size: 9pt; color: #475569; margin-top: 2px;">${subValor}</div></td>
         </tr>`;
+  const linhasResultado = results.isPermuta
+    ? linhaRestituicao("Restituição da permuta", "Valor usado na permuta", brl(results.refundNet), "", "#f1f5f9", "#105436", "#000")
+    : linhaRestituicao("Restituição pela Lei do Distrato", `${pctTxt(pctLei)} do valor pago · após multa e despesas`, brl(results.baseRefund), ehLei ? parcTxt : "Referência legal", "#f1f5f9", "#64748b", "#000")
+      + (ehLei ? "" : linhaRestituicao(`Restituição negociada · ${results.escolhaRotulo || "Negociada"}`, `${pctTxt(results.restitutionPct)} do valor pago · diferença de ${valorNeg >= (Number(results.baseRefund) || 0) ? "+" : "−"} ${brl(Math.abs(valorNeg - (Number(results.baseRefund) || 0)))} sobre a Lei`, brl(valorNeg), parcTxt, "#fff7ed", "#f37021", "#c2410c"));
 
   const chaveUnidade = String(g_distSale.unitId || "");
   const idTexto = typeof unit.id === "string" ? unit.id : "";
@@ -36115,11 +36121,8 @@ window.generateDemonstrativoDistratoPDF = function() {
           <td style="padding: 5px 5px; border-bottom: 1px solid #000;">Outras despesas:</td>
           <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #000; color: #b91c1c;">- ${brl(results.extraDebits.outros)}</td>
         </tr>
-        <tr style="font-weight: bold; font-size: 12pt; background-color: #f1f5f9;">
-          <td style="padding: 12px 5px; border-bottom: 1px solid #000;">${results.isPermuta ? "Restituição da permuta" : `Restituição Líquida (Lei do Distrato) – ${pctTxt(pctLei)} do valor pago`}</td>
-          <td style="padding: 12px 5px; text-align: right; color: #000; border-bottom: 1px solid #000;">${refundText}</td>
-        </tr>
-        ${linhaNegociada}
+        <tr><td colspan="2" style="padding: 14px 5px 6px; font-weight: bold; font-size: 10pt; color: #105436; text-transform: uppercase; letter-spacing: .5px;">Resultado da restituição</td></tr>
+        ${linhasResultado}
       </table>
     </div>
     
@@ -36145,6 +36148,12 @@ window.generateDemonstrativoDistratoPDF = function() {
     if (typeof setPdfPrintLogo === "function") setPdfPrintLogo(false);
     content.innerHTML = docHtml;
     overlay.classList.add("active");
+    // 28/12/2026: "Baixar PDF" salva direto em Downloads, como o extrato, com o nome "Demonstrativo de distrato".
+    if (typeof window.pdfOverlayDefinirDownload === "function") {
+      window.pdfOverlayDefinirDownload(() => typeof window.buildFichaPdfFilename === "function"
+        ? window.buildFichaPdfFilename("Demonstrativo de distrato", { titulo: g_distSale.receivableBillId || g_distSale.id || "", nome: (g_distCustomer && g_distCustomer.name) || "Cliente" })
+        : "Demonstrativo de distrato " + (g_distSale.receivableBillId || g_distSale.id || "") + ".pdf");
+    }
     try { if (window.lucide) lucide.createIcons(); } catch (e) {}
     return;
   }
