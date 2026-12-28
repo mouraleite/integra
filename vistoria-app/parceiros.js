@@ -891,10 +891,9 @@
       if (itens.length === 1) { const t = itens[0];
         return `<div class="pc-gr pc-gr2" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" data-pc-aba="${t.id}">
         <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${t.resumo || esc(t.tit)}</small></span><i>›</i></button></div>`; }
-      return `<div class="pc-gr pc-gr2${on ? " on" : ""}" data-pc-gr="${esc(g)}" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" aria-expanded="${on}">
-        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small><em>${itens[0].resumo}</em></span><b class="pc-gr-n">${itens.length}</b><i>›</i></button>
-        <div class="pc-topicos"${on ? "" : " hidden"}>${itens.map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
-        <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div></div>`; }).join("")
+      // 28/12/2026 (pedido do Israel): grupo com vários tópicos também abre direto no primeiro; os demais ficam nas abas do topo.
+      return `<div class="pc-gr pc-gr2" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" data-pc-aba="${itens[0].id}">
+        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small><em>${itens[0].resumo}</em></span><b class="pc-gr-n">${itens.length}</b><i>›</i></button></div>`; }).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
   }
   function htmlTopico(d) {
