@@ -1343,7 +1343,9 @@
           <button type="button" class="btn btn-primary cc-atualizar" onclick="MedirContratoApp.medir()"
             ${pend.length || s.gravando || !pode ? "disabled" : ""}><i data-lucide="${s.gravando ? "loader" : "ruler"}"></i> ${s.gravando ? "Medindo no Sienge…" : (s.substituir ? "Corrigir no Sienge" : "Medir no Sienge")}</button>
           <button type="button" class="btn btn-secondary" onclick="MedirContratoApp.recomecar()"${s.gravando ? " disabled" : ""}>Limpar</button>
-          ${pode ? `<span class="tvm-sem">${this.podeAutorizar() ? "A medição já nasce autorizada e o e-mail vai para o Fiscal." : "A medição fica aguardando a autorização do gestor."}</span>`
+          ${pode ? `<span class="tvm-sem">${(this.podeAutorizar() ? "A medição já nasce autorizada." : "A medição fica aguardando a autorização do gestor.")
+            + (!this._cfgFiscal || !s.arquivos.length ? "" : this.vaiAoFiscal(this._cfgFiscal) ? " Autorizada, vai ao Fiscal (e-mail e Consultar Liberações)."
+              : " Não vai ao Fiscal: não tem " + this.rotulosTipos(this._cfgFiscal.vaiQuandoTiver) + " (aba Configuração).")}</span>`
             : `<span class="ctit-aviso">Você pode conferir, mas medir exige o nível Editar da permissão Título Via Medição.</span>`}
         </div>
       </section>`;
@@ -1389,6 +1391,7 @@
 
     ligar() {
       const s = this.st;
+      if (!this._cfgFiscal && !this._lendoCfg) { this._lendoCfg = true; this.configFiscal().then(() => { this._lendoCfg = false; this.render(); }, () => { this._lendoCfg = false; }); }
       const inp = document.getElementById("mdc-arquivos");
       if (inp) inp.addEventListener("change", () => { if (inp.files && inp.files.length) this.adicionarArquivos(inp.files); inp.value = ""; });
       const drop = document.getElementById("mdc-drop");
