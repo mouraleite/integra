@@ -1399,6 +1399,30 @@ const DocAssinaturaApp = {
     this.pintar();
   },
 
+  // 28/12/2026 (pedido do Israel): uma busca só, por nome do cliente ou número do título.
+  // Com busca, procura também nos finalizados, para achar o documento de qualquer data.
+  setBusca(txt) {
+    this.busca = String(txt || "");
+    clearTimeout(this._buscaT);
+    this._buscaT = setTimeout(() => {
+      const el = document.getElementById("docs-busca");
+      const pos = el ? el.selectionStart : null;
+      this.pintar();
+      const novo = document.getElementById("docs-busca");
+      if (novo) { novo.focus(); if (pos != null) try { novo.setSelectionRange(pos, pos); } catch (e) {} }
+    }, 200);
+  },
+
+  casaBusca(row) {
+    const sem = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const q = sem(this.busca).trim();
+    if (!q) return true;
+    const dig = q.replace(/\D/g, "");
+    if (dig && dig === q.replace(/\s/g, "")) return String((row && row.titulo) || "").replace(/\D/g, "").indexOf(dig) >= 0;
+    const nome = sem((row && row.cliente) || "") + " " + sem(typeof this.nomeExibido === "function" ? this.nomeExibido(row) : "");
+    return q.split(/\s+/).every((p) => nome.indexOf(p) >= 0);
+  },
+
   setFinalizados(on) {
     this.mostrarFinalizados = !!on;
     this.pintar();
@@ -1419,7 +1443,9 @@ const DocAssinaturaApp = {
       // 20/12/2026: documento na Clicksign aparece mesmo já lançado no Sienge: com assinatura em andamento ou com um filtro da Clicksign escolhido.
       const naCs = !!(row && row.clicksign && row.clicksign.envelopeId);
       const csAberta = naCs && !this.csFechado(row.clicksign) && row.clicksign.status !== "canceled" && row.clicksign.status !== "refused";
-      if (row && !this.emAberto(row) && !this.mostrarFinalizados && !this.processadoHoje(row) && !csAberta && !(naCs && this.filtroCs)) return false;
+      const buscando = !!String(this.busca || "").trim();
+      if (buscando && !this.casaBusca(row)) return false;
+      if (row && !buscando && !this.emAberto(row) && !this.mostrarFinalizados && !this.processadoHoje(row) && !csAberta && !(naCs && this.filtroCs)) return false;
       if (this.tipo && row.tipo !== this.tipo) return false;
       if (this.vista === "meus" && !this.mesmoUsuario(row)) return false;
       return true;
@@ -2470,7 +2496,7 @@ const DocAssinaturaApp = {
       : `<div class="docs-vazio"><i data-lucide="inbox"></i><strong>Nenhum documento nesta visão.</strong><span>Troque o filtro acima ou ligue "Mostrar finalizados".</span></div>`;
     body.innerHTML = `
       <div class="docs-cab">
-        <div class="docs-cab-l1">${tabs}${faixa}</div>
+        <div class="docs-cab-l1">${tabs}<label class="docs-busca"><i data-lucide="search"></i><input type="search" id="docs-busca" class="form-control" placeholder="Buscar cliente ou título" value="${this.esc(this.busca || "")}" oninput="DocAssinaturaApp.setBusca(this.value)" aria-label="Buscar por nome do cliente ou número do título"></label>${faixa}</div>
         <div class="docs-cab-l2">
           <span class="docs-cab-rot">Clicksign</span>
           ${chipsCs}
