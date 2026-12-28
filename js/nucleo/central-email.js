@@ -4258,7 +4258,16 @@ const CentralEmailApp = {
   async previaTemplate(t) {
     try { await this.esperarFila(); } catch (e) {}
     await this.esperarNex(t);
-    const c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
+    let c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
+    // 28/12/2026: a CEC precisa da data de entrega da NEX e do fim dos 30 dias. A prévia usa o primeiro cliente
+    // que já tem NEX entregue registrada (antes pegava qualquer um e as datas saíam em branco "___").
+    if (c && this.ehCec(t)) {
+      const cands = this.clientesDoTemplate(t).concat(this.clientesDaTag(t.tag)).slice(0, 25);
+      for (const x of cands) {
+        const d = await this.garantirDatasNex(x);
+        if (d && d.entrega) { c = x; break; }
+      }
+    }
     if (c) return { titulo: c.customerName || t.nome, html: await this.previaCliente(t, c), cliente: c };
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), this.EXEMPLO));
     return {
@@ -5127,6 +5136,14 @@ const CentralEmailApp = {
         }
         if (!html) throw new Error("o documento não foi montado");
         alvo.innerHTML = "";
+        const dn = tipo === "cec" ? this.datasNexDe(c) : null;
+        if (tipo === "cec" && !(dn && dn.entrega)) {
+          const av = document.createElement("p");
+          av.className = "cem2-nota";
+          av.style.color = "#b45309";
+          av.textContent = "Este cliente não tem NEX entregue registrada no Integra: a data de entrega e o fim dos 30 dias saem em branco. A CEC só deve ir para quem tem a NEX entregue.";
+          alvo.appendChild(av);
+        }
         const fr = document.createElement("iframe");
         fr.className = "cem-ext-frame";
         fr.setAttribute("sandbox", "allow-same-origin");
