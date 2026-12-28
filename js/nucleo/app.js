@@ -30145,22 +30145,32 @@ window.handleCustomValBlur = function() {
   }
   options.sort((a, b) => a.value - b.value);
 
-  const container = document.getElementById("dist-negotiation-options");
-  if (container) {
-    container.innerHTML = options.map(opt => `
-      <div class="dist-alcada-card" style="background: ${opt.highlight ? '#fff7ed' : '#f8fafc'}; padding: 10px; border-radius: 6px; border: 2px solid ${opt.color}; text-align: center; cursor: ${opt.disabled ? 'not-allowed' : 'pointer'}; opacity: ${opt.disabled ? '0.5' : '1'}; transition: all 0.2s;" 
+  // 28/12/2026 (pedido do Israel): o card da faixa escolhida fica em destaque (antes o laranja era fixo na Lei).
+  const desenharCardsDistrato = (sel) => {
+    const container = document.getElementById("dist-negotiation-options");
+    if (!container) return;
+    container.innerHTML = options.map(opt => {
+      const on = !opt.disabled && opt.id === sel;
+      const borda = on ? "3px solid #f37021" : "2px solid " + (opt.highlight ? "#fed7aa" : "#cbd5e1");
+      const fundo = on ? "#fff7ed" : "#f8fafc";
+      const sombra = on ? "0 6px 16px rgba(243,112,33,.28)" : "none";
+      const escala = on ? "scale(1.03)" : "none";
+      return `
+      <div class="dist-alcada-card${on ? " is-sel" : ""}" style="background: ${fundo}; padding: 10px; border-radius: 8px; border: ${borda}; text-align: center; cursor: ${opt.disabled ? 'not-allowed' : 'pointer'}; opacity: ${opt.disabled ? '0.5' : (on ? '1' : '0.8')}; transition: all 0.2s; box-shadow: ${sombra}; transform: ${escala};" 
            ${opt.disabled ? '' : `onclick="selectDistratoOption('${opt.id}', ${opt.value})"`} 
-           ${opt.disabled ? '' : `onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 6px -1px rgba(0, 0, 0, 0.1)'"`} 
-           ${opt.disabled ? '' : `onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='none'"`}>
-        <div style="font-size: 0.75rem; color: ${opt.titleColor}; font-weight: ${opt.highlight ? '700' : '600'}; margin-bottom: 4px;">${opt.label}</div>
-        <div style="font-weight: 800; color: ${opt.highlight ? '#c2410c' : '#334155'}; font-size: 1.1rem;">${opt.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
-        <div style="font-size: 0.7rem; color: #94a3b8; margin-top: 4px;">${opt.disabled ? 'Abaixo da Lei Distrato' : 'Clique para escolher'}</div>
+           ${opt.disabled || on ? '' : `onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 6px -1px rgba(0, 0, 0, 0.1)'"`} 
+           ${opt.disabled || on ? '' : `onmouseout="this.style.transform='none'; this.style.boxShadow='none'"`}>
+        <div style="font-size: 0.75rem; color: ${on ? '#c2410c' : opt.titleColor}; font-weight: ${on ? '800' : '600'}; margin-bottom: 4px;">${opt.label}</div>
+        <div style="font-weight: 800; color: ${on ? '#c2410c' : '#334155'}; font-size: ${on ? '1.25rem' : '1.1rem'};">${opt.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
+        ${on
+          ? `<div style="display:inline-block;margin-top:6px;background:#f37021;color:#fff;border-radius:999px;padding:2px 10px;font-size:0.7rem;font-weight:800;">✓ Selecionada</div>`
+          : `<div style="font-size: 0.7rem; color: #94a3b8; margin-top: 4px;">${opt.disabled ? 'Abaixo da Lei Distrato' : 'Clique para escolher'}</div>`}
         ${opt.highlight
           ? `<div class="dist-alcada-hover">Restituição líquida da Lei do Distrato após multa e despesas: <strong>${window.fmtDistratoMoney(opt.value)}</strong>.</div>`
           : alcadaHoverHtml(opt.pct, opt.gross, opt.value)}
-      </div>
-    `).join('');
-  }
+      </div>`;
+    }).join('');
+  };
 
   const customOption = document.querySelector('#dist-restitution-choice option[value="custom"]');
   const minOption = document.querySelector('#dist-restitution-choice option[value="min"]');
@@ -30196,6 +30206,7 @@ window.handleCustomValBlur = function() {
     choice = "lei";
     if (choiceEl) choiceEl.value = "lei";
   }
+  desenharCardsDistrato(choice);
 
   const pctContainer = document.getElementById("dist-custom-pct-container");
   const pctEl = document.getElementById("dist-restitution-pct");
@@ -30349,6 +30360,8 @@ window.handleCustomValBlur = function() {
     totalPaid,
     baseRefund: restituicaoLiquida,
     restitutionPct,
+    escolha: choice,
+    escolhaRotulo: ({ min: "Mínima", max: "Máxima", lei: "Lei do Distrato", custom: "Personalizada", permuta: "Permuta" })[choice] || "",
     totalDeductions: totalMulta + outrasDeducoes,
     totalMulta,
     restituicaoTotal,
@@ -36004,11 +36017,17 @@ window.generateDemonstrativoDistratoPDF = function() {
   const enterpriseName = txt(cabecalho.enterpriseName);
 
   const parcelas = Number(results.instQty) || 1;
-  const refundText = results.isPermuta
-    ? brl(results.refundNet)
-    : (parcelas > 1
-      ? `${brl(results.baseRefund)} em ${parcelas} parcelas de ${brl(results.refundInstallment)}`
-      : brl(results.baseRefund));
+  // 28/12/2026: o valor das parcelas é o da negociação (refundNet); antes saía o valor da Lei com as parcelas da negociação.
+  const pctTxt = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+  const pctLei = Number(results.totalPaid) > 0 ? (Number(results.baseRefund) || 0) / Number(results.totalPaid) * 100 : 0;
+  const valorNeg = results.refundNet != null ? Number(results.refundNet) : Number(results.baseRefund);
+  const ehLei = !results.escolha || results.escolha === "lei" || Math.abs(valorNeg - (Number(results.baseRefund) || 0)) < 0.01;
+  const comParcelas = (v) => parcelas > 1 ? `${brl(v)} em ${parcelas} parcelas de ${brl(results.refundInstallment)}` : brl(v);
+  const refundText = results.isPermuta ? brl(results.refundNet) : ehLei ? comParcelas(results.baseRefund) : brl(results.baseRefund);
+  const linhaNegociada = (results.isPermuta || ehLei) ? "" : `<tr style="font-weight: bold; font-size: 12pt; background-color: #fff7ed;">
+          <td style="padding: 12px 5px; border-bottom: 1px solid #000;">Restituição negociada – ${results.escolhaRotulo || "Negociada"} (${pctTxt(results.restitutionPct)} do valor pago)</td>
+          <td style="padding: 12px 5px; text-align: right; color: #000; border-bottom: 1px solid #000;">${comParcelas(valorNeg)}</td>
+        </tr>`;
 
   const chaveUnidade = String(g_distSale.unitId || "");
   const idTexto = typeof unit.id === "string" ? unit.id : "";
@@ -36097,9 +36116,10 @@ window.generateDemonstrativoDistratoPDF = function() {
           <td style="padding: 5px 5px; text-align: right; border-bottom: 1px solid #000; color: #b91c1c;">- ${brl(results.extraDebits.outros)}</td>
         </tr>
         <tr style="font-weight: bold; font-size: 12pt; background-color: #f1f5f9;">
-          <td style="padding: 12px 5px; border-bottom: 1px solid #000;">${results.isPermuta ? "Restituição da permuta" : "Restituição Líquida (Lei do Distrato)"}</td>
+          <td style="padding: 12px 5px; border-bottom: 1px solid #000;">${results.isPermuta ? "Restituição da permuta" : `Restituição Líquida (Lei do Distrato) – ${pctTxt(pctLei)} do valor pago`}</td>
           <td style="padding: 12px 5px; text-align: right; color: #000; border-bottom: 1px solid #000;">${refundText}</td>
         </tr>
+        ${linhaNegociada}
       </table>
     </div>
     
