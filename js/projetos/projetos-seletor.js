@@ -28,6 +28,8 @@
       largura: '100%'
     });
     caixa.classList.toggle('is-desligado', select.disabled);
+    // Ícones do seletor (seta) desenhados pelo lucide, como no resto do Integra.
+    try { window.lucide?.createIcons?.(); } catch (e) { /* sem ícone, o seletor funciona igual */ }
     window.MlSelectUnico.bind(id, {
       onSelect: valor => {
         const novo = valor === TODOS ? '' : String(valor);

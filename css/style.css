@@ -13681,7 +13681,7 @@ div.cem-previa { white-space: normal; }
 .aprov-painel-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .aprov-painel-filtros .form-group { margin: 0; }
 .aprov-painel-filtros .proj-seletor-nativo { display: none; }
-.aprov-painel-filtros .proj-seletor { flex: 0 1 34rem; min-width: min(20rem, 100%); }
+.aprov-painel-filtros .proj-seletor { flex: 0 1 36rem; width: min(36rem, 100%); min-width: min(22rem, 100%); }
 .proj-seletor.is-desligado { opacity: .55; pointer-events: none; }
 .aprov-painel-atualizado { margin: 0 0 0 auto; align-self: center; font-size: 0.75rem; color: #64748b; }
 /* Rótulos e campos das barras de cada aba, como o padrão (.ml-sel). */
@@ -13706,6 +13706,12 @@ div.cem-previa { white-space: normal; }
 #tab-projetos-aprovacao .cc-table .is-num, #tab-projetos-doacao .cc-table .is-num { text-align: right; white-space: nowrap; }
 #tab-projetos-aprovacao .cc-scroll.planejamento-tabela-scroll, #tab-projetos-doacao .cc-scroll.planejamento-tabela-scroll { max-height: min(36rem, 70vh); }
 #tab-projetos-aprovacao .resumo-card .cc-scroll, #tab-projetos-doacao .resumo-card .cc-scroll { border: 0; border-radius: 0; }
+/* Planejamento e Orçamento carregam sozinhos ao escolher o projeto: os botões "Consultar" ficam escondidos
+   (continuam na página para o código) e a linha de situação vira um texto discreto. */
+#projetos-planejamento-filtro, #projetos-doacao-planejamento-filtro,
+#projetos-orcamento-consultar, #projetos-doacao-orcamento-consultar { display: none !important; }
+#tab-projetos-aprovacao .tvig-empty, #tab-projetos-doacao .tvig-empty { margin: 0 0 8px; padding: 0; min-height: 0; background: none; border: 0; box-shadow: none; text-align: left; font-size: .8rem; color: #64748b; }
+#tab-projetos-aprovacao .tvig-empty:empty, #tab-projetos-doacao .tvig-empty:empty { display: none; }
 .aprov-painel-vazio {
   padding: 2rem 1.25rem;
   text-align: center;

@@ -466,6 +466,11 @@
     limparConsulta();
     if (obra.value && !planningPanel.hidden && obrasCarregadas) form.requestSubmit();
   });
+  // Ao abrir a aba com um projeto já escolhido, consulta sozinho (como o Orçamento), sem o botão
+  // "Consultar planejamento" (pedido da Isabella, 28/12/2026: painel no padrão dos outros).
+  new MutationObserver(() => {
+    if (!planningPanel.hidden && obra.value && obrasCarregadas && !body.rows.length && !form.dataset.consultando) form.requestSubmit();
+  }).observe(planningPanel, { attributes: true, attributeFilter: ['hidden'] });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
