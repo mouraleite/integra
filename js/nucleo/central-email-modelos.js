@@ -429,6 +429,82 @@
       (c, v) => pagina("#eef6f1", cabecalho(v) + jornadaTopo(v, "Parabéns" + (val(v, "primeiro_nome") ? ", " + val(v, "primeiro_nome") : "") + "! Seu lote está quitado", [val(v, "unidade"), val(v, "empreendimento")].filter(Boolean).join(" · ")) + texto(c) + jornada(v, 4) + botao("Pedir o termo de quitação") + contatos(false) + rodape()))
   ];
 
+  /* 28/12/2026 (pedido do Israel): dez modelos só da CEC (Comunicação de Efetivação de Cancelamento). Mostram o atraso,
+     quando o cliente recebeu a notificação e quando terminou o prazo de 30 dias (cláusula de suspensão cumprida).
+     Tom formal e sem botão de "regularizar": a CEC informa um cancelamento já efetivado. */
+  const VERMELHO = "#a12a1f";
+  function avisoCec() {
+    return `<tr><td style="padding:6px 28px 20px;color:#8a978f;font-size:11px;line-height:1.5;${FONTE}">Se você tem comprovante de pagamento feito dentro do prazo, fale com a Central de Atendimento pelos canais acima. A Moura Leite nunca pede pagamento por links de terceiros.</td></tr>`;
+  }
+  function etapasCec(v) {
+    return [["Notificação extrajudicial recebida", val(v, "data_entrega_nex")], ["Prazo de 30 dias encerrado sem pagamento", val(v, "data_fim_prazo")],
+      ["Cancelamento efetivado", val(v, "data_cancelamento")]].filter((p) => p[1]);
+  }
+  function linhaTempoCec(v) {
+    const pts = etapasCec(v);
+    if (!pts.length) return "";
+    return `<tr><td style="padding:16px 28px 6px;">` + pts.map((p, i) => {
+      const ultimo = i === pts.length - 1;
+      const cor = ultimo ? VERMELHO : VERDE;
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`
+        + `<td width="34" style="vertical-align:top;"><div style="width:22px;height:22px;line-height:22px;border-radius:11px;background:${cor};color:#ffffff;text-align:center;font-size:12px;font-weight:bold;${FONTE}">${i + 1}</div>${ultimo ? "" : `<div style="width:2px;height:30px;background:#d6eadf;margin-left:10px;font-size:0;line-height:0;">&nbsp;</div>`}</td>`
+        + `<td style="vertical-align:top;padding:1px 0 8px;${FONTE}"><span style="color:#5b6b62;font-size:12px;">${esc(p[0])}</span><br><strong style="color:${cor};font-size:15px;">${esc(p[1])}</strong></td>`
+        + `</tr></table>`;
+    }).join("") + `</td></tr>`;
+  }
+  function listaCec(v, extra) {
+    const it = (extra || []).concat(etapasCec(v)).filter((x) => x[1]);
+    if (!it.length) return "";
+    return `<tr><td style="padding:14px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f7f5;border:1px solid #d6eadf;border-radius:8px;">`
+      + it.map((l) => `<tr><td style="padding:7px 16px;color:#5b6b62;font-size:13px;${FONTE}">${esc(l[0])}</td><td align="right" style="padding:7px 16px;color:${VERDE};font-size:13px;font-weight:bold;${FONTE}">${esc(l[1])}</td></tr>`).join("")
+      + `</table></td></tr>`;
+  }
+  function imovelCec(v) {
+    return [["Unidade", val(v, "unidade")], ["Empreendimento", val(v, "empreendimento")], ["Título", val(v, "titulo")]];
+  }
+  function diasTxt(v) {
+    const d = val(v, "dias_atraso");
+    return d ? d + " dias" : "";
+  }
+  function anexoCec() {
+    return `<tr><td style="padding:14px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px dashed ${VERDE};border-radius:8px;"><tr><td style="padding:12px 16px;color:#1f2937;font-size:13px;line-height:1.5;${FONTE}"><strong style="color:${VERDE};">Documento anexo</strong><br>A Comunicação de Efetivação de Cancelamento segue anexa em PDF, com as parcelas pendentes e os fundamentos do cancelamento.</td></tr></table></td></tr>`;
+  }
+  const MODELOS_CEC = [
+    mk("cec-linha-tempo", "CEC: linha do tempo do cancelamento", "Notificação recebida, prazo de 30 dias encerrado e cancelamento efetivado, com as datas.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + tituloGrande("Comunicação de Efetivação de Cancelamento", VERDE) + texto(c) + linhaTempoCec(v) + anexoCec() + contatos(false) + avisoCec() + rodape())),
+    mk("cec-prazo", "CEC: prazo encerrado em destaque", "Quadro com a data em que terminou o prazo de 30 dias e, embaixo, quando a notificação foi recebida.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaqueData("Prazo de 30 dias encerrado em", val(v, "data_fim_prazo"), val(v, "data_entrega_nex") ? "Notificação recebida em " + esc(val(v, "data_entrega_nex")) : "") + texto(c) + listaCec(v, imovelCec(v)) + contatos(false) + avisoCec() + rodape())),
+    mk("cec-atraso", "CEC: atraso em destaque", "Dias de atraso em número grande, parcelas em aberto e o vencimento mais antigo.",
+      (c, v) => {
+        const d = val(v, "dias_atraso");
+        const hero = d ? `<tr><td align="center" style="padding:24px 28px 0;${FONTE}"><span style="color:#5b6b62;font-size:12px;text-transform:uppercase;letter-spacing:.5px;">Atraso do título ${esc(val(v, "titulo"))}</span><br><span style="color:${VERMELHO};font-size:44px;font-weight:bold;line-height:1.1;">${esc(d)}</span><span style="color:${VERMELHO};font-size:18px;font-weight:bold;"> dias</span>${val(v, "texto_abertas") ? `<br><span style="color:#5b6b62;font-size:13px;">${esc(val(v, "texto_abertas"))}${val(v, "vencimento") ? " · vencimento mais antigo " + esc(val(v, "vencimento")) : ""}</span>` : ""}</td></tr>` : "";
+        return pagina("#f6eceb", cabecalho(v) + hero + texto(c) + listaCec(v) + anexoCec() + contatos(false) + avisoCec() + rodape());
+      }),
+    mk("cec-cartoes", "CEC: cartões de atraso e prazo", "Três cartões: dias em atraso, notificação recebida e prazo encerrado.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaques([["Em atraso", diasTxt(v)], ["Notificação recebida", val(v, "data_entrega_nex")], ["Prazo encerrado", val(v, "data_fim_prazo")]]) + texto(c) + anexoCec() + contatos(false) + avisoCec() + rodape())),
+    mk("cec-carta", "CEC: carta formal", "Visual de carta com logo colorido, quadro do imóvel com a data do cancelamento e assinatura da Central.",
+      (c, v) => pagina("#f3f4f2", faixa(VERDE, 6) + topoCor("#ffffff", LOGO_COR, val(v, "data_cancelamento") ? "Botucatu, " + esc(val(v, "data_cancelamento")) : "", "#5b6b62") + divisor() + texto(c) + listaCec(v, imovelCec(v)) + assinatura() + avisoCec() + rodapeClaro())),
+    mk("cec-oficial", "CEC: comunicado oficial", "Faixa vermelha \"Comunicação de efetivação de cancelamento\" e resumo do imóvel.",
+      (c, v) => pagina("#f6eceb", cabecalho(v) + faixaAviso("#fdecea", "#c0392b", VERMELHO, "Comunicação de efetivação de cancelamento", VERMELHO, esc([val(v, "unidade") ? "Unidade " + val(v, "unidade") : "", val(v, "empreendimento")].filter(Boolean).join(" · ")), val(v, "data_cancelamento") ? "Cancelamento efetivado em " + esc(val(v, "data_cancelamento")) : "") + texto(c) + resumo(v) + contatos(false) + avisoCec() + rodape())),
+    mk("cec-ficha", "CEC: ficha do contrato cancelado", "Ficha do imóvel com data da compra, da notificação e do cancelamento.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + tituloGrande("Contrato cancelado", VERMELHO) + fichaImovel(v) + listaCec(v, [["Data da compra", val(v, "data_compra")]]) + texto(c) + contatos(false) + avisoCec() + rodape())),
+    mk("cec-clausula", "CEC: cláusula de suspensão cumprida", "Bloco explicando que o prazo da cláusula terminou sem pagamento, com as datas.",
+      (c, v) => {
+        const ent = val(v, "data_entrega_nex"), fim = val(v, "data_fim_prazo");
+        const frase = ent && fim ? `A notificação extrajudicial foi recebida em <strong>${esc(ent)}</strong>. O prazo de 30 dias para regularização terminou em <strong>${esc(fim)}</strong> sem o pagamento das parcelas.` : "O prazo de 30 dias da notificação extrajudicial terminou sem o pagamento das parcelas.";
+        const bloco = `<tr><td style="padding:22px 28px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff4ec;border-left:5px solid ${LARANJA};border-radius:6px;"><tr><td style="padding:14px 18px;color:#1f2937;font-size:14px;line-height:1.6;${FONTE}"><span style="color:#9a4a12;font-size:12px;text-transform:uppercase;letter-spacing:.5px;font-weight:bold;">Cláusula de suspensão cumprida</span><br>${frase}</td></tr></table></td></tr>`;
+        return pagina("#e9efeb", cabecalho(v) + bloco + texto(c) + listaCec(v, [["Em atraso", diasTxt(v)]].concat(imovelCec(v))) + contatos(false) + avisoCec() + rodape());
+      }),
+    mk("cec-anexo", "CEC: documento anexo", "Destaque para a CEC anexa em PDF e as datas em lista.",
+      (c, v) => pagina("#e9efeb", cabecalho(v) + anexoCec() + texto(c) + listaCec(v, [["Em atraso", diasTxt(v)], ["Parcela mais antiga", val(v, "vencimento")]]) + contatos(true) + avisoCec() + rodape())),
+    mk("cec-compacto", "CEC: compacto (celular)", "Versão estreita para celular, com as datas principais.",
+      (c, v) => compacto(`<tr><td align="center" style="background:${VERDE};padding:14px;"><img src="${LOGO}" alt="Moura Leite" height="30" style="display:inline-block;height:30px;border:0;"></td></tr>` + faixa(LARANJA, 4)
+        + `<tr><td align="center" style="padding:16px 20px 0;color:${VERMELHO};font-size:16px;font-weight:bold;${FONTE}">Cancelamento efetivado${val(v, "data_cancelamento") ? " em " + esc(val(v, "data_cancelamento")) : ""}</td></tr>`
+        + textoEstreito(c) + listaCec(v, [["Em atraso", diasTxt(v)]]).replace("padding:14px 28px;", "padding:10px 20px;")
+        + `<tr><td align="center" style="padding:10px 20px 16px;color:#1f2937;font-size:13px;${FONTE}">Central de Atendimento: <strong>${FONE}</strong></td></tr>` + rodapeClaro()))
+  ];
+  MODELOS_CEC.forEach((m) => { m.grupo = "cec"; MODELOS.push(m); });
+
   /* Linha do tempo da jornada do cliente. feitas = quantas etapas já foram (0 = só a compra; 4 = tudo, quitado). */
   function jornadaTopo(v, titulo, sub) {
     return `<tr><td align="center" style="padding:26px 28px 4px;${FONTE}"><span style="color:${VERDE};font-size:22px;font-weight:bold;">${esc(titulo)}</span>${sub ? `<br><span style="color:#5b6b62;font-size:14px;">${esc(sub)}</span>` : ""}</td></tr>`;
@@ -459,7 +535,8 @@
      {{variavel}}. A troca vale só para o trecho inteiro igual ao original e nunca mexe no texto do template. */
   const MARCA = "\u0001CORPO\u0001";
   const CHAVES = ["saudacao", "primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas",
-    "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao"];
+    "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao",
+    "dias_atraso", "data_entrega_nex", "data_fim_prazo", "data_cancelamento"];
 
   function hojeBr() {
     try { return new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }); } catch (e) { return new Date().toLocaleDateString("pt-BR"); }

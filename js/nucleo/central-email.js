@@ -22,7 +22,12 @@ const CentralEmailApp = {
     { token: "{{botao_whatsapp}}", label: "Botão Fale com a Moura Leite", grupo: "Fale com a Moura Leite" },
     { token: "{{qr_code}}", label: "QR Code da Central (WhatsApp)", grupo: "Fale com a Moura Leite" },
     { token: "{{data_compra}}", label: "Data da compra (contrato)", grupo: "Eventos" },
-    { token: "{{data_quitacao}}", label: "Data da quitação", grupo: "Eventos" }
+    { token: "{{data_quitacao}}", label: "Data da quitação", grupo: "Eventos" },
+    // 28/12/2026: datas da CEC (atraso, notificação recebida, fim do prazo de 30 dias e data do cancelamento).
+    { token: "{{dias_atraso}}", label: "Dias em atraso", grupo: "CEC" },
+    { token: "{{data_entrega_nex}}", label: "Notificação recebida em", grupo: "CEC" },
+    { token: "{{data_fim_prazo}}", label: "Fim do prazo de 30 dias", grupo: "CEC" },
+    { token: "{{data_cancelamento}}", label: "Data do cancelamento (CEC)", grupo: "CEC" }
   ],
 
   TEXTO_EXTRATO: "Segue em anexo o extrato financeiro atualizado.",
@@ -43,6 +48,10 @@ const CentralEmailApp = {
     vencimento_proxima: "10/11",
     ultimo_pagamento: "03/11/2026",
     titulo: "16752",
+    dias_atraso: "109",
+    data_entrega_nex: "10/11/2026",
+    data_fim_prazo: "10/12/2026",
+    data_cancelamento: "28/12/2026",
     boleto: "Segue em anexo o boleto com vencimento em 10/12/2026. Linha digitável: 34191.09008 01234.567890 12345.678901 1 12340000035687"
   },
 
@@ -58,6 +67,31 @@ const CentralEmailApp = {
 
   /** Último pagamento de verdade (qualquer data) para quem não pagou nos últimos 30 dias: lê as parcelas do título
       no Sienge e pega a data mais recente de recebimento (distrato e cancelamento não contam). Guarda por título. */
+  /* 28/12/2026: datas da NEX para a CEC (mesma regra da CEC em app.js: item pronto da NEX, entrega + 30 dias). */
+  datasNexDe(client) {
+    const k = String((client && client.customerId) || "") + "|" + String((client && client.saleId) || "");
+    return (this._nexDatas || {})[k] || null;
+  },
+
+  async garantirDatasNex(client) {
+    if (!client || typeof window.loadNexHistory !== "function" || typeof window.nexCecReadyItem !== "function") return null;
+    this._nexDatas = this._nexDatas || {};
+    const k = String(client.customerId || "") + "|" + String(client.saleId || "");
+    if (this._nexDatas[k]) return this._nexDatas[k];
+    try {
+      const hist = await window.loadNexHistory(client.customerId, client.saleId);
+      const ready = window.nexCecReadyItem(hist);
+      const fmt = typeof window.nexFmtBr === "function" ? window.nexFmtBr : (d) => this.dataBr(d);
+      const d = ready && ready.deliveredAt
+        ? { entrega: fmt(ready.deliveredAt), fim: typeof window.nexAddDays === "function" ? fmt(window.nexAddDays(ready.deliveredAt, 30)) : "" }
+        : { entrega: "", fim: "" };
+      this._nexDatas[k] = d;
+      return d;
+    } catch (e) {
+      return null;
+    }
+  },
+
   async garantirUltimoPagamento(clientes) {
     const api = window.SiengeApiService;
     if (!api || typeof api.getBillInstallments !== "function") return;
@@ -394,6 +428,10 @@ const CentralEmailApp = {
       vencimento_proxima: "—",
       ultimo_pagamento: this.ultimoPagamentoDe(client),
       titulo: String((client && client.saleId) || "").trim() || "—",
+      dias_atraso: Number(client && client.maxDaysDelay) > 0 ? String(Math.round(Number(client.maxDaysDelay))) : "—",
+      data_entrega_nex: (this.datasNexDe(client) || {}).entrega || "—",
+      data_fim_prazo: (this.datasNexDe(client) || {}).fim || "—",
+      data_cancelamento: this.dataBr(this.hojeIso()) || "—",
       // O boleto (válido ou gerado) só existe no envio: na prévia aparece o aviso.
       boleto: "Segue em anexo o boleto (anexado no envio, com vencimento e linha digitável)."
     };
@@ -3162,15 +3200,24 @@ const CentralEmailApp = {
     this.atualizarPreview();
   },
 
+  /* 28/12/2026: no template da CEC vêm primeiro os dez modelos da CEC (grupo "cec"); nos demais eles não aparecem. */
+  listaModelos() {
+    const todos = this.modelos().MODELOS || [];
+    let cec = false;
+    try { cec = this.gatilhoForm() === "cec"; } catch (e) {}
+    if (!cec) return todos.filter((m) => m.grupo !== "cec");
+    return todos.filter((m) => m.grupo === "cec").concat(todos.filter((m) => m.grupo !== "cec"));
+  },
+
   criarHtml() {
-    const lista = this.modelos().MODELOS;
+    const lista = this.listaModelos();
     if (!lista.length) return this.aviso("Os modelos HTML não carregaram. Atualize a página (Ctrl+F5).");
     if (!this.layoutEdit) this.layoutEdit = lista[0].id;
     this.atualizarPreview();
   },
 
   trocarModelo(passo) {
-    const lista = this.modelos().MODELOS;
+    const lista = this.listaModelos();
     if (!lista.length) return;
     const i = Math.max(0, lista.findIndex((m) => m.id === this.layoutEdit));
     this.layoutEdit = lista[(i + passo + lista.length) % lista.length].id;
@@ -3220,7 +3267,7 @@ const CentralEmailApp = {
   },
 
   pintarFormato() {
-    const lista = this.modelos().MODELOS;
+    const lista = this.listaModelos();
     const m = this.layoutEdit ? this.modelos().achar(this.layoutEdit) : null;
     const bt = document.getElementById("cem-fmt-texto");
     const bh = document.getElementById("cem-fmt-html");
@@ -3340,6 +3387,7 @@ const CentralEmailApp = {
     // Último pagamento fora dos 30 dias da Fila: busca no Sienge e repinta quando chegar.
     const c = this.clientePrevia();
     if (c) this.garantirUltimoPagamento([c]).then(() => { if (this.clientePrevia() === c) this.repintarPrevia(); });
+    if (c && this.gatilhoForm() === "cec") this.garantirDatasNex(c).then((d) => { if (d && this.clientePrevia() === c) this.repintarPrevia(); });
   },
 
   repintarPrevia() {
@@ -4220,6 +4268,7 @@ const CentralEmailApp = {
 
   async previaCliente(t, c) {
     try { await this.garantirUltimoPagamento([c]); } catch (e) {}
+    if (this.ehCec(t)) { try { await this.garantirDatasNex(c); } catch (e) {} }
     const ctx = this.contextoCliente(c);
     const assunto = this.semNegrito(this.aplicar(String(t.assunto || "").split("{{quadro_parcelas}}").join("").split("{{extrato}}").join(""), ctx));
     const dest = this.destinatarios(t, c);
@@ -4580,6 +4629,7 @@ const CentralEmailApp = {
     if (typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : (c.subjudice === "S" || c.subjudice === true)) {
       return { status: "sub-judice", erro: "Cliente sub judice: a CEC não sai pela WeSend." };
     }
+    try { await this.garantirDatasNex(c); } catch (e) {}
     const ctx = this.contextoCliente(c);
     delete ctx.titulo;
     let cartaPdf = "";
