@@ -554,7 +554,6 @@
               ${d.quitado && d.ult ? `<div class="fn-pago-d is-dir is-qt"><small>Quitação</small><b>${esc(br(d.ult.data))}</b></div>`
                 : `<div class="fn-pago-d is-dir"><small>Última parcela</small><b>${d.ultimoPrevisto ? esc(br(d.ultimoPrevisto)) : "—"}</b></div>`}
             </div>
-            <div class="fn-pago-q">${d.pagas.length} ${d.pagas.length === 1 ? "parcela paga" : "parcelas pagas"} de ${total}</div>
           </div>
         </div>
       </div>`;
