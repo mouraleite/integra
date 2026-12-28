@@ -103,10 +103,12 @@
       + `<td style="vertical-align:top;padding-bottom:6px;${FONTE}"><span style="color:#5b6b62;font-size:12px;">${esc(p[0])}</span><br><strong style="color:${VERDE};font-size:14px;">${esc(p[1])}</strong></td></tr></table>`).join("") + `</td></tr>`;
   }
   function fichaImovel(v) {
-    const itens = [["Empreendimento", val(v, "empreendimento")], ["Cidade", val(v, "cidade")], ["Unidade", val(v, "unidade")], ["Título", val(v, "titulo")]].filter((l) => l[1]);
-    if (!itens.length) return "";
-    const cel = (l) => `<td width="50%" style="padding:8px 10px;vertical-align:top;${FONTE}"><span style="color:#8a978f;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">${esc(l[0])}</span><br><strong style="color:${VERDE};font-size:15px;">${esc(l[1])}</strong></td>`;
-    let linhas = "";
+    // 28/12/2026 (pedido do Israel): sem a cidade, que já vem no nome do empreendimento. Empreendimento na linha inteira.
+    const emp = val(v, "empreendimento");
+    const itens = [["Unidade", val(v, "unidade")], ["Título", val(v, "titulo")]].filter((l) => l[1]);
+    if (!itens.length && !emp) return "";
+    const cel = (l, span) => `<td ${span ? 'colspan="2"' : 'width="50%"'} style="padding:8px 10px;vertical-align:top;${FONTE}"><span style="color:#8a978f;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">${esc(l[0])}</span><br><strong style="color:${VERDE};font-size:15px;">${esc(l[1])}</strong></td>`;
+    let linhas = emp ? `<tr>${cel(["Empreendimento", emp], true)}</tr>` : "";
     for (let i = 0; i < itens.length; i += 2) linhas += `<tr>${cel(itens[i])}${itens[i + 1] ? cel(itens[i + 1]) : "<td></td>"}</tr>`;
     return `<tr><td style="padding:18px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #d6eadf;border-radius:8px;background:#fbfdfc;">${linhas}</table></td></tr>`;
   }
@@ -313,7 +315,7 @@
     {
       id: "ficha",
       nome: "Ficha do imóvel",
-      descricao: "Ficha com empreendimento, cidade, unidade e título em quadro, abaixo do texto.",
+      descricao: "Ficha com empreendimento, unidade e título em quadro, abaixo do texto.",
       montar: (corpo, v) => pagina("#e9efeb", cabecalho(v) + texto(corpo) + fichaImovel(v) + (val(v, "texto_abertas") ? faixaAviso("#fff4ec", LARANJA, "#9a4a12", "Situação", VERDE, esc(val(v, "texto_abertas")), "") : "") + botao() + contatos(false) + aviso() + rodape())
     },
     {
