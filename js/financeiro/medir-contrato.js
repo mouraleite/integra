@@ -719,8 +719,17 @@
       if (cnpj.length !== 14 || !window.NotaFiscalCheck || typeof NotaFiscalCheck.empresaDoSienge !== "function") return lista;
       const ids = Array.from(new Set(lista.map((c) => c.companyId).filter((v) => v != null).map(String)));
       const cnpjDe = {};
+      // 1º: lista de empresas que o Integra já guarda no navegador (sem chamar o Sienge); 2º: Sienge, com nova tentativa.
+      try {
+        const cache = JSON.parse(localStorage.getItem("crm_companies_data") || "[]");
+        (Array.isArray(cache) ? cache : []).forEach((c) => { if (c && c.id != null && c.cnpj) cnpjDe[String(c.id)] = this.digits(c.cnpj); });
+      } catch (e) {}
       for (const id of ids) {
-        try { const e = await NotaFiscalCheck.empresaDoSienge(id); cnpjDe[id] = e && e.cnpj; } catch (e) {}
+        if (cnpjDe[id]) continue;
+        for (let t = 0; t < 3 && !cnpjDe[id]; t++) {
+          try { const e = await NotaFiscalCheck.empresaDoSienge(id); cnpjDe[id] = e && e.cnpj; }
+          catch (e) { await new Promise((r) => setTimeout(r, 1500 * (t + 1))); }
+        }
       }
       const daEmpresa = lista.filter((c) => c.companyId != null && cnpjDe[String(c.companyId)] === cnpj);
       if (!daEmpresa.length) return lista;
