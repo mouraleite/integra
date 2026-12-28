@@ -13702,6 +13702,7 @@ div.cem-previa { white-space: normal; }
 /* Tabelas no padrão Centros de Custo (.cc-table): largura das colunas pelo conteúdo, porque têm barras e datas. */
 #tab-projetos-aprovacao .cc-table, #tab-projetos-doacao .cc-table { table-layout: auto; font-variant-numeric: tabular-nums; }
 #tab-projetos-aprovacao .cc-table th, #tab-projetos-doacao .cc-table th { white-space: nowrap; }
+#tab-projetos-aprovacao .cc-table td, #tab-projetos-doacao .cc-table td { overflow: visible; text-overflow: clip; }
 #tab-projetos-aprovacao .cc-table .is-num, #tab-projetos-doacao .cc-table .is-num { text-align: right; white-space: nowrap; }
 #tab-projetos-aprovacao .cc-scroll.planejamento-tabela-scroll, #tab-projetos-doacao .cc-scroll.planejamento-tabela-scroll { max-height: min(36rem, 70vh); }
 #tab-projetos-aprovacao .resumo-card .cc-scroll, #tab-projetos-doacao .resumo-card .cc-scroll { border: 0; border-radius: 0; }
