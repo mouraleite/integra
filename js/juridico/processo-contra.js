@@ -1572,7 +1572,7 @@ const ProcessoContraApp = {
         <td class="is-center">${acao}</td>
       </tr>`;
     }).join("");
-    box.innerHTML = `<div class="crm-card" style="padding:0;overflow:hidden;">
+    box.innerHTML = `<div class="crm-card" style="padding:0;overflow:clip;">
       <div class="pc-esteira-head"><h3>Processos em andamento</h3><span>${nAnd} em andamento${nVenc ? ` · <b style="color:#b91c1c;">${nVenc} vencido(s)</b>` : ""}</span></div>
       <div style="border:0;border-radius:0;"><table class="cc-table pc-est">
       <colgroup><col style="width:19%"><col style="width:14%"><col style="width:64px"><col style="width:84px"><col style="width:12%"><col style="width:13%"><col><col style="width:88px"><col style="width:100px">${edita ? `<col style="width:44px">` : `<col style="width:0">`}</colgroup>
