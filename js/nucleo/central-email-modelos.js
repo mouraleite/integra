@@ -455,7 +455,8 @@
     }).join("") + `</td></tr>`;
   }
   function listaCec(v, extra) {
-    const it = (extra || []).concat(etapasCec(v)).filter((x) => x[1]);
+    // 28/12/2026 (pedido do Israel): a faixa "Cancelamento efetivado" sai das listas (a data já vai no texto/título).
+    const it = (extra || []).concat(etapasCec(v).filter((x) => x[0] !== "Cancelamento efetivado")).filter((x) => x[1]);
     if (!it.length) return "";
     return `<tr><td style="padding:14px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f7f5;border:1px solid #d6eadf;border-radius:8px;">`
       + it.map((l) => `<tr><td style="padding:7px 16px;color:#5b6b62;font-size:13px;${FONTE}">${esc(l[0])}</td><td align="right" style="padding:7px 16px;color:${VERDE};font-size:13px;font-weight:bold;${FONTE}">${esc(l[1])}</td></tr>`).join("")

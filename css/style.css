@@ -10007,7 +10007,7 @@ div.docs-vazio strong { color: #334155; font-size: .92rem; }
 .docs-cs-chips button.on em { background: rgba(255,255,255,.22); color: #fff; }
 .docs-cab-dir { display: flex; align-items: center; gap: 16px; margin-left: auto; flex-wrap: wrap; }
 .docs-cab .docs-filtro { flex-direction: row; align-items: center; gap: 8px; }
-.docs-cab .docs-filtro select { min-width: 200px; height: 34px; }
+.docs-cab .docs-filtro select { min-width: 220px; height: 36px; padding: 4px 32px 4px 12px; line-height: 1.3; font-size: 0.85rem; }
 .docs-cab .docs-finalizados { align-self: center; height: auto; }
 @media (max-width: 720px) { .docs-cab-dir { margin-left: 0; width: 100%; justify-content: space-between; } .docs-cab .docs-filtro select { min-width: 0; width: 100%; } .docs-cab .docs-filtro { flex: 1 1 100%; } }
 .tvig-aviso-mes { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; border-radius: 8px; font-size: 0.82rem; line-height: 1.4; }

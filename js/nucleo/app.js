@@ -29185,6 +29185,26 @@ window.addEventListener("beforeunload", (ev) => {
   if ((window._distratoConferir && window._distratoConferir.csLigada) || window._distratoPendente) { ev.preventDefault(); ev.returnValue = ""; }
 });
 
+/* 28/12/2026 (pedido do Israel): enviado o distrato à Clicksign, a memória de cálculo (o demonstrativo do botão
+   "Gerar Cálculo") vai para a unidade no Sienge. Só nesse momento: se o envio for abortado, nada sobe. */
+window.distratoAnexarMemoria = async function(m) {
+  if (!m || !m.html || typeof baixarHtmlComoPdf !== "function" || typeof window.anexosUploadUnitAttachment !== "function") return;
+  try {
+    const bytes = await baixarHtmlComoPdf(m.html, m.nomeArquivo, { devolver: true });
+    const tag = typeof window.anexosResolveTagName === "function"
+      ? await window.anexosResolveTagName(["MEMORIA DE CALCULO", "MEMÓRIA DE CÁLCULO", "CALCULO", "DISTRATO"])
+      : "DISTRATO";
+    await window.anexosUploadUnitAttachment({
+      file: new File([bytes], m.nomeArquivo, { type: "application/pdf" }),
+      tagLabel: tag, sale: m.sale, unitName: m.unitName, costCenterId: m.costCenterId, context: "distrato-memoria"
+    });
+    if (window.showToast) window.showToast("Memória de cálculo gravada na unidade com a tag " + tag + ".", "success");
+  } catch (e) {
+    console.error(e);
+    alert("O distrato foi enviado para a Clicksign, mas não consegui gravar a memória de cálculo na unidade. Use o botão Gerar Cálculo e anexe na unidade. (" + ((e && e.message) || e) + ")");
+  }
+};
+
 window.distratoConferido = async function() {
   const c = window._distratoConferir;
   if (!c) return;
@@ -29207,7 +29227,7 @@ window.distratoConferido = async function() {
     window.pdfOverlayModoConferir(false, false);
     return;
   }
-  const cid = c.customerId, occId = occ && occ.id;
+  const cid = c.customerId, occId = occ && occ.id, memoria = c.memoria;
   window._distratoConferir = null;
   closePdfModal();
   window._distratoPendente = true;
@@ -29217,6 +29237,7 @@ window.distratoConferido = async function() {
     aoFecharSemEnviar: () => window.distratoDescartar(a.registro, "Envio para a Clicksign abortado.", occId ? { customerId: cid, id: occId } : null),
     aoEnviar: (cs) => {
       window._distratoPendente = null;
+      window.distratoAnexarMemoria(memoria);
       if (!occId) return;
       const porEtapa = {};
       (cs.assinantes || []).forEach((x) => { (porEtapa[x.etapa] = porEtapa[x.etapa] || []).push((x.papel ? x.papel + ": " : "") + x.nome + (x.email ? " <" + x.email + ">" : "")); });
@@ -35901,7 +35922,19 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     }
     const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
     const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
+    let memoriaDist = null;
+    try {
+      const htmlMem = typeof window.generateDemonstrativoDistratoPDF === "function" ? window.generateDemonstrativoDistratoPDF({ soHtml: true }) : null;
+      if (htmlMem) memoriaDist = {
+        html: htmlMem, sale: g_distSale, unitName: nomeUnidade,
+        costCenterId: String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim(),
+        nomeArquivo: typeof window.buildFichaPdfFilename === "function"
+          ? window.buildFichaPdfFilename("Memória de cálculo do distrato", { titulo: g_distSale.receivableBillId || g_distSale.id || "", nome: (g_distCustomer && g_distCustomer.name) || "Cliente" })
+          : "Memoria de calculo do distrato.pdf"
+      };
+    } catch (eMem) { console.warn("[distrato] memória de cálculo", eMem); }
     window._distratoConferir = {
+      memoria: memoriaDist,
       cnd: distCnd,
       csLigada,
       bytes: distBytes,
@@ -36034,17 +36067,21 @@ window.cabecalhoCalculoDistrato = function(sale, unit) {
   };
 };
 
-window.generateDemonstrativoDistratoPDF = function() {
+window.generateDemonstrativoDistratoPDF = function(opcoes) {
+  // 28/12/2026: com { soHtml: true } devolve só o HTML (memória de cálculo que vai para a unidade no envio à Clicksign).
+  const soHtml = !!(opcoes && opcoes.soHtml);
   try {
   if (!AppState.currentDistratoResult && typeof calculateDistrato === "function") {
     try { calculateDistrato(); } catch (e) { console.error(e); }
   }
   const results = AppState.currentDistratoResult;
   if (!results) {
+    if (soHtml) return null;
     alert("Calcule o distrato antes de gerar o demonstrativo.");
     return;
   }
   if (!g_distSale || !g_distCustomer) {
+    if (soHtml) return null;
     alert("Abra o simulador de distrato a partir de um contrato.");
     return;
   }
@@ -36193,6 +36230,7 @@ window.generateDemonstrativoDistratoPDF = function() {
     </p>
   `;
 
+  if (soHtml) return docHtml;
   const content = document.getElementById("pdf-document-content");
   const overlay = document.getElementById("pdf-view-overlay");
   const titleEl = document.getElementById("pdf-modal-title");
