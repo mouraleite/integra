@@ -341,7 +341,8 @@
     lerBoleto(texto, itens) {
       const linha = this.lerLinha(texto);
       const partes = NotaFiscalCheck.partesBoleto(texto);
-      const valorTexto = NotaFiscalCheck.valorAposRotulo(texto, /valor do documento/i);
+      // "Valor do documento" ou "(=) Valor documento" (Itaú).
+      const valorTexto = NotaFiscalCheck.valorAposRotulo(texto, /valor (?:do )?documento/i);
       // Boleto emitido por intermediador (Pagar.me, Stone...): o fornecedor aparece como sacador/avalista.
       const sacador = NotaFiscalCheck.cnpjApos(texto, /sacador\s*\/?\s*avalista/i);
       const nf = (texto.match(/nota\s*fiscal\s*:?\s*0*(\d{1,12})/i) || [])[1] || "";
