@@ -115,6 +115,10 @@
   .fn-ext-acoes .fn-chip{white-space:nowrap;}
   .fn-ext tr.is-venc td{background:#fff5f4;color:var(--fn-rd);}
   .fn-var{font-size:10px;color:var(--fn-tm);margin-left:4px;}
+  .fn-campo.fn-pessoa-tit{padding-bottom:2px;border-bottom:1px solid #e2e8f0;margin-top:4px;}
+  .fn-campo.fn-pessoa-tit span{font-size:11px;font-weight:800;color:#105436;}
+  .fn-st{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;}
+  .fn-st.is-pg{background:#dcfce7;color:#166534;}.fn-st.is-vc{background:#fee2e2;color:#b91c1c;}.fn-st.is-ds{background:#f1f5f9;color:#475569;}
   .fn-var.is-rd{color:var(--fn-rd);}
   .fn-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:8px;overflow-x:visible;padding:8px 10px;background:#fff;border-radius:12px;box-shadow:0 -2px 12px rgba(16,84,54,.12);}
   .fn-gestao{display:inline-flex;align-items:center;gap:6px;background:var(--fn-la);color:#fff;border:0;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px rgba(243,112,33,.35);}
@@ -426,6 +430,15 @@
       const bt = banner ? String(banner.innerText || banner.textContent || "").replace(/\s+/g, " ").trim() : "";
       const mPerfil = bt.match(/Perfil[^:]*:\s*(.+?)(?=Pagou|$)/i);
       const mPagou = bt.match(/Pagou em dia[^·]*/i);
+      // 29/12/2026 (Israel): cônjuge/representante campo a campo (o texto corrido saía colado: "CPFN/D").
+      const pares = (id) => {
+        const el = document.getElementById(id); if (!el) return [];
+        return Array.from(el.querySelectorAll(".detail-item")).map((it) => {
+          const rot = String((it.querySelector(".label") || {}).textContent || "").replace(/\s+/g, " ").trim();
+          const val = String((it.querySelector(".val") || {}).textContent || "").replace(/\s+/g, " ").trim();
+          return { rot: /^nome/i.test(rot) ? "Nome" : rot, val };
+        }).filter((x) => x.rot && x.val && !/^(N\/D|Não informado|-|—|null|undefined)$/i.test(x.val));
+      };
       const semDado = (arr) => arr.filter((x) => !/^(Nenhum|Não há|Sem )/i.test(x) || arr.length === 1);
       return {
         telefones: tels, email: txt("det-email"), cpf: cpfFmt, cpfDig: dig, idade: txt("det-age"),
@@ -433,6 +446,7 @@
         avisosEnd: Array.from(new Set(avisos.map((a) => a.replace(/^⚠️?\s*/, "")))),
         conjuge: semDado(linhas("det-conjuge-content")).slice(0, 3).join(" · "),
         representante: semDado(linhas("det-representante-content")).slice(0, 3).join(" · "),
+        conjugeCampos: pares("det-conjuge-content"), representanteCampos: pares("det-representante-content"),
         perfil: mPerfil ? mPerfil[1].replace(/\s*\(score[^)]*\)/i, "").replace(/[·\s]+$/, "").replace(/\s+·\s+/g, " · ").trim() : "", perfilSub: mPagou ? mPagou[0].trim() : ""
       };
     },
@@ -516,6 +530,12 @@
       const c = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b>${val ? esc(val) : "<i>no Sienge</i>"}</b></div>`;
       const q = (rot, val, larga) => `<div class="fn-campo${larga ? " is-larga" : ""}"><span>${rot}</span><b class="is-q">${val ? esc(val) : "—"}</b></div>`;
       const k = d.cad || {};
+      const pessoa = (tit, campos, txtVelho) => {
+        const sub = `<div class="fn-campo is-larga fn-pessoa-tit"><span>${tit}</span></div>`;
+        if (campos && campos.length) return sub + campos.map((x) => q(x.rot, x.val, /^(Nome|E-mail)$/i.test(x.rot))).join("");
+        const vazio = !txtVelho || /^(Nenhum|Não há|Sem |Nome Completo)/i.test(txtVelho);
+        return sub + q("Situação", vazio ? "Não cadastrado" : txtVelho, true);
+      };
       const copiar = (val, tit) => val ? `<button type="button" class="fn-copiar" title="${tit}" aria-label="${tit}" onclick="window.copyToClipboard ? copyToClipboard('${esc(String(val).replace(/['\\]/g, ""))}', this) : navigator.clipboard.writeText('${esc(String(val).replace(/['\\]/g, ""))}')">${ic("copy")}</button>` : "";
       const sec = (icone, tit, corpo, id) => `<details class="fn-sec"${this.secAberta(id) ? " open" : ""} ontoggle="FichaNova.secGravar('${id}', this.open)"><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
       return `<div class="fn-card">
@@ -532,7 +552,7 @@
         ${sec("user", "Pessoal", `<div class="fn-campo"><span>CPF/CNPJ</span>${k.cpf ? `<div class="fn-lin"><b class="is-q">${esc(k.cpf)}</b>${copiar(k.cpfDig, "Copiar só os números")}</div>` : `<b class="is-q">—</b>`}</div>${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
         ${sec("home", "Endereço", `<div class="fn-campo is-larga"><b class="is-q">${k.endereco ? esc(k.endereco) : "—"}</b>
           <div>${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`, "endereco")}
-        ${sec("users", "Cônjuge e representante legal", `${q("Cônjuge", k.conjuge, true)}${q("Representante legal", k.representante, true)}`, "conjuge")}
+        ${sec("users", "Cônjuge e representante legal", pessoa("Cônjuge", k.conjugeCampos, k.conjuge) + pessoa("Representante legal", k.representanteCampos, k.representante), "conjuge")}
       </div>`;
     },
 
@@ -741,7 +761,7 @@
       };
       const selVis = linhas.filter((i) => vencIds.has(String(i.installmentId)));
       const todasSel = selVis.length > 0 && selVis.every((i) => this.sel.has(String(i.installmentId)));
-      const nCol = 9 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
+      const nCol = 10 + (comAcr ? 1 : 0) + (comDesc ? 1 : 0);
       const tr = linhas.map((i) => {
         const eMes = pMes && String(pMes.installmentId) === String(i.installmentId);
         const pago = i.installmentSituation === 2;
@@ -753,13 +773,16 @@
         const acr = pago ? Number(i.extra || 0) : Math.max(0, liq - corr);
         const ehAtual = atual && String(atual.installmentId) === String(i.installmentId) && String(atual.installmentNumber) === String(i.installmentNumber);
         const k = String(i.installmentId), podeSel = vencIds.has(k), marcada = podeSel && this.sel.has(k);
+        // 29/12/2026 (Israel): status da parcela (Pago, Vencido, Distratado); a vencer fica em branco.
+        const distrP = pago && (/distrato|cancelamento/i.test(String(i.receiptTypeStr || "")) || Number(i.receiptValue || 0) < 0.005);
+        const stTxt = distrP ? `<span class="fn-st is-ds">Distratado</span>` : pago ? `<span class="fn-st is-pg">Pago</span>` : venc ? `<span class="fn-st is-vc">Vencido</span>` : "";
         return `<tr class="${venc ? "is-venc" : ""}${ehAtual ? " is-atual" : ""}${marcada ? " is-sel" : ""}"${ehAtual ? ' data-fn-atual="1"' : ""}><td>${podeSel ? `<input type="checkbox" class="fn-ck" aria-label="Selecionar parcela ${esc(i.installmentNumber || "")}"${marcada ? " checked" : ""} onclick="FichaNova.marcar('${esc(k)}', this.checked)">` : ""}</td><td>${esc(i.installmentNumber || "")}</td><td>${esc(br(i.dueDate))}</td>
           <td>${pago ? esc(br(i.receiptDate)) : venc ? `vencida${podeSel ? `<button type="button" class="fn-bol1" title="Gerar boleto só desta parcela" onclick="FichaNova.boleto(['${esc(k)}'])">${ic("receipt")}Boleto</button>` : ""}` : eMes ? btnMes : "—"}</td>
           <td class="is-c">${varTxt}</td>
           <td class="is-r">${esc(num(i.value))}</td><td class="is-r">${esc(num(corr))}</td>
           ${comAcr ? `<td class="is-r">${acr ? esc(num(acr)) : "—"}</td>` : ""}${comDesc ? `<td class="is-r">${pago && i.discount ? esc(num(i.discount)) : "—"}</td>` : ""}
           <td class="is-r"><b>${esc(num(liq))}</b></td>
-          <td class="is-r fn-vp">${pago ? "—" : vpMap === undefined ? "…" : vpDe(vpMap, i) != null ? esc(num(vpDe(vpMap, i))) : "—"}</td></tr>`;
+          <td class="is-r fn-vp">${pago ? "—" : vpMap === undefined ? "…" : vpDe(vpMap, i) != null ? esc(num(vpDe(vpMap, i))) : "—"}</td><td class="is-c">${stTxt}</td></tr>`;
       }).join("");
       const chip = (id, rot, cls) => `<button type="button" class="fn-chip${cls ? " " + cls : ""}${this.filtro === id ? " is-on" : ""}" onclick="FichaNova.filtrar('${id}')">${rot}</button>`;
       return `<div class="fn-card">
@@ -772,7 +795,7 @@
         </div>
         ${this.htmlSelecao(d)}
         <div class="fn-ext"><table class="cc-table">
-          <thead><tr><th>${selVis.length ? `<input type="checkbox" class="fn-ck" title="Marcar todas as vencidas" aria-label="Marcar todas as vencidas"${todasSel ? " checked" : ""} onclick="FichaNova.marcarTodas(this.checked)">` : ""}</th><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-c" title="Dias entre o vencimento e o pagamento (+ = pagou depois do vencimento)">Dias</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th></tr></thead>
+          <thead><tr><th>${selVis.length ? `<input type="checkbox" class="fn-ck" title="Marcar todas as vencidas" aria-label="Marcar todas as vencidas"${todasSel ? " checked" : ""} onclick="FichaNova.marcarTodas(this.checked)">` : ""}</th><th>Parc.</th><th>Vencimento</th><th>Pagamento</th><th class="is-c" title="Dias entre o vencimento e o pagamento (+ = pagou depois do vencimento)">Dias</th><th class="is-r">Valor</th><th class="is-r">Corrigido</th>${comAcr ? '<th class="is-r">Acrésc.</th>' : ""}${comDesc ? '<th class="is-r">Desc.</th>' : ""}<th class="is-r">Líquido</th><th class="is-r" title="Valor presente no Sienge (parcelas em aberto)">V. presente</th><th class="is-c">Status</th></tr></thead>
           <tbody>${tr || `<tr><td colspan="${nCol}" style="text-align:center;color:#64748b;padding:14px;">Nenhuma parcela neste filtro.</td></tr>`}</tbody>
         </table></div>
       </div>`;
