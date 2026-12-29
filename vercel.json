@@ -203,6 +203,10 @@
       "schedule": "10 22 * * *"
     },
     {
+      "path": "/api/webro-diagnostico",
+      "schedule": "20 11-21 * * 1-5"
+    },
+    {
       "path": "/api/compras-dashboard-rotina",
       "schedule": "3 10 * * *"
     },
