@@ -153,6 +153,11 @@ async function preparar(o) {
     const caminho = "diagnosticos/anexos-" + hoje + ".json";
     const up = await D.storage.from("arquivos").upload(caminho, Buffer.from(corpo, "utf8"), { contentType: "application/json", upsert: true });
     if (up.error) throw new Error(up.error.message);
+    // Versão compacta em configuracoes (o Storage é privado): [cc, unidade, contrato, data do contrato, tags].
+    const nomes = {};
+    est.contratos.forEach((c) => { if (c.ccNome) nomes[c.cc] = c.ccNome; });
+    await D.from("configuracoes").upsert({ chave: "diagnosticos/anexos_ultimo", valor: { hoje, nomes, campos: ["cc", "unidade", "contrato", "data", "tags"],
+      linhas: est.contratos.map((c) => [c.cc, c.unidade, c.numero || c.id, c.data, (tags[c.id] || []).join("|")]) }, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" });
     await gravar(Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), arquivo: caminho, resumo: { contratos: r.total, pendRecentes: r.pendRecentes } }));
     return { guardado: caminho };
   }
