@@ -131,6 +131,7 @@ const rotas = {
   // Sienge × CV e Reservas CV: rotina (cron, CRON_SECRET) e leitura no app/Integra (login).
   "cv-estoque-rotina": require("./_lib/cv-estoque"),
   "cv-estoque": require("./_lib/cv-estoque"),
+  "estoque-situacao": require("./_lib/estoque-situacao"),
   // SDR no app de gestão: buscar cliente por nome ou CPF/CNPJ e ver o score (login + menu SDR).
   "sdr-cliente": require("./_lib/sdr-cliente"),
   // 22/12/2026: reserva do lote no Integra (separado / interesse) e aviso quando o lote volta (login + permissão da Fila).
@@ -172,7 +173,7 @@ function bearerCron(req) {
 // links do próprio Sienge (que já trazem a chave do relatório), então não serve de passagem para outros sites.
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
-  "cvcrm-proxy", "scod-proxy", "clicksign",
+  "cvcrm-proxy", "scod-proxy", "clicksign", "estoque-situacao",
   "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "meta-previa", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia", "parceiros-anotacoes"
 ]);
 

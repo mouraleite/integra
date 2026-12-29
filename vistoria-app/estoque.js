@@ -71,6 +71,23 @@
     if (est.lotes && !est.empresas) carregarEmpresas();
   }
 
+  /* 29/12/2026 (pedido do Israel): "Recarregar" relê no Sienge a situação dos lotes (reserva técnica, disponível...)
+     antes de reler o banco. Antes só relia o banco, que o Sienge atualiza uma vez por dia (7h30).
+     Com empreendimento aberto ou filtrado, relê só esses (rápido); senão, todos. */
+  async function recarregarDoSienge() {
+    if (est.sincronizando) return;
+    const ccs = [...new Set(Object.keys(est.abertos || {}).filter((k) => est.abertos[k]).concat(est.fEmp ? [est.fEmp] : [])
+      .map((k) => String(k).split("|")[0]).filter(Boolean))];
+    est.sincronizando = true; pintar();
+    try {
+      const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+      const r = await fetch("/api/estoque-situacao" + (ccs.length ? "?cc=" + encodeURIComponent(ccs.join(",")) : ""), { headers: token ? { "X-Integra-Token": token } : {} });
+      if (!r.ok) console.warn("[estoque] situação no Sienge: " + r.status);
+    } catch (e) { console.warn("[estoque] situação no Sienge", e); }
+    est.sincronizando = false;
+    await carregar();
+  }
+
   /** Empresa de cada empreendimento: lista de empreendimentos do Sienge (companyId), guardada no aparelho por 1 dia. */
   const CHAVE_EMPRESAS = "integra-celular-estoque-empresas-v2";
   async function carregarEmpresas() {
@@ -383,17 +400,17 @@
     const nFiltros = [est.fEmpresa, est.fEmp, est.fCidade, est.busca].filter(Boolean).length;
     const dia = est.atualizado ? est.atualizado.slice(8, 10) + "/" + est.atualizado.slice(5, 7) : "";
     raiz.innerHTML = `
-      <div class="vd-barra"><span>Posição do Sienge${dia ? " de " + dia : ""}</span><span class="es-acoes"><button type="button" class="vd-fbtn${nFiltros ? " on" : ""}" id="es-fbtn">Filtros${nFiltros ? " (" + nFiltros + ")" : ""} ${est.filtrosAbertos ? "▴" : "▾"}</button><button type="button" id="es-recarregar">Recarregar</button></span></div>
+      <div class="vd-barra"><span>Posição do Sienge${dia ? " de " + dia : ""}</span><span class="es-acoes"><button type="button" class="vd-fbtn${nFiltros ? " on" : ""}" id="es-fbtn">Filtros${nFiltros ? " (" + nFiltros + ")" : ""} ${est.filtrosAbertos ? "▴" : "▾"}</button><button type="button" id="es-recarregar" ${est.sincronizando ? "disabled" : ""}>${est.sincronizando ? "Lendo o Sienge…" : "Recarregar"}</button></span></div>
       ${est.filtrosAbertos ? painelFiltros(grupos) : ""}
       <div class="es-cards">${cards}</div>
       <div class="card rk-emps">${visiveis.map(linha).join("") || `<p class="rk-vazio">Nenhum empreendimento com esse filtro.</p>`}
         ${esgotados.length ? (est.esgotados ? esgotados.map(linha).join("") : "") + `<button type="button" class="es-mais" id="es-esgotados">${est.esgotados ? "Esconder os 100% vendidos" : `Ver os ${int(esgotados.length)} empreendimentos 100% vendidos`}</button>` : ""}
       </div>
       <details class="rk-regra"><summary>De onde vem</summary>
-        Situação comercial da unidade no Sienge, gravada todo dia às 7h (Comercial › Posição de estoque). Disponível = D; Reserva técnica = R; Reservado = C; vendido = V, transferida ou pré-contrato. Lote livre no Sienge que ainda tem contrato ativo conta como vendido. % = sobre o total de lotes do empreendimento.
+        Situação comercial da unidade no Sienge, gravada todo dia às 7h (Comercial › Posição de estoque) e relida no Sienge quando você toca em Recarregar. Disponível = D; Reserva técnica = R; Reservado = C; vendido = V, transferida ou pré-contrato. Lote livre no Sienge que ainda tem contrato ativo conta como vendido. % = sobre o total de lotes do empreendimento.
       </details>`;
 
-    raiz.querySelector("#es-recarregar").onclick = carregar;
+    raiz.querySelector("#es-recarregar").onclick = recarregarDoSienge;
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });
     raiz.querySelectorAll("[data-lote]").forEach((b) => {
