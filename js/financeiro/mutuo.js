@@ -1608,9 +1608,10 @@ window.MutuoApp = {
       return `<p class="mtd-vazio">Carregando o histórico…</p>`;
     }
     const op = this.ehMutuo() ? "MUTUO" : "ACERTO_DESPESA";
-    const lista = this.historico.filter((h) => h.operacao === op);
-    if (!lista.length) return `<p class="mtd-vazio">Nenhuma execução de ${this.ehMutuo() ? "Mútuo" : "Acerto de despesa"} registrada no Integra ainda.</p>`;
-    return `<div class="mtd-hist">${lista.map((h) => {
+    // Só as NDs do mês escolhido em Mês/Ano (para ver outro mês, troca-se o filtro).
+    const mes = this.competencia();
+    const lista = this.historico.filter((h) => h.operacao === op && String(h.competencia || "") === mes.aaaamm);
+    const blocos = lista.map((h) => {
       const comp = String(h.competencia || "");
       const centros = Object.keys(h.centros || {}).map((k) => Object.assign({ chave: k }, h.centros[k]))
         .filter((c) => this.empresa === "TODAS" || (this.centros().find((x) => x.chave === c.chave) || {}).empresa === this.empresa)
@@ -1628,7 +1629,9 @@ window.MutuoApp = {
           ${c.erroTitulo ? `<div class="mtd-msg ruim">Título não criado: ${this.esc(c.erroTitulo)}</div>` : ""}
         </div>`).join("")}
       </div>`;
-    }).join("")}</div>`;
+    }).join("");
+    if (!blocos) return `<p class="mtd-vazio">Nenhuma Nota de Débito de ${this.ehMutuo() ? "Mútuo" : "Acerto de despesa"} emitida pelo Integra em ${this.esc(mes.label)}${this.empresa === "TODAS" ? "" : " para a empresa escolhida"}. Para ver outro mês, troque o Mês/Ano acima.</p>`;
+    return `<div class="mtd-hist">${blocos}</div>`;
   },
 
   // ---------- estrutura: empresas e centros (Acerto e Mútuo) configuráveis ----------
