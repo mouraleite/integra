@@ -582,6 +582,33 @@ const ControleComissaoApp = {
           if (e) { b.est = e; b.alterado = e.contract_number || ""; }
         }
       }
+      const titulos = [...new Set(baixas.map((b) => b.est && b.est.receivable_bill_id).filter(Boolean).map(String))];
+      const parcelas = {};
+      // 29/12/2026 (Israel): o cliente vem do titular do título no Sienge (só leitura). O estoque pode estar com o
+      // cliente antigo do lote (revenda/distrato), e a planilha saía com o nome e o endereço de outra pessoa.
+      const titular = {};
+      let feitos = 0;
+      const fila = titulos.slice();
+      const trabalhador = async () => {
+        while (fila.length) {
+          const t = fila.shift();
+          try { parcelas[t] = ((await SiengeApiService.getBillInstallments(t)) || []).map(CB.parcelaSienge); } catch (e) { parcelas[t] = null; }
+          if (typeof window.siengeFetchWithRetry === "function") {
+            try {
+              const bill = await window.siengeFetchWithRetry("/accounts-receivable/receivable-bills/" + encodeURIComponent(t), 1);
+              const bb = (bill && bill.results && bill.results[0]) || bill || {};
+              const id = bb.customerId || (bb.customer && bb.customer.id) || (Array.isArray(bb.customers) && bb.customers[0] && (bb.customers[0].id || bb.customers[0].customerId));
+              if (id) titular[t] = String(id);
+            } catch (e) { /* sem o titular, fica o cliente do estoque */ }
+          }
+          feitos++; if (feitos % 5 === 0 || feitos === titulos.length) passo("Conferindo as parcelas no Sienge: " + feitos + " de " + titulos.length + " títulos…");
+        }
+      };
+      await Promise.all([1, 2, 3, 4, 5].map(trabalhador));
+      baixas.forEach((b) => {
+        const t = b.est && String(b.est.receivable_bill_id || "");
+        if (t && titular[t] && titular[t] !== String(b.est.customer_id || "")) { b.est = Object.assign({}, b.est, { customer_id: titular[t] }); b.trocouCliente = true; }
+      });
       const idsCli = [...new Set(baixas.map((b) => b.est && b.est.customer_id).filter(Boolean).map(String))];
       const clientes = {};
       for (let i = 0; i < idsCli.length; i += 200) {
@@ -589,18 +616,6 @@ const ControleComissaoApp = {
         if (r.error) throw r.error;
         (r.data || []).forEach((c) => { clientes[String(c.id)] = c; });
       }
-      const titulos = [...new Set(baixas.map((b) => b.est && b.est.receivable_bill_id).filter(Boolean).map(String))];
-      const parcelas = {};
-      let feitos = 0;
-      const fila = titulos.slice();
-      const trabalhador = async () => {
-        while (fila.length) {
-          const t = fila.shift();
-          try { parcelas[t] = ((await SiengeApiService.getBillInstallments(t)) || []).map(CB.parcelaSienge); } catch (e) { parcelas[t] = null; }
-          feitos++; if (feitos % 5 === 0 || feitos === titulos.length) passo("Conferindo as parcelas no Sienge: " + feitos + " de " + titulos.length + " títulos…");
-        }
-      };
-      await Promise.all([1, 2, 3, 4, 5].map(trabalhador));
       const linhas = baixas.map((b) => {
         const e = b.est, cli = e ? clientes[String(e.customer_id)] || {} : {};
         const end = (Array.isArray(cli.addresses) ? cli.addresses[0] : null) || {};
