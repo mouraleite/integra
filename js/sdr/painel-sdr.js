@@ -58,7 +58,7 @@
 #${ROOT} .sp-cair-tr { cursor: pointer; }
 #${ROOT} .sp-topo2 { display: flex; flex-direction: column; gap: 12px; }
 #${ROOT} .sp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-#${ROOT} .sp-kpi { text-align: left; border: 1px solid #d1e7dc; background: #f0f9f4; border-radius: 10px; padding: 10px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+#${ROOT} .sp-kpi { text-align: left; border: 1px solid #d1e7dc; background: #f0f9f4; border-radius: 10px; padding: 8px 14px; cursor: pointer; display: flex; flex-direction: row; align-items: baseline; gap: 8px; }
 #${ROOT} .sp-kpi:hover { border-color: #1b8253; }
 #${ROOT} .sp-kpi b { font-size: 1.5rem; color: #105436; line-height: 1.1; }
 #${ROOT} .sp-kpi span { font-size: .78rem; color: #475569; }
@@ -81,7 +81,7 @@
 #${ROOT} .sp-cair-tab td:first-child { line-height: 1.2; }
 #${ROOT} .sp-cair-tab { table-layout: fixed; width: 100%; }
 #${ROOT} .sp-cair-tab th, #${ROOT} .sp-cair-tab td { padding: 6px 6px; overflow: hidden; }
-#${ROOT} .sp-cair-tab th:nth-child(1) { width: 26%; } #${ROOT} .sp-cair-tab th:nth-child(2) { width: 27%; } #${ROOT} .sp-cair-tab th:nth-child(3) { width: 23%; } #${ROOT} .sp-cair-tab th:nth-child(4) { width: 24%; }
+#${ROOT} .sp-cair-tab th:nth-child(1) { width: 22%; } #${ROOT} .sp-cair-tab th:nth-child(2) { width: 25%; } #${ROOT} .sp-cair-tab th:nth-child(3) { width: 22%; } #${ROOT} .sp-cair-tab th:nth-child(4) { width: 31%; }
 #${ROOT} .sp-cair-tab td { font-size: .8rem; white-space: nowrap; text-overflow: ellipsis; }
 #${ROOT} .sp-cair-tab td:first-child { white-space: normal; }
 #${ROOT} .sp-cair-tab .lr-selo { font-size: .66rem; margin-top: 2px; }
@@ -115,7 +115,7 @@
 #${ROOT} .sp-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 4px 11px; font-size: .78rem; cursor: pointer; color: #334155; }
 #${ROOT} .sp-chip.on { background: #105436; border-color: #105436; color: #fff; }
 #${ROOT} .sp-chip em { font-style: normal; font-weight: 800; margin-left: 3px; }
-#${ROOT} .sp-emps { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+#${ROOT} .sp-emps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 #${ROOT} .sp-emp .sp-cid { display: block; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: #64748b; font-weight: 700; margin-top: 4px; }
 #${ROOT} .sp-emp .sp-nome { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .86rem; font-weight: 700; color: #0f172a; line-height: 1.25; min-height: 2.5em; }
 #${ROOT} .sp-emp .sp-ft { margin-top: auto; padding-top: 6px; }
@@ -138,7 +138,7 @@
 #${ROOT} details.sp-mais summary { cursor: pointer; color: #105436; font-size: .8rem; font-weight: 700; margin-top: 8px; }
 #${ROOT} .sp-lote span.sp-preco { display: inline-block; margin-top: 3px; background: #105436; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; }
 #${ROOT} .sp-lote.sem { background: #f8fafc; border-color: #e2e8f0; }
-#${ROOT} .sp-emp { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 132px; }
+#${ROOT} .sp-emp { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 118px; }
 #${ROOT} .sp-emp:hover { border-color: #1b8253; }
 #${ROOT} .sp-emp.on { border: 2px solid #105436; background: #f0f9f4; }
 #${ROOT} .sp-emp b { display: block; color: #0f172a; font-size: .9rem; }
@@ -168,26 +168,6 @@
 #${ROOT} .sp-filtro { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 #${ROOT} .sp-filtro input { max-width: 260px; }
 @media (max-width: 1200px) { #${ROOT} .sp-dois, #${ROOT} .sp-cli { grid-template-columns: 1fr; } }
-#${ROOT} .sp-abas-lin { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid #e2e8f0; margin: -4px 0 10px; }
-#${ROOT} .sp-abas { display: flex; gap: 4px; flex-wrap: wrap; }
-#${ROOT} .sp-aba { display: flex; align-items: baseline; gap: 8px; border: 0; border-bottom: 3px solid transparent; background: none; padding: 8px 14px 9px; cursor: pointer; color: #475569; font-size: .9rem; font-weight: 700; white-space: nowrap; }
-#${ROOT} .sp-aba b { font-size: 1.15rem; color: #0f172a; }
-#${ROOT} .sp-aba small { font-size: .74rem; font-weight: 600; color: #64748b; }
-#${ROOT} .sp-aba:hover { color: #105436; }
-#${ROOT} .sp-aba.on { color: #105436; border-bottom-color: #105436; } #${ROOT} .sp-aba.on b { color: #105436; }
-#${ROOT} .sp-cidsel { display: flex; align-items: center; gap: 8px; font-size: .78rem; font-weight: 700; color: #64748b; margin-bottom: 6px; white-space: nowrap; }
-#${ROOT} .sp-cidsel select { min-width: 190px; padding: 5px 8px; height: auto; }
-#${ROOT} .sp-barra { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-#${ROOT} .sp-qemp { max-width: 300px; }
-#${ROOT} .sp-tab-emp td, #${ROOT} .sp-tab-cair td { white-space: nowrap; }
-#${ROOT} .sp-ndisp { color: #105436; font-size: .95rem; }
-#${ROOT} .sp-ir { color: #105436; font-weight: 700; font-size: .78rem; opacity: .35; }
-#${ROOT} .sp-cair-tr:hover .sp-ir { opacity: 1; }
-#${ROOT} .sp-motc { display: inline-block; font-size: .72rem; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 1px 7px; }
-#${ROOT} .sp-btn-mini { padding: 2px 10px; font-size: .74rem; }
-#${ROOT} .sp-selo.ok { background: #dcfce7; color: #166534; } #${ROOT} .sp-selo.cin { background: #f1f5f9; color: #334155; }
-#${ROOT} .sp-voltar { border: 0; background: none; color: #105436; font-weight: 800; cursor: pointer; padding: 2px 0; font-size: .86rem; }
-#${ROOT} .sp-voltar:hover { text-decoration: underline; }
 `;
 
   const App = {
@@ -506,41 +486,33 @@
         this.cair = { grupos: r.grupos, semDados: r.semDados, interesse: interesse };
       } catch (e) { this.cair = { erro: "Não consegui montar a lista: " + ((e && e.message) || e) }; }
     },
-    /* 29/12/2026 (Israel: "não achei amigável"): lista única, ordenada pela data em que o lote cai, com filtro de prazo. */
     htmlLotesCair() {
       const C = this.cair;
-      if (C === undefined || C === null) return `<p class="sp-sub">Carregando…</p>`;
-      if (C.erro) return `<div class="sp-aviso">${esc(C.erro)}</div>`;
-      if (C.semDados) return `<p class="sp-sub">Dados de hoje ainda não carregados (a fila de cobrança do dia ainda não está pronta).</p>`;
+      const ajuda = `<span class="sp-info" title="Suspensiva: contrato 0% pago chegando ao limite da cláusula. NEX: início de contrato (até 10% pago) com a notificação entregue e válida, perto do fim do prazo de 30 dias. A data é quando o lote pode voltar ao estoque.">?</span>`;
+      const cab = (extra) => `<div class="sp-cab"><h3>Lotes que podem cair · próximos 30 dias${extra || ""} ${ajuda}</h3><span class="sp-dica">Clique num lote para pôr um interessado na fila de espera dele. Quando o lote voltar, você recebe o aviso na tela e por e-mail.</span></div>`;
+      const card = (corpo, extra) => `<div class="sp-card" id="sp-sec-cair">${cab(extra)}${corpo}</div>`;
+      if (C === undefined || C === null) return card(`<p class="sp-sub">Carregando…</p>`);
+      if (C.erro) return card(`<div class="sp-aviso">${esc(C.erro)}</div>`);
+      if (C.semDados) return card(`<p class="sp-sub">Dados de hoje ainda não carregados (a fila de cobrança do dia ainda não está pronta).</p>`);
+      const grupos = C.grupos.filter((g) => !this.cidF || norm(this.cidadeCair(g)) === norm(this.cidF));
+      if (!grupos.length) return card(`<p class="sp-sub">${C.grupos.length ? "Nenhum lote pode cair nesta cidade nos próximos 30 dias." : "Nenhum lote deve cair nos próximos 30 dias."}</p>`);
+      const total = grupos.reduce((t, g) => t + g.itens.length, 0);
+      const br = (d) => d ? d.split("-").reverse().join("/") : "";
+      const selo = (f) => f <= 0 ? `<span class="sp-selo v">já pode cair</span>` : f <= 7 ? `<span class="sp-selo s">${f} dia${f > 1 ? "s" : ""}</span>` : `<span class="sp-selo t">${f} dias</span>`;
       const LR = window.SdrLoteReserva;
-      const br = (d) => d ? d.split("-").reverse().join("/") : "—";
-      const selo = (f) => f <= 0 ? `<span class="sp-selo v">já pode cair</span>` : f <= 7 ? `<span class="sp-selo s">em ${f} dia${f > 1 ? "s" : ""}</span>` : `<span class="sp-selo t">em ${f} dias</span>`;
-      const pf = this.prazoF || "";
-      let itens = [];
-      C.grupos.forEach((g) => { const cid = this.cidadeCair(g); if (this.cidF && norm(cid) !== norm(this.cidF)) return; g.itens.forEach((it) => itens.push({ g, it, cid })); });
-      const nT = itens.length, n7 = itens.filter((x) => x.it.faltam <= 7).length, n0 = itens.filter((x) => x.it.faltam <= 0).length;
-      if (pf === "7") itens = itens.filter((x) => x.it.faltam <= 7); else if (pf === "0") itens = itens.filter((x) => x.it.faltam <= 0);
-      itens.sort((a, b) => a.it.faltam - b.it.faltam || String(a.it.unidade).localeCompare(String(b.it.unidade), "pt-BR", { numeric: true }));
-      const chip = (v, t, n) => `<button type="button" class="sp-chip${pf === v ? " on" : ""}" data-prazo="${v}">${t}<em>${n}</em></button>`;
-      return `<div class="sp-barra"><div class="sp-chips">${chip("", "Próximos 30 dias", nT)}${chip("7", "Até 7 dias", n7)}${chip("0", "Já podem cair", n0)}</div>
-          <span class="sp-dica">Suspensiva: contrato 0% pago no limite da cláusula. NEX: início de contrato com notificação entregue, perto do fim dos 30 dias.</span></div>
-        ${!itens.length ? `<p class="sp-sub">Nenhum lote nesse filtro.</p>` : `<div class="cc-scroll"><table class="cc-table sp-tab-cair"><thead><tr><th>Cai em</th><th>Prazo</th><th>Lote</th><th>Empreendimento</th><th>Cidade</th><th>Motivo</th><th>Reserva</th><th></th></tr></thead><tbody>
-        ${itens.map(({ g, it, cid }) => { const sr = LR ? LR.selo(g.empId, it.unidade) : ""; return `<tr class="sp-cair-tr" data-lrcair="${esc(g.empId)}" data-lrun="${esc(it.unidade)}" data-lrdt="${esc(it.data || "")}" data-lremp="${esc(this.nomeCair(g))}" title="Clique para pôr um interessado na fila de espera deste lote">
-          <td>${br(it.data)}</td><td>${selo(it.faltam)}</td><td><b>${esc(it.unidade)}</b></td><td>${esc(nomeEmp(String(this.nomeCair(g)).replace(/^\s*\d+\s*·\s*/, "").split(" - ").slice(-1)[0]))}</td><td>${esc(cid)}</td><td><span class="sp-motc">${esc(it.motivos.join(" + "))}</span></td><td>${sr || `<span class="sp-dica">—</span>`}</td>
-          <td class="is-right"><button type="button" class="btn btn-outline sp-btn-mini">+ Interessado</button></td></tr>`; }).join("")}
-        </tbody></table></div>`}`;
-    },
-    /* 29/12/2026: reservas e fila de espera dos lotes, numa tabela só. */
-    htmlReservas() {
-      const LR = window.SdrLoteReserva;
-      if (!LR) return `<p class="sp-sub">Módulo de reservas não carregou.</p>`;
-      const l = LR.lista.slice().filter((x) => !this.cidF || norm(String(x.empreendimento || "").split(" - ")[0].replace(/^\s*\d+\s*·\s*/, "")).indexOf(norm(this.cidF)) >= 0)
-        .sort((a, b) => String(b.criado_em || "").localeCompare(String(a.criado_em || "")));
-      if (!l.length) return `<p class="sp-sub">Nenhum lote separado nem interessado na fila. Para separar, abra um empreendimento na aba Estoque; para a fila, use a aba Podem cair.</p>`;
-      const tipo = (x) => x.status === "avisado" ? `<span class="sp-selo v">Lote voltou</span>` : x.tipo === "separado" ? `<span class="sp-selo ok">Separado</span>` : `<span class="sp-selo t">Na fila</span>`;
-      return `<div class="cc-scroll"><table class="cc-table"><thead><tr><th>Situação</th><th>Lote</th><th>Empreendimento</th><th>Interessado</th><th>Quem reservou</th><th>Desde</th><th>Até</th></tr></thead><tbody>
-        ${l.map((x) => `<tr class="sp-cair-tr" data-lrver="${esc(x.id)}"><td>${tipo(x)}</td><td><b>${esc(x.unidade)}</b></td><td>${esc(x.empreendimento || "")}</td><td>${esc(x.interessado_nome || "—")}</td><td>${esc(x.operador_nome || x.operador_email || "")}</td><td>${dataBr(x.criado_em)}</td><td>${x.ate ? dataBr(x.ate) : "—"}</td></tr>`).join("")}
-        </tbody></table></div>`;
+      const abertos = this._cairAbertos || (this._cairAbertos = {});
+      const MAX = 5;
+      const ord = grupos.slice().sort((a, b) => Math.min(...a.itens.map((i) => i.faltam)) - Math.min(...b.itens.map((i) => i.faltam)));
+      return card(`<div class="sp-cair-grid">${ord.map((g) => {
+        const k = String(g.empId), n = C.interesse[k] || 0, todos = !!abertos[k];
+        const itens = g.itens.slice().sort((a, b) => a.faltam - b.faltam);
+        const vis = todos ? itens : itens.slice(0, MAX);
+        return `<div class="sp-cair-emp">
+          <div class="sp-cair-cab"><b>${esc(this.nomeCair(g))}</b><small>${n ? `<span class="sp-cair-int" title="Interessados na fila de espera do empreendimento">👤 ${n} na fila</span> · ` : ""}${g.itens.length} lote${g.itens.length > 1 ? "s" : ""}</small></div>
+          <table class="cc-table sp-cair-tab"><thead><tr><th>Unidade</th><th>Motivo</th><th>Cai em</th><th></th></tr></thead><tbody>
+          ${vis.map((it) => { const sr = LR ? LR.selo(g.empId, it.unidade) : ""; return `<tr class="sp-cair-tr" data-lrcair="${esc(g.empId)}" data-lrun="${esc(it.unidade)}" data-lrdt="${esc(it.data || "")}" data-lremp="${esc(this.nomeCair(g))}" title="Clique para colocar um interessado na fila de espera deste lote"><td><b>${esc(it.unidade)}</b>${sr ? "<br>" + sr : ""}</td><td><span class="sp-mot">${esc(it.motivos.join(" + "))}</span></td><td>${br(it.data)}</td><td class="sp-cair-fim">${selo(it.faltam)}<span class="sp-mais-int" title="Pôr um interessado na fila de espera">＋</span></td></tr>`; }).join("")}
+          </tbody></table>
+          ${itens.length > MAX ? `<button type="button" class="sp-vermais" data-cairmais="${esc(k)}">${todos ? "Mostrar menos" : "Ver mais " + (itens.length - MAX)}</button>` : ""}</div>`; }).join("")}</div>`, ` <small class="sp-cont">${total} lote${total > 1 ? "s" : ""}</small>`);
     },
     /* Cidade do grupo de "podem cair": a do empreendimento do estoque; senão, a do nome do centro de custo. */
     cidadeCair(g) {
@@ -550,8 +522,6 @@
       const p = n.split(" - "); return p.length > 1 ? p[0].trim() : "Outros";
     },
 
-    /* 29/12/2026 (Israel: "não achei amigável essa tela"): topo com a consulta do cliente e três abas
-       (Estoque · Podem cair · Reservas e fila), tabelas em vez de cartões, filtro de cidade único. */
     render() {
       const r = this.raiz(); if (!r) return;
       if (!document.getElementById("sp-css")) { const st = document.createElement("style"); st.id = "sp-css"; st.textContent = CSS; document.head.appendChild(st); }
@@ -560,58 +530,52 @@
       const lotes = e ? e.lotes.filter((l) => !q || norm(l.nome).indexOf(q) >= 0) : [];
       const partes = (n) => { const i = String(n).indexOf(" - "); return i > 0 ? [n.slice(0, i), n.slice(i + 3)] : ["", n]; };
       const misto = (this.emps || []).some((x) => x.fonte === "CV") && (this.emps || []).some((x) => x.fonte !== "CV");
+      const contaC = {}; (this.emps || []).forEach((x) => { const c = partes(x.nome)[0] || "Outros"; contaC[c] = (contaC[c] || 0) + 1; });
+      const cids = Object.entries(contaC).sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
+      const empsV = (this.emps || []).filter((x) => !this.cidF || (partes(x.nome)[0] || "Outros") === this.cidF);
+      // 22/12/2026: página única reorganizada: topo (busca + resumo + cidade), estoque, lotes que podem cair.
       const cidLotes = {}; (this.emps || []).forEach((x) => { const c = partes(x.nome)[0] || "Outros"; cidLotes[c] = (cidLotes[c] || 0) + x.lotes.length; });
-      const cids = Object.keys(cidLotes).sort((a, b) => a.localeCompare(b, "pt-BR"));
-      const qe = norm(this.qEmp);
-      const empsV = (this.emps || []).filter((x) => (!this.cidF || (partes(x.nome)[0] || "Outros") === this.cidF) && (!qe || norm(x.nome).indexOf(qe) >= 0))
-        .sort((a, b) => b.lotes.length - a.lotes.length);
+      const totDisp = (this.emps || []).reduce((t, x) => t + x.lotes.length, 0);
       const C = this.cair && this.cair.grupos ? this.cair : null;
-      const gruposC = C ? C.grupos.filter((g) => !this.cidF || norm(this.cidadeCair(g)) === norm(this.cidF)) : [];
-      const itensCair = gruposC.reduce((t, g) => t.concat(g.itens), []);
+      const itensCair = C ? C.grupos.reduce((t, g) => t.concat(g.itens), []) : [];
       const cairPorEmp = {}; if (C) C.grupos.forEach((g) => { cairPorEmp[String(g.empId)] = g.itens.length; });
       const LR = window.SdrLoteReserva;
-      const nRes = LR ? LR.lista.length : null;
-      const totDisp = (this.emps || []).filter((x) => !this.cidF || (partes(x.nome)[0] || "Outros") === this.cidF).reduce((t, x) => t + x.lotes.length, 0);
-      const aba = this.aba || "estoque";
-      const tab = (id, t, n, sub) => `<button type="button" class="sp-aba${aba === id ? " on" : ""}" data-aba="${id}"><span>${t}</span><b>${n == null ? "…" : num(n, 0)}</b>${sub ? `<small>${sub}</small>` : ""}</button>`;
-      const n7 = itensCair.filter((i) => i.faltam <= 7).length;
-      let corpo = "";
-      if (aba === "cair") corpo = this.htmlLotesCair();
-      else if (aba === "reservas") corpo = this.htmlReservas();
-      else if (e) corpo = `<div class="sp-barra"><button type="button" class="sp-voltar" data-empfechar>‹ Todos os empreendimentos</button><span class="sp-dica">Toque num lote para ver área, preço e separar para um interessado.</span></div>
-        <div class="sp-dois">
-          <div class="sp-lotes-card"><div class="sp-lotes-cab"><h3>${esc(nomeEmp(e.nome))} <small class="sp-cont">${e.lotes.length} disponíve${e.lotes.length === 1 ? "l" : "is"} de ${e.total}</small></h3></div>
+      const espera = LR ? LR.lista.filter((x) => x.tipo === "interesse" && x.status === "ativo").length : 0;
+      const kpi = (id, n, t, cls) => `<button type="button" class="sp-kpi${cls ? " " + cls : ""}" data-spir="${id}"><b>${n == null ? "…" : num(n, 0)}</b><span>${t}</span></button>`;
+      r.innerHTML = `
+        <div class="sp-card sp-topo2">
+          <div class="sp-topo"><div><h3>Painel do SDR</h3><p class="sp-sub">Estoque ao vivo, lotes que podem voltar e o cliente com score.</p></div>
+            <div class="sp-busca"><input type="search" id="sp-cli" class="form-control" placeholder="Consultar cliente: CPF/CNPJ, nome ou código" autocomplete="off">
+              <button type="button" class="btn btn-primary" id="sp-cli-btn">Consultar</button><div class="sp-lista" id="sp-sug" hidden></div></div></div>
+          <div class="sp-kpis">
+            ${kpi("sp-sec-estoque", this.emps ? totDisp : null, "lotes disponíveis")}
+            ${kpi("sp-sec-cair", C ? itensCair.length : null, "podem cair em 30 dias")}
+            ${kpi("sp-sec-cair", C ? itensCair.filter((i) => i.faltam <= 7).length : null, "caem em até 7 dias", "urg")}
+            ${kpi("sp-sec-cair", LR ? espera : null, "interessados esperando lote", "esp")}
+          </div>
+          ${cids.length > 1 ? `<div class="sp-cidrow"><span>Cidade</span><div class="sp-chips"><button type="button" class="sp-chip${!this.cidF ? " on" : ""}" data-cidf="">Todas<em>${num(totDisp, 0)}</em></button>${cids.map(([c]) => `<button type="button" class="sp-chip${this.cidF === c ? " on" : ""}" data-cidf="${esc(c)}">${esc(c)}<em>${num(cidLotes[c] || 0, 0)}</em></button>`).join("")}</div></div>` : ""}
+          ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteTxt()}</p>` : ""}
+        </div>
+        ${this.htmlCliente()}
+        <div class="sp-card" id="sp-sec-estoque"><div class="sp-cab"><h3>Estoque disponível${this.cidF ? " · " + esc(this.cidF) : ""}${this.emps && this.emps.length ? ` <small class="sp-cont">${num(empsV.reduce((t, x) => t + x.lotes.length, 0), 0)} lotes em ${empsV.length} empreendimento${empsV.length === 1 ? "" : "s"}</small>` : ""}</h3>
+            <span class="sp-dica">Escolha o empreendimento para ver os lotes, o preço e separar para um interessado.</span></div>
+          ${this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
+            : !this.emps.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível.</p>`
+            : `<div class="sp-emps">${empsV.map((x) => { const [cid, nome] = partes(x.nome); const nc = cairPorEmp[String(x.id)] || 0; return `<button type="button" class="sp-emp${x.id === this.empSel ? " on" : ""}" data-emp="${esc(x.id)}" title="${esc(x.nome)}">
+                <span class="sp-cid">${esc(cid)}${misto && x.fonte === "Sienge" ? ` · <b title="Este empreendimento não tem unidades no CV: os lotes vêm do Sienge">Sienge</b>` : ""}</span><span class="sp-nome">${esc(nomeEmp(nome))}</span>
+                <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}</small></div>
+                <div class="sp-pb"><i style="width:${x.total ? Math.max(2, Math.round(x.lotes.length / x.total * 100)) : 0}%"></i></div>
+                ${nc ? `<span class="sp-emp-cair" title="Lotes deste empreendimento que podem voltar ao estoque em 30 dias">⚠ ${nc} pode${nc === 1 ? "" : "m"} cair</span>` : `<span class="sp-emp-cair vazio" aria-hidden="true">·</span>`}</button>`; }).join("")}</div>`}
+        </div>
+        ${e ? `<div class="sp-dois">
+          <div class="sp-card sp-lotes-card"><div class="sp-lotes-cab"><h3>${esc(e.nome)} <small class="sp-cont">${e.lotes.length} disponíve${e.lotes.length === 1 ? "l" : "is"}</small></h3><button type="button" class="btn btn-outline sp-fechar-emp" data-empfechar>Fechar</button></div>
             <div class="sp-filtro"><input type="search" id="sp-qlote" class="form-control" placeholder="Buscar lote (ex.: A7-99)" value="${esc(this.qLote)}">
               ${this._cv === null ? `<span class="sp-sub" id="sp-cvprog" style="margin:0;">Lendo os preços no CV…</span>` : ""}</div>
             <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}${this.kmzDoLote(e, l) ? `<i data-lucide="map-pin" class="sp-lote-geo" title="Tem no mapa (KMZ)"></i>` : ""}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
           </div>
           ${this.htmlLote(e)}
-        </div>`;
-      else corpo = this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
-        : `<div class="sp-barra"><input type="search" id="sp-qemp" class="form-control sp-qemp" placeholder="Buscar empreendimento" value="${esc(this.qEmp || "")}"><span class="sp-dica">Clique no empreendimento para ver os lotes e o preço.</span></div>
-          ${!empsV.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível${this.cidF || qe ? " nesse filtro" : ""}.</p>` : `<div class="cc-scroll"><table class="cc-table sp-tab-emp"><thead><tr><th>Empreendimento</th><th>Cidade</th><th class="is-right">Disponíveis</th><th class="is-right">Total</th><th class="is-right">Podem cair (30 dias)</th><th class="is-right">Na fila</th><th></th></tr></thead><tbody>
-          ${empsV.map((x) => { const [cid, nome] = partes(x.nome); const nc = cairPorEmp[String(x.id)] || 0; const nf = (C && C.interesse[String(x.id)]) || 0; return `<tr class="sp-cair-tr" data-emp="${esc(x.id)}" title="${esc(x.nome)}">
-            <td><b>${esc(nomeEmp(nome))}</b>${misto && x.fonte === "Sienge" ? ` <span class="sp-selo cin" title="Sem unidades no CV: os lotes vêm do Sienge">Sienge</span>` : ""}</td><td>${esc(cid || "—")}</td>
-            <td class="is-right"><b class="sp-ndisp">${num(x.lotes.length, 0)}</b></td><td class="is-right">${num(x.total, 0)}</td>
-            <td class="is-right">${nc ? `<span class="sp-selo s">${nc}</span>` : "—"}</td><td class="is-right">${nf || "—"}</td><td class="is-right"><span class="sp-ir">Ver lotes ›</span></td></tr>`; }).join("")}
-          </tbody></table></div>`}`;
-      r.innerHTML = `
-        <div class="sp-card sp-topo2">
-          <div class="sp-topo"><div><h3>Painel do SDR</h3><p class="sp-sub">1. Consulte o cliente · 2. Escolha o lote · 3. Separe o lote ou ponha na fila de espera</p></div>
-            <div class="sp-busca"><input type="search" id="sp-cli" class="form-control" placeholder="Consultar cliente: CPF/CNPJ, nome ou código" autocomplete="off">
-              <button type="button" class="btn btn-primary" id="sp-cli-btn">Consultar</button><div class="sp-lista" id="sp-sug" hidden></div></div></div>
-        </div>
-        ${this.htmlCliente()}
-        <div class="sp-card" id="sp-sec-estoque">
-          <div class="sp-abas-lin"><div class="sp-abas">
-            ${tab("estoque", "Estoque disponível", this.emps ? totDisp : null, "lotes")}
-            ${tab("cair", "Podem cair", C ? itensCair.length : null, C ? (n7 ? n7 + " em até 7 dias" : "próx. 30 dias") : "")}
-            ${tab("reservas", "Reservas e fila", nRes, "lotes")}
-          </div>
-          ${cids.length > 1 ? `<label class="sp-cidsel">Cidade <select id="sp-cid" class="form-control"><option value="">Todas</option>${cids.map((c) => `<option value="${esc(c)}"${this.cidF === c ? " selected" : ""}>${esc(c)} (${num(cidLotes[c], 0)})</option>`).join("")}</select></label>` : ""}</div>
-          ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteTxt()}</p>` : ""}
-          <div class="sp-corpo">${corpo}</div>
-        </div>`;
+        </div>` : ""}
+        ${this.htmlLotesCair()}`;
       this.ligar();
     },
 
@@ -632,19 +596,13 @@
       const ac = r.querySelector("#sp-atualizar-cv"); if (ac) ac.onclick = (ev) => { ev.preventDefault(); this.lerAoVivo(true); };
       const bc = r.querySelector("#sp-cli-btn"); if (bc) bc.onclick = () => this.buscarCliente(inp ? inp.value : "");
       r.querySelectorAll("[data-cidf]").forEach((b) => { b.onclick = () => { this.cidF = b.dataset.cidf; this.render(); }; });
-      r.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { this.aba = b.dataset.aba; this.render(); }; });
-      r.querySelectorAll("[data-prazo]").forEach((b) => { b.onclick = () => { this.prazoF = b.dataset.prazo; this.render(); }; });
-      const cs = r.querySelector("#sp-cid"); if (cs) cs.onchange = () => { this.cidF = cs.value; this.render(); };
-      const qe = r.querySelector("#sp-qemp");
-      if (qe) qe.oninput = () => { this.qEmp = qe.value; const pos = qe.selectionStart; this.render(); const n = this.raiz().querySelector("#sp-qemp"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
-      r.querySelectorAll("[data-lrver]").forEach((tr) => { tr.onclick = () => { const LR = window.SdrLoteReserva; const x = LR && LR.lista.find((y) => String(y.id) === tr.dataset.lrver); if (!x) return; LR.abrir({ tipo: x.tipo, enterprise_id: x.enterprise_id, empreendimento: x.empreendimento, unidade: x.unidade, aoMudar: () => LR.carregar().then(() => this.render()) }); }; });
-      r.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = async () => { this.aba = "estoque"; await this.abrirEmp(b.dataset.emp); if (this.cliRes && !this.cliRes.erro) { await this.distanciaCliente(); this.render(); } }; });
+      r.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = async () => { await this.abrirEmp(b.dataset.emp); if (this.cliRes && !this.cliRes.erro) { await this.distanciaCliente(); this.render(); } }; });
       r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => this.abrirLote(b.dataset.lote); });
       r.querySelectorAll("[data-mapa]").forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); this.abrirLoteMapa(b.dataset.mapa); }; });
       // 22/12/2026: resumo do topo rola até a seção; "Ver mais" dos lotes que podem cair; fechar o empreendimento.
       r.querySelectorAll("[data-spir]").forEach((b) => { b.onclick = () => { const el = document.getElementById(b.dataset.spir); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
       r.querySelectorAll("[data-cairmais]").forEach((b) => { b.onclick = () => { const k = b.dataset.cairmais; this._cairAbertos = this._cairAbertos || {}; this._cairAbertos[k] = !this._cairAbertos[k]; this.render(); }; });
-      r.querySelectorAll("[data-empfechar]").forEach((b) => { b.onclick = () => { this.empSel = null; this.loteSel = null; this.render(); }; });
+      r.querySelectorAll("[data-empfechar]").forEach((b) => { b.onclick = () => { this.empSel = null; this.loteSel = null; this.render(); const el = document.getElementById("sp-sec-estoque"); if (el) el.scrollIntoView({ block: "start" }); }; });
       // 22/12/2026: reserva do lote (js/sdr/lote-reserva.js): fila de espera do lote que pode cair / separar o lote disponível.
       const recarregar = () => { const LR = window.SdrLoteReserva; if (LR) LR.carregar().then(() => this.render()); };
       r.querySelectorAll("[data-lrcair]").forEach((tr) => { tr.onclick = () => { if (!window.SdrLoteReserva) return; window.SdrLoteReserva.abrir({ tipo: "interesse", enterprise_id: tr.dataset.lrcair, empreendimento: tr.dataset.lremp, unidade: tr.dataset.lrun, data_cair: tr.dataset.lrdt, aoMudar: () => this.render() }); }; });
