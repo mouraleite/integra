@@ -111,7 +111,7 @@ async function preparar(o) {
   const ler = async () => { const r = await D.from("configuracoes").select("valor").eq("chave", CHAVE).maybeSingle(); if (r.error) throw new Error(r.error.message); return (r.data && r.data.valor) || null; };
   const gravar = async (v) => { const r = await D.from("configuracoes").upsert({ chave: CHAVE, valor: v, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" }); if (r.error) throw new Error(r.error.message); };
   const pedido = await ler();
-  if (!pedido || pedido.feitoEm || !pedido.email) return null;
+  if (!pedido || pedido.feitoEm || (!pedido.email && !pedido.guardar)) return null;
   const hoje = require("../../lib/br-calendar").todayIsoSP(new Date());
   const est = Object.assign({ contratos: [] }, pedido.estado || {});
   if (!Array.isArray(est.fila)) {
@@ -139,12 +139,23 @@ async function preparar(o) {
   if (est.fila.length) return { faltam: est.fila.length, contratos: est.contratos.length };
   const env = [];
   for (let de = 0; ; de += 1000) {
-    const r = await D.from("anexos_mapa").select("contract_id, sent_at").range(de, de + 999);
+    const r = await D.from("anexos_mapa").select("contract_id, sent_at, tag").range(de, de + 999);
     if (r.error) throw new Error(r.error.message);
     env.push(...(r.data || []));
     if (!r.data || r.data.length < 1000) break;
   }
   const r = calcular(est.contratos, env, hoje);
+  if (pedido.guardar) {
+    // 29/12/2026: modo só dados (sem e-mail), para montar o PDF do comercial. Sem nome nem CPF: só empreendimento, unidade e contrato.
+    const tags = {};
+    env.forEach((e) => { const k = String(e.contract_id || ""); if (k && e.tag) (tags[k] = tags[k] || []).includes(e.tag) || tags[k].push(e.tag); });
+    const corpo = JSON.stringify({ hoje, inicioAssistente: INICIO_ASSISTENTE, contratos: est.contratos.map((c) => Object.assign({}, c, { tags: tags[c.id] || [] })), envios: env });
+    const caminho = "diagnosticos/anexos-" + hoje + ".json";
+    const up = await D.storage.from("arquivos").upload(caminho, Buffer.from(corpo, "utf8"), { contentType: "application/json", upsert: true });
+    if (up.error) throw new Error(up.error.message);
+    await gravar(Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), arquivo: caminho, resumo: { contratos: r.total, pendRecentes: r.pendRecentes } }));
+    return { guardado: caminho };
+  }
   const { html, csv } = montarEmail(r, hoje);
   const { sendMail } = require("../../lib/graph-mail");
   await (o.sendMail || sendMail)({ to: pedido.email, subject: "Diagnóstico dos anexos no Sienge (" + r.pendRecentes + " vendas recentes sem anexo)", html,
