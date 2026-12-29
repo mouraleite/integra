@@ -140,7 +140,8 @@
 
   // Camada de dados do Supabase (dados-nucleo / dados-engenharia carregam com defer, antes deste arquivo).
   async function esperarDados() {
-    for (let i = 0; i < 100 && !(window.DadosNucleo && window.DadosEngenharia && window.sb); i++) {
+    // 29/12/2026: até 40 s (antes 10 s): no 4G, logo depois de uma versão nova, a biblioteca do banco vinda da CDN demora mais.
+    for (let i = 0; i < 400 && !(window.DadosNucleo && window.DadosEngenharia && window.sb); i++) {
       await new Promise((r) => setTimeout(r, 100));
     }
     if (!(window.DadosNucleo && window.DadosEngenharia && window.sb)) {
@@ -182,8 +183,9 @@
         <div class="tit"><b>Moura Leite</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
         <button type="button" id="sair">Sair</button>
       </header>
-      <main><div class="aviso"><b>${esc(titulo)}</b>${esc(texto)}</div></main>`;
+      <main><div class="aviso"><b>${esc(titulo)}</b>${esc(texto)}<button type="button" class="btn" id="aviso-tentar" style="margin-top:16px">↻ Tentar de novo</button></div></main>`;
     document.getElementById("sair").onclick = sair;
+    document.getElementById("aviso-tentar").onclick = () => location.reload();
   }
 
   /* Instalar na tela inicial: Android usa o aviso do Chrome (beforeinstallprompt); iPhone só pelo Safari › Compartilhar. */
