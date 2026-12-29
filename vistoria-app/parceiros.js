@@ -141,6 +141,7 @@
       try { localStorage.setItem(CHAVE_FILTRO(est.sel), JSON.stringify(r)); } catch (e) {}
       est.filtroRasc = null;
       est.espLote = "";
+      if (est.rel) est.rel.pronto = {}; // arquivo já gerado era do filtro anterior
       carregarResumo(false);
     };
   }
@@ -637,11 +638,11 @@
   /* 13/12/2026: Relatórios do parceiro. Arquivos gerados no servidor (planilha e PDF; cliente e documento mascarados);
      baixar, compartilhar no WhatsApp, mandar por e-mail ou agendar todo mês. Respeita o filtro de empreendimentos. */
   const REL_CARTOES = [
-    { tipo: "unidades", ic: "🏘️", curto: "Por unidade", tit: "A receber por unidade", desc: "Cada lote com cliente e documento mascarados, data da compra, plano, valor, recebido, a receber e situação.", formatos: ["xlsx", "pdf"], usa: "Para conferir lote a lote quem comprou, quanto já pagou e quanto falta.", cols: ["Unidade e empreendimento", "Cliente e CPF/CNPJ mascarados", "Data da compra e plano", "Valor, recebido e a receber", "Situação: em dia, atrasado, quitado ou disponível"] },
-    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", desc: "Parcelas a vencer mês a mês, pela divisão escolhida (carteira, terrenista, empreendedor ou sócio).", formatos: ["xlsx", "pdf"], usa: "Para saber quanto deve entrar de dinheiro em cada mês e qual é a sua parte.", cols: ["Valor a receber em cada mês", "Vencido até hoje", "Divisão: carteira toda, terrenista, empreendedor ou um sócio", "Totais por ano"] },
-    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", desc: "Quadras e lotes com a situação de cada um (em dia, inadimplente, quitado, disponível, reserva).", formatos: ["pdf"], usa: "Para ver de relance como está cada quadra do empreendimento.", cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] },
+    { tipo: "unidades", ic: "🏘️", curto: "Unidades", tit: "A receber por unidade", formatos: ["xlsx", "pdf"], usa: "Lote a lote: quanto já pagou e quanto falta.", cols: ["Unidade e empreendimento", "Cliente e CPF/CNPJ mascarados", "Data da compra e plano", "Valor, recebido e a receber", "Situação: em dia, atrasado, quitado ou disponível"] },
+    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", formatos: ["xlsx", "pdf"], usa: "Quanto deve entrar em cada mês e a sua parte.", cols: ["Valor a receber em cada mês", "Vencido até hoje", "Divisão: carteira toda, terrenista, empreendedor ou um sócio", "Totais por ano"] },
+    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", formatos: ["pdf"], usa: "A situação de cada lote, quadra por quadra.", cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] },
     // 15/12/2026: despesas pagas nos centros de custo da parceria, em período fechado (até o fim do mês anterior).
-    { tipo: "despesas", ic: "💸", curto: "Despesas", tit: "Despesas pagas", desc: "Pagamentos de marketing, comercial, administrativas e demais despesas, com credor, nota e plano financeiro.", formatos: ["xlsx", "pdf"], usa: "Para consultar o que foi gasto na parceria num período, pagamento a pagamento.", cols: ["Grupo da visão e plano financeiro", "Data, credor e nº da nota", "Valor pago, juros e acréscimos", "Data do pagamento", "Período até o fim do mês anterior"] }
+    { tipo: "despesas", ic: "💸", curto: "Despesas", tit: "Despesas pagas", formatos: ["xlsx", "pdf"], usa: "O que foi pago no período, nota a nota.", cols: ["Grupo da visão e plano financeiro", "Data, credor e nº da nota", "Valor pago, juros e acréscimos", "Data do pagamento", "Período até o fim do mês anterior"] }
   ];
   // Período das despesas: sempre fechado no último dia do mês anterior (o mês corrente ainda está em apuração).
   const DESP_AT = [["mes_anterior", "Mês passado"], ["ult3", "3 meses"], ["ano", "Ano"]];
@@ -663,7 +664,7 @@
     const opc = D.opc || [];
     const marc = (id) => !D.grupos || D.grupos.indexOf(id) >= 0;
     const nG = opc.length ? (D.grupos ? D.grupos.length : opc.length) : 0;
-    return `<div class="pc-rel-op pc-desp-per"><span>Período <small>até ${dataBr(lim)}</small></span>
+    return `<div class="pc-rel-op pc-desp-per"><span>Período</span>
         <div class="pc-rel-fmt" role="group" aria-label="Período">${DESP_AT.map(([k, n]) => `<button type="button" class="${D.at === k ? "on" : ""}" data-desp-at="${k}">${n}</button>`).join("")}</div>
         <div class="pc-rel-2"><label>De<input type="date" id="pc-desp-de" value="${esc(D.de)}" max="${lim}"></label><label>Até<input type="date" id="pc-desp-ate" value="${esc(D.ate)}" max="${lim}"></label></div>
         <small class="pc-nota">O mês corrente ainda está em apuração: o período vai no máximo até ${dataBr(lim)}.</small></div>
@@ -681,9 +682,8 @@
   }
   const FMT_NOME = { xlsx: "Excel", pdf: "PDF" };
   const relEst = () => { if (!est.rel || est.rel.sel !== est.sel) est.rel = { sel: est.sel, fmt: {}, painel: {}, msg: {}, ocupado: {}, visao: "", previa: null, previaChave: "", previaErro: "", agendas: null }; return est.rel; };
-  // 13/12/2026: o relatório tem a própria escolha de empreendimentos (começa no filtro da entrada; [] = todos).
-  const relEmps = () => { const R = relEst(); return R.emps ? R.emps : filtroDe(est.sel); };
-  const relMulti = () => ((((est.dados[est.sel] || {}).d || {}).empreendimentos) || []).length > 1;
+  // 28/12/2026 (pedido do Israel): um filtro só. O relatório segue o filtro de empreendimentos do topo da tela ([] = todos).
+  const relEmps = () => filtroDe(est.sel);
   const empsQs = () => { const f = relEmps(); return f.length ? "&emps=" + f.map(encodeURIComponent).join(",") : ""; };
   function relPedido(tipo) {
     const R = relEst(), c = REL_CARTOES.find((x) => x.tipo === tipo);
@@ -697,11 +697,11 @@
     if (R.previaErro) return `<p class="cp-erro">${esc(R.previaErro)}</p>`;
     if (!R.previa) return `<p class="muted">Carregando a prévia…</p>`;
     const m = R.previa.mensal, vs = R.previa.visoes || [];
-    const sel = vs.length > 1 ? `<label class="pc-rel-vis"><span>${relMulti() ? "②" : "①"} Divisão</span><select id="pc-rel-visao">${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === m.visao.id ? "selected" : ""}>${esc(v.nome)} · ${pctTxt(v.pct)}</option>`).join("")}</select></label>` : "";
+    const sel = vs.length > 1 ? `<label class="pc-rel-vis"><span>Divisão</span><select id="pc-rel-visao">${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === m.visao.id ? "selected" : ""}>${esc(v.nome)} · ${pctTxt(v.pct)}</option>`).join("")}</select></label>` : "";
     const meses = m.meses.slice(0, 12), resto = m.meses.slice(12).reduce((t, x) => t + x.valor, 0);
     const temN = m.meses.some((x) => x.titulos != null);
     return `${sel}
-      <div class="pc-rel-kpis"><div><small>Vencido</small><b class="ruim">${curto(m.vencido)}</b></div><div><small>A vencer</small><b>${curto(m.total)}</b></div><div><small>Próximos 12 meses</small><b>${curto(meses.reduce((t, x) => t + x.valor, 0))}</b></div></div>
+      <div class="pc-rel-kpis"><div><small>Vencido</small><b class="ruim">${curto(m.vencido)}</b></div><div><small>A vencer</small><b>${curto(m.total)}</b></div><div><small>Em 12 meses</small><b>${curto(meses.reduce((t, x) => t + x.valor, 0))}</b></div></div>
       <details class="pc-rel-ver" ${R.verPrevia ? "open" : ""}><summary>Ver prévia mês a mês</summary>
       <table class="pc-rel-tab"><thead><tr><th>Mês</th>${temN ? "<th>Títulos</th>" : ""}<th>${esc(m.visao.nome)}</th></tr></thead><tbody>
         ${meses.map((x) => `<tr><td>${mesRot(x.mes)}</td>${temN ? `<td>${x.titulos == null ? "—" : int(x.titulos)}</td>` : ""}<td>${brl(x.valor)}</td></tr>`).join("")}
@@ -719,36 +719,31 @@
   }
   function htmlRel(d) {
     const R = relEst();
-    const todosE = d.empreendimentos || [], escE = relEmps().filter((x) => todosE.some((e) => String(e.id) === x));
-    const multi = todosE.length > 1;
     const meuEmail = (est.eu && est.eu.email) || "";
     const ts = R.aberto || relTipoSel();
-    const chips = `<div class="pc-rel-chips" role="tablist" aria-label="Escolha o relatório">${REL_CARTOES.map((c) => `<button type="button" role="tab" aria-selected="${c.tipo === ts}" class="${c.tipo === ts ? "on" : ""}" data-rel-tipo="${c.tipo}"><span class="pc-rel-chip-ic">${c.ic}</span><b>${esc(c.curto)}</b></button>`).join("")}</div>`;
+    // Trocar de relatório sem voltar à lista: as mesmas abas dos outros tópicos.
+    const abas = `<nav class="pc-abas" aria-label="Relatórios">${REL_CARTOES.map((x) => `<button type="button" class="pc-aba${x.tipo === ts ? " on" : ""}" title="${esc(x.tit)}" data-rel-tipo="${x.tipo}">${esc(x.curto)}</button>`).join("")}</nav>`;
     const c = REL_CARTOES.find((x) => x.tipo === ts);
     const t = c.tipo, pn = R.painel[t] || "", fmt = relPedido(t).formato, oc = R.ocupado[t] || "";
-    const N = ["①", "②", "③"], nEmp = multi ? 1 : 0, nFmt = N[nEmp + (t === "mensal" && R.previa && (R.previa.visoes || []).length > 1 ? 1 : 0)];
-    const nomeE = (x) => String(x || "").replace(/^[A-ZÀ-Ú ]+ - /, "").trim() || x;
-    const empsH = multi ? `<div class="pc-rel-emps"><span>① Empreendimentos <small>${escE.length ? int(escE.length) + " de " + int(todosE.length) : "todos juntos"}</small></span>
-        <div class="f2-chips"><button type="button" class="f2-chip${escE.length ? "" : " on"}" data-rel-emp="*">Todos juntos</button>${todosE.map((e) => `<button type="button" class="f2-chip${escE.indexOf(String(e.id)) >= 0 ? " on" : ""}" data-rel-emp="${esc(e.id)}" title="${esc(e.nome)}">${esc(nomeE(e.nome))}</button>`).join("")}</div></div>` : "";
-    const fmts = c.formatos.length > 1 ? `<div class="pc-rel-op"><span>${nFmt} Formato</span><div class="pc-rel-fmt" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}">${FMT_NOME[f]}</button>`).join("")}</div></div>`
-      : `<div class="pc-rel-op"><span>${nFmt} Formato</span><span class="pc-rel-fmt1">${FMT_NOME[c.formatos[0]]}</span></div>`;
+    const fmts = `<div class="pc-rel-op"><span>Formato</span>${c.formatos.length > 1 ? `<div class="pc-rel-fmt" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}">${FMT_NOME[f]}</button>`).join("")}</div>` : `<b>${FMT_NOME[c.formatos[0]]}</b>`}</div>`;
     const painel = pn === "email" ? `<div class="pc-rel-pn"><label>Enviar para<input type="email" id="pc-rel-para-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail (até 5, separados por vírgula)" autocomplete="off"></label>
         <button type="button" class="btn" data-rel-ok="email:${t}" ${oc ? "disabled" : ""}>${oc === "email" ? "Enviando…" : "Enviar por e-mail"}</button></div>`
       : pn === "agendar" ? `<div class="pc-rel-pn"><div class="pc-rel-2"><label>Todo dia<select id="pc-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
         <label>Para<input type="email" id="pc-rel-ag-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail" autocomplete="off"></label></div>
-        <button type="button" class="btn" data-rel-ok="agendar:${t}" ${oc ? "disabled" : ""}>${oc === "agendar" ? "Agendando…" : "Agendar envio mensal"}</button>
         ${t === "despesas" ? `<label>Período de cada envio<select id="pc-desp-agper">${DESP_AT.map(([k]) => `<option value="${k}" ${despEst().agPer === k ? "selected" : ""}>${{ mes_anterior: "Mês anterior", ult3: "Últimos 3 meses", ano: "Ano até o mês anterior" }[k]}</option>`).join("")}</select></label>` : ""}
+        <button type="button" class="btn" data-rel-ok="agendar:${t}" ${oc ? "disabled" : ""}>${oc === "agendar" ? "Agendando…" : "Agendar envio mensal"}</button>
         <small class="pc-nota">O arquivo sai por e-mail às 7h30 do dia escolhido, ${t === "despesas" ? "sempre até o fim do mês anterior, com os grupos escolhidos acima" : "com a posição do dia" + (t === "mensal" ? " e a divisão escolhida acima" : "")}.</small></div>` : "";
     const msg = R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : "";
     const cartao = `<section class="card pc-card pc-rel" data-rel-card="${t}">
-        <div class="pc-rel-cab"><span class="pc-rel-ic">${c.ic}</span><div><h3>${esc(c.tit)}</h3><small>${esc(c.desc)}</small></div></div>
-        ${msg}
-        ${empsH}
+        <div class="pc-rel-cab"><span class="pc-rel-ic">${c.ic}</span><div><h3>${esc(c.tit)}</h3><small>${esc(c.usa)}</small></div></div>
+        <details class="pc-rel-tem"><summary>O que vem no arquivo</summary><ul>${c.cols.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
         ${t === "mensal" ? `<div class="pc-rel-previa">${htmlRelPrevia(R)}</div>` : ""}
         ${t === "despesas" ? htmlDespFiltros() : ""}
         ${fmts}
         ${R.pronto && R.pronto[t] ? `<button type="button" class="btn pc-rel-enviar" data-rel-acao="enviar:${t}">💬 Enviar agora pelo WhatsApp</button>` : ""}
-        <button type="button" class="btn pc-rel-baixar" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : "⬇️ Baixar " + FMT_NOME[fmt]}</button>
+        <button type="button" class="btn pc-rel-baixar" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>Baixar ${FMT_NOME[fmt]}`}</button>
+        ${msg}
+        <div class="pc-rel-ou"><span>enviar ou agendar</span></div>
         <div class="pc-rel-mais">
           <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}>${oc === "whats" ? "…" : "💬"} WhatsApp</button>
           <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}">✉️ E-mail</button>
@@ -771,14 +766,12 @@
     // configuração daquele relatório.
     if (!R.aberto) {
       const lista = `<div class="pc-rel-lista">${REL_CARTOES.map((x) => `<button type="button" class="pc-rel-item" data-rel-abrir="${x.tipo}">
-          <span class="pc-rel-ic">${x.ic}</span><span class="pc-rel-item-tx"><b>${esc(x.tit)}</b><small>${esc(x.usa)}</small>
-          <ul>${x.cols.map((cc) => `<li>${esc(cc)}</li>`).join("")}</ul>
-          <em>${x.formatos.map((f) => FMT_NOME[f]).join(" ou ")} · baixar, WhatsApp, e-mail ou agendar</em></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`;
-      return `<p class="pc-rel-intro">Escolha o relatório. Depois você escolhe o formato e como quer receber.</p>${lista}${agH}
+          <span class="pc-rel-ic">${x.ic}</span><span class="pc-rel-item-tx"><b>${esc(x.tit)}<span class="pc-rel-tags">${x.formatos.map((f) => `<i>${FMT_NOME[f]}</i>`).join("")}</span></b><small>${esc(x.usa)}</small></span>
+          <span class="pc-topico-seta">›</span></button>`).join("")}</div>`;
+      return `${lista}${agH}
       <p class="pc-nota">Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados.</p>`;
     }
-    return `<button type="button" class="pc-voltar pc-rel-volta" data-rel-voltar="1">‹ Todos os relatórios</button>
-      ${cartao}
+    return `${abas}${cartao}
       <p class="pc-nota">${t === "despesas" ? "Pagamentos pela data do pagamento, valor líquido + impostos retidos, com os dados do Sienge." : "Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados."}</p>`;
   }
   function relRepintar() {
@@ -895,23 +888,14 @@
   function ligarRel(raiz) {
     if (est.aba !== "rel" || !raiz.querySelector("[data-rel-card], [data-rel-abrir]")) return;
     const R = relEst();
-    raiz.querySelectorAll("[data-rel-abrir]").forEach((b) => { b.onclick = () => { R.aberto = b.getAttribute("data-rel-abrir"); R.tsel = R.aberto; try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); try { window.scrollTo({ top: 0 }); } catch (e) {} }; });
-    raiz.querySelectorAll("[data-rel-voltar]").forEach((b) => { b.onclick = () => { R.aberto = ""; relRepintar(); }; });
-    raiz.querySelectorAll("[data-rel-tipo]").forEach((b) => { b.onclick = () => { R.tsel = b.getAttribute("data-rel-tipo"); try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); }; });
+    raiz.querySelectorAll("[data-rel-abrir]").forEach((b) => { b.onclick = () => { R.aberto = b.getAttribute("data-rel-abrir"); R.tsel = R.aberto; try { history.pushState({ pcTopico: "rel", pcRel: 1 }, ""); } catch (e) {} try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); try { window.scrollTo({ top: 0 }); } catch (e) {} }; });
+    raiz.querySelectorAll("[data-rel-tipo]").forEach((b) => { b.onclick = () => { R.aberto = R.tsel = b.getAttribute("data-rel-tipo"); try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); }; });
     const ver = raiz.querySelector(".pc-rel-ver"); if (ver) ver.ontoggle = () => { R.verPrevia = ver.open; };
     const agb = raiz.querySelector(".pc-rel-agbox"); if (agb) agb.ontoggle = () => { R.verAgendas = agb.open; };
     raiz.querySelectorAll("[data-rel-fmt]").forEach((b) => { b.onclick = () => { const [t, f] = b.getAttribute("data-rel-fmt").split(":"); R.fmt[t] = f; relRepintar(); }; });
     raiz.querySelectorAll("[data-rel-acao]").forEach((b) => { b.onclick = () => { const [a, t] = b.getAttribute("data-rel-acao").split(":"); relAcao(a, t); }; });
     raiz.querySelectorAll("[data-rel-ok]").forEach((b) => { b.onclick = () => { const [a, t] = b.getAttribute("data-rel-ok").split(":"); relConfirmar(a, t); }; });
     raiz.querySelectorAll("[data-rel-del]").forEach((b) => { b.onclick = () => relExcluir(b.getAttribute("data-rel-del"), b); });
-    raiz.querySelectorAll("[data-rel-emp]").forEach((b) => { b.onclick = () => {
-      const v = b.getAttribute("data-rel-emp"), atual = relEmps().slice();
-      if (v === "*") R.emps = [];
-      else { const i = atual.indexOf(v); if (i >= 0) atual.splice(i, 1); else atual.push(v); R.emps = atual.sort(); }
-      const n = ((((est.dados[est.sel] || {}).d || {}).empreendimentos) || []).length;
-      if (R.emps.length >= n) R.emps = [];
-      R.pronto = {}; relRepintar(); if (relTipoSel() === "mensal") relPrevia();
-    }; });
     const vs = raiz.querySelector("#pc-rel-visao");
     if (vs) vs.onchange = () => { R.visao = vs.value; relPrevia(); };
     if (R.aberto === "mensal") relPrevia();
@@ -971,6 +955,7 @@
   function irTopico(id, troca) {
     const antes = est.aba;
     est.aba = id;
+    if (est.rel) est.rel.aberto = ""; // Relatórios abre sempre na lista
     try {
       if (id !== "inicio" && antes === "inicio") history.pushState({ pcTopico: id }, "");
       else if (id !== "inicio" && troca) history.replaceState({ pcTopico: id }, "");
@@ -980,6 +965,7 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener("popstate", () => {
+    if (est.raiz && document.body.contains(est.raiz) && est.aba === "rel" && est.rel && est.rel.aberto) { est.rel.aberto = ""; pintar(); return; }
     if (est.raiz && document.body.contains(est.raiz) && est.aba !== "inicio") { est.aba = "inicio"; pintar(); }
   });
 
@@ -1535,7 +1521,7 @@
     }; });
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
-    if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };
+    if (vt) vt.onclick = () => { if (est.aba === "rel" && est.rel && est.rel.aberto && !(history.state && history.state.pcRel)) { est.rel.aberto = ""; pintar(); } else if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };
     const ab = raiz.querySelector(".pc-aba.on"); if (ab && ab.scrollIntoView) ab.scrollIntoView({ block: "nearest", inline: "center" });
     ligarAcessos();
     if (d) { graficos(d); ligarVendas(d.vendas); }
