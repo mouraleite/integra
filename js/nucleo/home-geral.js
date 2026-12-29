@@ -430,7 +430,15 @@
         alvo.querySelectorAll("[data-l]").forEach((b) => { b.onclick = () => {
           const l = lotes.find((y) => y.id === b.getAttribute("data-l")); if (!l) return;
           alvo.querySelectorAll(".hg-mp-u.on").forEach((y) => y.classList.remove("on")); b.classList.add("on");
-          sel.innerHTML = `Lote <b>${esc(l.nome)}</b> · ${SIT[l.t]}${l.area ? " · " + fmt(Math.round(l.area)) + " m²" : ""}`;
+          // 29/12/2026 (Israel): botão para fechar as fotos e o satélite do lote selecionado.
+          sel.innerHTML = `<span>Lote <b>${esc(l.nome)}</b> · ${SIT[l.t]}${l.area ? " · " + fmt(Math.round(l.area)) + " m²" : ""}</span><button type="button" class="hg-mp-fechar" title="Fechar as fotos e o satélite">✕ Fechar</button>`;
+          sel.classList.add("is-lote");
+          sel.querySelector(".hg-mp-fechar").onclick = () => {
+            const det = alvo.querySelector(".hg-mp-det"); if (det) { det._tok = (det._tok || 0) + 1; det.remove(); }
+            alvo.querySelectorAll(".hg-mp-u.on").forEach((y) => y.classList.remove("on"));
+            sel.classList.remove("is-lote");
+            sel.textContent = "Clique num lote para ver a situação, as fotos e o lote no satélite.";
+          };
           this.detalheLote(alvo, ((x && x.ids) || [])[0] || "", l);
         }; });
       } catch (e) { alvo.innerHTML = `<p class="hg-mu">Não consegui carregar o mapa: ${esc(e.message || e)}</p>`; }

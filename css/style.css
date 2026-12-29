@@ -17557,3 +17557,5 @@ button.rel-travado::after { content: " 🔒"; }
 .hg-mp-sat { height: 320px; border-radius: 10px; border: 1px solid #e2e8f0; background: #e2e8f0; }
 .hg-mp-sat-leg { font-size: .74rem; color: #64748b; }
 .hg-mp-sat-leg a { margin-left: 4px; }
+.hg-mp-sel.is-lote { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: sticky; top: 0; z-index: 2; }
+.hg-mp-fechar { border: 0; background: #f97316; color: #fff; font-weight: 700; font-size: .75rem; border-radius: 999px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
