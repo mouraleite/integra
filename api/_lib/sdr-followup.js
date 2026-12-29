@@ -72,11 +72,17 @@ async function rodar(sb, opcoes) {
   if (!emails.length) return { enviado: false, motivo: "sem destinatário" };
   const ult = await lerChave(sb, CHAVE_ULT);
   if (ult.dia === hoje && !o.forcar) return { enviado: false, motivo: "já enviado hoje" };
-  const r = await sb.from("sdr_oportunidades").select("id, cliente_id, cliente_nome, empreendimento, detalhe, contato, proximo_contato, responsavel")
+  const r = await sb.from("sdr_oportunidades").select("id, unidade, cliente_id, cliente_nome, empreendimento, detalhe, contato, proximo_contato, responsavel")
     .eq("evento", "quitacao").neq("status", "descartado").not("contato", "in", "(sem_interesse,vendido)")
     .not("proximo_contato", "is", null).lte("proximo_contato", hoje).limit(2000);
   if (r.error) throw new Error(r.error.message);
-  const ops = r.data || [];
+  let ops = r.data || [];
+  // 29/12/2026 (pedido do Israel): lote de incorporação não entra na revenda; só os lotes próprios marcados no centro de custo.
+  try {
+    const c = await sb.from("centros_custo").select("id, incorporacao_lotes_proprios, incorporacao_lotes_excecao").ilike("tipo_cc", "incorpora%");
+    const mapa = new Map(((c && c.data) || []).map((x) => [String(x.id), x.incorporacao_lotes_proprios ? new Set((x.incorporacao_lotes_excecao || []).flatMap((e) => [String(e.id || ""), String(e.name || "").toUpperCase()]).filter(Boolean)) : new Set()]));
+    ops = ops.filter((x) => { const d = x.detalhe || {}, p = mapa.get(String(d.enterpriseId || "")); return !p || p.has(String(x.unidade || "")) || p.has(String(d.lote || "").toUpperCase()); });
+  } catch (e) { /* sem a lista de incorporação, segue com todos */ }
   if (!ops.length) return { enviado: false, motivo: "nenhum follow-up vencido", qtd: 0 };
   const ids = [...new Set(ops.map((x) => String(x.cliente_id || "")).filter(Boolean))];
   let notas = [];

@@ -98,6 +98,18 @@
 .or-nota .t { white-space: pre-wrap; color: #0f172a; }
 @media (max-width: 900px) { #${ROOT} .or-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .or-pop-grid { grid-template-columns: 1fr; } }`;
 
+  // 29/12/2026 (pedido do Israel): lote de incorporação não entra na revenda; só os lotes próprios marcados no centro de
+  // custo (Incorporação › lotes fora da incorporação) continuam.
+  async function filtrarIncorporacao(L) {
+    let ccs = [];
+    try { const r = await window.sb.from("centros_custo").select("id, tipo_cc, incorporacao_lotes_proprios, incorporacao_lotes_excecao").ilike("tipo_cc", "incorpora%"); ccs = (r && r.data) || []; } catch (e) { return L; }
+    if (!ccs.length) return L;
+    const mapa = new Map(ccs.map((c) => [String(c.id), c.incorporacao_lotes_proprios ? new Set((c.incorporacao_lotes_excecao || []).flatMap((e) => [String(e.id || ""), String(e.name || "").toUpperCase()]).filter(Boolean)) : new Set()]));
+    return (L || []).filter((x) => {
+      const d = x.detalhe || {}, proprios = mapa.get(String(d.enterpriseId || ""));
+      return !proprios || proprios.has(String(x.unidade || "")) || proprios.has(String(d.lote || "").toUpperCase());
+    });
+  }
   const App = {
     linhas: null, // oportunidades (lotes) lidas do banco
     notas: {},    // cliente -> notas (mais recente primeiro)
@@ -114,7 +126,7 @@
         .select("id, data, unidade, empreendimento, cliente_id, cliente_nome, evento, detalhe, status, contato, proximo_contato, responsavel, atualizado_em")
         .eq("evento", "quitacao").neq("status", "descartado").order("data", { ascending: false }).limit(1000);
       if (r.error) throw r.error;
-      this.linhas = r.data || [];
+      this.linhas = await filtrarIncorporacao(r.data || []);
       const ids = [...new Set(this.linhas.map((x) => String(x.cliente_id || "")).filter(Boolean))];
       const notas = {};
       for (let i = 0; i < ids.length; i += 200) {

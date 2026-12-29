@@ -23,6 +23,19 @@
   const ehSdr = () => { const p = (window.AppState && AppState.currentUser && AppState.currentUser.permissions) || []; return Array.isArray(p) ? p.includes("sub_sdr_geral_revenda_acessar") : !!(p && p.sub_sdr_geral_revenda_acessar); };
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
 
+
+  // 29/12/2026 (pedido do Israel): lote de incorporação não entra na revenda; só os lotes próprios marcados no centro de
+  // custo (Incorporação › lotes fora da incorporação) continuam.
+  async function filtrarIncorporacao(L) {
+    let ccs = [];
+    try { const r = await window.sb.from("centros_custo").select("id, tipo_cc, incorporacao_lotes_proprios, incorporacao_lotes_excecao").ilike("tipo_cc", "incorpora%"); ccs = (r && r.data) || []; } catch (e) { return L; }
+    if (!ccs.length) return L;
+    const mapa = new Map(ccs.map((c) => [String(c.id), c.incorporacao_lotes_proprios ? new Set((c.incorporacao_lotes_excecao || []).flatMap((e) => [String(e.id || ""), String(e.name || "").toUpperCase()]).filter(Boolean)) : new Set()]));
+    return (L || []).filter((x) => {
+      const d = x.detalhe || {}, proprios = mapa.get(String(d.enterpriseId || ""));
+      return !proprios || proprios.has(String(x.unidade || "")) || proprios.has(String(d.lote || "").toUpperCase());
+    });
+  }
   const App = {
     itens: [],
     ocultos: [],
@@ -31,7 +44,7 @@
       const r = await window.sb.from("sdr_oportunidades").select("id, data, unidade, empreendimento, cliente_id, cliente_nome, evento, detalhe")
         .eq("status", "pendente").eq("evento", "quitacao").order("data", { ascending: false }).limit(300);
       if (r.error) throw r.error;
-      const L = r.data || [];
+      const L = await filtrarIncorporacao(r.data || []);
       await this.analisar(L);
       this.itens = L.filter((x) => !x.analise || x.analise.nivel !== "nao");
       this.ocultos = L.filter((x) => x.analise && x.analise.nivel === "nao");
