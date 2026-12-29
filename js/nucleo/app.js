@@ -9965,6 +9965,8 @@ window.rebuildNexCumpridaIndex = function() {
 };
 
 window.NEX_TESTE_TITULOS = ["18357"];
+// 29/12/2026 (Israel): CEC liberada sem o prazo da NEX cumprido. Só libera o botão Gerar CEC; não muda cancelamento nem restituição.
+window.CEC_LIBERADA_TITULOS = ["18421"];
 
 window.nexCumpridaTeste = function(ref) {
   const ids = [];
@@ -43920,7 +43922,20 @@ window.nexScheduleFollowupPayCheck = function() {
 };
 
 window.nexCecReadyItem = function(items) {
-  return (items || []).find(it => window.nexIsLegallyValid(it).ok) || null;
+  const ok = (items || []).find(it => window.nexIsLegallyValid(it).ok) || null;
+  if (ok) return ok;
+  // 29/12/2026 (Israel): título liberado para a CEC sem o prazo da NEX cumprido. Usa a última NEX real do título.
+  const lista = window.CEC_LIBERADA_TITULOS || [];
+  if (!lista.length) return null;
+  const norm = (v) => String(v || "").replace(/^B-/i, "").split("-")[0];
+  const atual = norm(typeof window.nexCanonicalTitulo === "function" ? window.nexCanonicalTitulo() : "");
+  const reais = (items || []).filter(it => it && !it.testeWesend && !(typeof window.nexItemEhCec === "function" && window.nexItemEhCec(it))
+    && lista.indexOf(norm(it.titulo || it.saleId) || atual) >= 0);
+  if (!reais.length) return null;
+  const quando = (it) => String((window.nexParseIso && window.nexParseIso(it.deliveredAt)) || it.date || it.createdAt || "");
+  const entregues = reais.filter(it => window.nexIsEntregue && window.nexIsEntregue(it.status) && window.nexParseIso && window.nexParseIso(it.deliveredAt));
+  const base = (entregues.length ? entregues : reais).slice().sort((x, y) => quando(y).localeCompare(quando(x)));
+  return base[0] || null;
 };
 
 /* 28/12/2026: datas que a CEC mostra (entrega da NEX e fim dos 30 dias). Usa a NEX com rito cumprido; sem ela, a última
