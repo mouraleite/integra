@@ -318,7 +318,7 @@
   const SIT = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado" };
   const clsLote = (t) => (t === "V" ? "v" : t === "D" ? "d" : t === "R" ? "r" : t === "C" ? "c" : "x");
   function htmlLoteDet(x) {
-    if (!x) return `<div class="es-sel muted">Toque num lote para ver a situação.</div>`;
+    if (!x) return `<p class="pc-dica">👆 Toque num lote para ver os detalhes</p>`;
     const [nome, t, det] = x;
     const d = det || {};
     if (t !== "V") return `<div class="pc-lt ${clsLote(t)}"><div class="pc-lt-top"><b>Lote ${esc(nome)}</b><span class="pc-lt-st">${esc(SIT[t] || "Outros")}</span></div>
@@ -717,6 +717,8 @@
     if (!R.tsel) { let v = ""; try { v = sessionStorage.getItem(REL_CHAVE) || ""; } catch (e) {} R.tsel = REL_CARTOES.some((c) => c.tipo === v) ? v : REL_CARTOES[0].tipo; }
     return R.tsel;
   }
+  // 29/12/2026: parcerias de demonstração (Jardim e Reserva): selo pelo id "demo…".
+  function ehDemoSel() { return /^demo/.test(String(est.sel || "")); }
   function htmlRel(d) {
     const R = relEst();
     const meuEmail = (est.eu && est.eu.email) || "";
@@ -727,10 +729,10 @@
     const t = c.tipo, pn = R.painel[t] || "", fmt = relPedido(t).formato, oc = R.ocupado[t] || "";
     // 29/12/2026 (pedido do Israel): tela do relatório mais amigável: formato em dois cartões grandes (com para que serve),
     // um botão de baixar e as outras formas de receber em linhas com explicação.
-    const FMT_DICA = { xlsx: ["📊", "Planilha para conferir e filtrar"], pdf: ["📄", "Para ler, imprimir ou guardar"] };
+    // 29/12/2026 (pedido do Israel): tela mais limpa: formato num seletor pequeno ao lado do título da ação, um botão de baixar
+    // e as outras formas de receber numa linha só, sem textos extras.
     const fmts = c.formatos.length > 1
-      ? `<p class="pc-rel-passo">1. Como você quer o arquivo?</p><div class="pc-rel-fmt2" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}"><span>${FMT_DICA[f][0]}</span><b>${FMT_NOME[f]}</b><small>${FMT_DICA[f][1]}</small></button>`).join("")}</div>`
-      : `<p class="pc-rel-passo">Arquivo em ${FMT_NOME[c.formatos[0]]}: ${FMT_DICA[c.formatos[0]][1].toLowerCase()}.</p>`;
+      ? `<div class="pc-rel-fmtl"><span>Formato</span><div class="pc-rel-fmt" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}">${FMT_NOME[f]}</button>`).join("")}</div></div>` : "";
     const painel = pn === "email" ? `<div class="pc-rel-pn"><label>Enviar para<input type="email" id="pc-rel-para-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail (até 5, separados por vírgula)" autocomplete="off"></label>
         <button type="button" class="btn" data-rel-ok="email:${t}" ${oc ? "disabled" : ""}>${oc === "email" ? "Enviando…" : "Enviar por e-mail"}</button></div>`
       : pn === "agendar" ? `<div class="pc-rel-pn"><div class="pc-rel-2"><label>Todo dia<select id="pc-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
@@ -741,18 +743,17 @@
     const msg = R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : "";
     const cartao = `<section class="card pc-card pc-rel" data-rel-card="${t}">
         <div class="pc-rel-cab"><span class="pc-rel-ic">${c.ic}</span><div><h3>${esc(c.tit)}</h3><small>${esc(c.usa)}</small></div></div>
-        <div class="pc-rel-tem2"><small>O que vem no arquivo</small><div>${c.cols.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>
+        <details class="pc-rel-tem"><summary>O que vem no arquivo</summary><ul>${c.cols.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
         ${t === "mensal" ? `<div class="pc-rel-previa">${htmlRelPrevia(R)}</div>` : ""}
         ${t === "despesas" ? htmlDespFiltros() : ""}
         ${fmts}
         ${R.pronto && R.pronto[t] ? `<button type="button" class="btn pc-rel-enviar" data-rel-acao="enviar:${t}">💬 Enviar agora pelo WhatsApp</button>` : ""}
         <button type="button" class="btn pc-rel-baixar" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>Baixar ${FMT_NOME[fmt]}`}</button>
         ${msg}
-        <p class="pc-rel-passo">${c.formatos.length > 1 ? "2. " : ""}Ou receba de outro jeito</p>
-        <div class="pc-rel-mais2">
-          <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}><span>💬</span><span><b>${oc === "whats" ? "Preparando…" : "Mandar no WhatsApp"}</b><small>Abre o WhatsApp com o arquivo</small></span><i>›</i></button>
-          <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}"><span>✉️</span><span><b>Mandar por e-mail</b><small>Para você ou para quem quiser</small></span><i>›</i></button>
-          <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}"><span>🗓️</span><span><b>Receber todo mês</b><small>Chega por e-mail no dia escolhido</small></span><i>›</i></button>
+        <div class="pc-rel-mini">
+          <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}><span>💬</span>${oc === "whats" ? "…" : "WhatsApp"}</button>
+          <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}"><span>✉️</span>E-mail</button>
+          <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}"><span>🗓️</span>Todo mês</button>
         </div>
         ${painel}
       </section>`;
@@ -950,7 +951,7 @@
       // Prévia com nomes curtos (menu) numa linha só: o que não couber na tela some inteiro, sem "…".
       return `<div class="pc-gr pc-gr2" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" data-pc-aba="${itens[0].id}">
         <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small class="pc-gr-it">${itens.filter((t) => t.menu).map((t) => `<em>${esc(t.menu)}</em>`).join("")}</small></span><i>›</i></button></div>`; }).join("")
-      + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
+      + "";
   }
   function htmlTopico(d) {
     const ts = topicos(d), t = ts.find((x) => x.id === est.aba);
@@ -1228,7 +1229,7 @@
         <section class="card pc-card"><div class="pc-dc2-cab"><span class="pc-dc-ic">${ICO_PASTA[aberta.id] || "📁"}</span><span><h3>${esc(aberta.nome)}</h3><small>${esc(aberta.quando)}</small></span></div>
         ${total ? `<div class="pc-dc2-prog"><span style="width:${Math.round(feitos / total * 100)}%"></span></div><p class="pc-dc2-cont">${feitos} de ${total} publicados</p>` : ""}
         ${publicados.length ? `<ul class="pc-dc2-lista">${publicados.map(linhaDoc).join("")}</ul>` : `<p class="pc-dc-vazio">Nada publicado nesta pasta ainda.</p>`}
-        ${faltam.length ? `<div class="pc-dc2-falta"><small>Ainda não publicados</small><div>${faltam.map((x) => `<span>${esc(x.nome)}</span>`).join("")}</div></div>` : ""}
+        ${faltam.length ? `<p class="pc-dc2-sub">Aguardando publicação</p><ul class="pc-dc2-lista pc-dc2-espera">${faltam.map((x) => `<li class="pc-dc2"><span class="pc-dc2-ic">···</span><span class="pc-dc2-tx"><b>${esc(x.nome)}</b><small>Publica: ${esc(aberta.area)}</small></span></li>`).join("")}</ul>` : ""}
         <p class="pc-nota">Publica: ${esc(aberta.area)}</p>
         ${est.msgDoc ? `<p class="pc-nota">${esc(est.msgDoc)}</p>` : ""}</section>`;
     }
@@ -1491,7 +1492,7 @@
       const tp = est.aba !== "inicio" && topicos(d).find((x) => x.id === est.aba);
       if (!tp) est.aba = "inicio";
       const nomeP = est.opts.simular || tp ? "" : esc(d.parceria.nome);
-      const quem = (est.sel === "demo" ? `<b class="selo pc-demo">Demonstração · dados fictícios</b>` : "") + (nomeP ? `<span>${nomeP}</span>` : "");
+      const quem = (ehDemoSel() ? `<b class="selo pc-demo">Demonstração · dados fictícios</b>` : "") + (nomeP ? `<span>${nomeP}</span>` : "");
       const pos = d.posicaoEm ? dataBr(d.posicaoEm) : "";
       corpo = `${quem ? `<div class="pc-quem">${quem}</div>` : ""}<div class="pc-barra">
         ${tp ? `<button type="button" class="u-volta" id="pc-voltar" aria-label="Voltar aos tópicos" title="Voltar aos tópicos">‹</button>` : ""}

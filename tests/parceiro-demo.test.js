@@ -49,3 +49,38 @@ test("demo: soDemo só para o centro fictício", () => {
   assert.strictEqual(D.soDemo([]), false);
   assert.ok(D.pdfExemplo("x").length > 500);
 });
+
+// 29/12/2026: demonstração Reserva Exemplo (fase 1 e fase 2) e biblioteca completa com PDF por tipo de documento.
+test("demo reserva: duas fases, ids sem repetir e contas fechando", () => {
+  const R = "demo-reserva", p = D.parceria(R);
+  assert.strictEqual(p.cost_centers.length, 2);
+  assert.ok(D.ehDemo(R) && D.ehDemo("demo") && !D.ehDemo("13900"));
+  const L = D.lotes(H, R);
+  const [f1, f2] = p.cost_centers.map((c) => L.filter((l) => l.enterprise_id === c.id));
+  assert.ok(f1.length > 0 && f2.length > 0 && f1.length + f2.length === L.length);
+  assert.strictEqual(D.lotes(H, [p.cost_centers[1].id]).length, f2.length);
+  const todos = D.lotes(H, D.ccsDemo());
+  assert.strictEqual(new Set(todos.map((l) => l.id)).size, todos.length);
+  const est = core.resumoEstoque(L, H, D.contratosVenda(H, R));
+  assert.strictEqual(est.total.V, est.total.emDia + est.total.atr + est.total.qt);
+  const rc = core.recebiveis(L, H, D.carteira(H, R));
+  assert.strictEqual(rc.difer, 0);
+  const o = D.obraLinhas(H, R);
+  assert.strictEqual(core.resumoObras(o.acomps, o.raos, H).length, 2);
+  assert.strictEqual(D.verbaMkt(H, R).empreendimentos.length, 2);
+  assert.ok(D.soDemo(D.ccsDemo()) && !D.soDemo([p.cost_centers[0].id, "13900"]));
+});
+
+test("demo: todas as pastas completas e PDF de verdade em cada documento", () => {
+  const PASTAS = require("../lib/portal-pastas").PASTAS;
+  ["demo", "demo-reserva"].forEach((id) => {
+    const docs = D.documentos(H, id);
+    const bib = core.bibliotecaParceria(PASTAS, docs, "", true);
+    bib.forEach((pa) => assert.ok(pa.esperados.every((x) => pa.docs.some((d) => d.documento === x.nome)), pa.id));
+    docs.forEach((d) => {
+      const b = D.pdfDocumento(d, H, id);
+      assert.ok(b.slice(0, 5).toString() === "%PDF-" && b.length > 2000, d.id);
+      assert.ok(!/\d{3}\.\d{3}\.\d{3}-\d{2}/.test(b.toString("latin1")));
+    });
+  });
+});

@@ -2763,3 +2763,16 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .giro { position: relative; width: 220px; max-width: 70%; height: 10px; border: 0; border-radius: 999px; background: #e2e8f0; margin: 0 auto 12px; overflow: hidden; animation: none; transform: none; }
 .giro::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5%; border-radius: 999px; background: linear-gradient(90deg, #16a34a, #105436); animation: giroProg 40s cubic-bezier(.08,.75,.3,1) forwards; }
 @keyframes giroProg { from { width: 5%; } to { width: 92%; } }
+
+/* 29/12/2026 (pedido do Israel): relatório mais limpo, dica do espelho e documentos aguardando publicação */
+.pc-rel .pc-rel-tem { margin-top: 6px; }
+.pc-rel-fmtl { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #eef2f0; font-size: .85rem; font-weight: 700; color: #334155; }
+.pc-rel-mini { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+.pc-rel-mini button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 12px; border: 0; border-radius: 999px; background: #f1f5f9; font: inherit; font-size: .8rem; font-weight: 600; color: #334155; cursor: pointer; }
+.pc-rel-mini button span { font-size: .9rem; }
+.pc-rel-mini button.on { background: #e7f6ee; color: #105436; }
+.pc-rel-mini button:disabled { opacity: .55; }
+.pc-dica { margin: 0 0 8px; font-size: .78rem; color: #64748b; text-align: center; }
+.pc-dc2-sub { margin: 14px 0 6px; font-size: .72rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; }
+.pc-dc2-espera .pc-dc2 { opacity: .6; background: #f8fafc; }
+.pc-dc2-espera .pc-dc2-ic { background: #e2e8f0; color: #94a3b8; }
