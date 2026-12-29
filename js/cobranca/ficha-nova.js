@@ -290,6 +290,18 @@
   .fn-at:hover .fn-at-n{background:#fff;color:var(--c);border-color:var(--c);}
   .fn-at:focus-visible{outline:2px solid var(--c);outline-offset:1px;}
   .fn-at.g-ve{--c:#1b8253;--f:#e8f5ee;} .fn-at.g-az{--c:#2563eb;--f:#eaf1fe;} .fn-at.g-la{--c:#ea6a12;--f:#fff1e6;} .fn-at.g-rd{--c:#c0392b;--f:#fdecea;}
+  .fn-grade3.is-dir-fechado{grid-template-columns:clamp(290px,22vw,370px) minmax(0,1fr) 44px;}
+  .fn-dir-faixa{display:flex;flex-direction:column;align-items:center;gap:10px;width:44px;padding:10px 0;border:0;border-radius:12px;background:#fff;box-shadow:0 1px 4px rgba(16,84,54,.12);cursor:pointer;color:#ea6a12;align-self:stretch;}
+  .fn-dir-faixa:hover{background:#fff1e6;}
+  .fn-dir-faixa svg{width:18px;height:18px;}
+  .fn-dir-ic{position:relative;display:inline-flex;}
+  .fn-dir-ic b{position:absolute;top:-7px;right:-9px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:#ea6a12;color:#fff;font-size:9.5px;line-height:16px;text-align:center;}
+  .fn-dir-tx{writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;font-weight:800;color:#334155;white-space:nowrap;}
+  .fn-oc-acoes{display:inline-flex;align-items:center;gap:6px;}
+  .fn-recolher{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:50%;background:rgba(255,255,255,.25);color:#fff;cursor:pointer;padding:0;}
+  .fn-recolher:hover{background:rgba(255,255,255,.45);}
+  .fn-recolher svg{width:16px;height:16px;}
+  @media (max-width:1100px){.fn-grade3.is-dir-fechado{grid-template-columns:1fr;}.fn-dir-faixa{width:100%;flex-direction:row;justify-content:center;}.fn-dir-tx{writing-mode:horizontal-tb;transform:none;}}
   .fn-at .fn-at-c{display:inline;} .fn-at .fn-at-l{display:none;}
   /* 29/12/2026 (Israel): barra numa linha só: rótulos curtos, ações de estado só com ícone (nome no title). */
   .fn-bar{flex-wrap:nowrap;}
@@ -479,11 +491,12 @@
       if (this.palco && this._palcoTitulo !== d.saleId + "|" + d.customerId) this.palco = null;
       const P = this.palco;
       pane.innerHTML = `<div class="fn-wrap">
-        <div class="fn-grade3${P ? " is-palco" : ""}">
+        <div class="fn-grade3${P ? " is-palco" : ""}${!P && this.dirFechado() ? " is-dir-fechado" : ""}">
           <div class="fn-lado">${this.htmlDados(d)}</div>
           ${P ? `<div class="fn-palco fn-card"><div class="fn-card-h is-ve"><span>${ic(P.icone || "layout-panel-left")} ${esc(P.tit)}</span><button type="button" onclick="FichaNova.fecharPalco()">‹ Extrato e ocorrências</button></div><div class="fn-palco-corpo" id="fn-palco-corpo"></div></div>`
             : `<div class="fn-col">${this.htmlResumo(d)}${this.htmlExtrato(d)}</div>
-          <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>`}
+          ${this.dirFechado() ? (this.htmlOcorrencias(d), "") + `<button type="button" class="fn-dir-faixa" title="Abrir Ocorrências e Score" onclick="FichaNova.ladoDir(false)">${ic("chevron-left")}<span class="fn-dir-ic">${ic("message-square")}${this._nOcs ? `<b>${this._nOcs > 99 ? "99+" : this._nOcs}</b>` : ""}</span><span class="fn-dir-tx">Ocorrências · Score</span></button>`
+            : `<div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>`}`}
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
         ${this.htmlBarra(d)}
@@ -616,6 +629,9 @@
     },
 
     /** Coluna da direita: ocorrências do contrato e os últimos eventos das parcelas. */
+    /* 29/12/2026 (Israel): coluna da direita (Ocorrências + Score) recolhível numa faixa; a escolha fica guardada. */
+    dirFechado() { try { return localStorage.getItem("fn_lado_dir") === "1"; } catch (e) { return false; } },
+    ladoDir(fechar) { try { localStorage.setItem("fn_lado_dir", fechar ? "1" : "0"); } catch (e) {} this.render(); },
     htmlOcorrencias(d) {
       const A = window.AppState || {};
       const cid = A.selectedCustomerId;
@@ -630,7 +646,7 @@
       this._nOcs = ocs.length;
       const resto = Math.max(0, ocs.length - 3);
       return `<div class="fn-card">
-        <div class="fn-card-h is-la"><span>${ic("message-square")} Ocorrências</span><button type="button" class="fn-add" onclick="FichaNova.ir('ocorrencias')">+ Ocorrência</button></div>
+        <div class="fn-card-h is-la"><span>${ic("message-square")} Ocorrências</span><span class="fn-oc-acoes"><button type="button" class="fn-add" onclick="FichaNova.ir('ocorrencias')">+ Ocorrência</button><button type="button" class="fn-recolher" title="Recolher para a lateral (Ocorrências e Score)" aria-label="Recolher" onclick="FichaNova.ladoDir(true)">${ic("chevron-right")}</button></span></div>
         <div class="fn-oc-b">
           ${ocs.length ? ocs.slice(0, 3).map((o) => `<div class="fn-ev is-oc"><b>${esc(dataOc(o))}${o.canal ? " · " + esc(o.canal) : ""}</b><p>${esc(String(o.text || "").slice(0, 180))}</p></div>`).join("")
             : this.htmlPendencias(d)}
