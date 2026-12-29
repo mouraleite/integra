@@ -98,6 +98,13 @@
     let aviso = "";
     if (validada === "Não" && tipo === "COM") aviso = "A Webro marcou como comissão (COM), mas é parcela do cliente";
     else if (validada === "Sim" && tipo !== "COM") aviso = "A Webro não marcou como comissão, mas o valor é a comissão";
+    // 29/12/2026 (Israel, título 18440): parcela vencida no Sienge com outro valor: a baixa não quita parcela do cliente.
+    const ref = String((baixa && baixa.data) || "") || new Date().toISOString().slice(0, 10);
+    const venc = parcelas.filter((p) => p.aberta && p.vencimento && p.vencimento < ref && !bate(p)).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+    if (venc.length && validada !== "Não") {
+      const t = "Cliente tem " + venc.length + " parcela(s) vencida(s) no Sienge (mais antiga em " + dBr(venc[0].vencimento) + "), de valor diferente: esta baixa não quita parcela do cliente";
+      aviso = aviso ? aviso + " · " + t : t;
+    }
     return { validada, conclusao, aviso, comissaoCv: cv ? r2(cv.mouraValor) : null, parcela: aberta || baixada || null, parcelaComissao: wParc || null };
   }
 

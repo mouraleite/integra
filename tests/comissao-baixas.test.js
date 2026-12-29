@@ -58,3 +58,11 @@ test("comissão parcelada: cruza com as parcelas da comissão na Webro", () => {
   assert.match(r.conclusao, /Comissão parcelada: parcela 4/);
   assert.match(r.conclusao, /confere/);
 });
+
+test("avisa parcela vencida no Sienge de outro valor sem mudar a validação", () => {
+  const r = classificarBaixa({ valor: 1478.76, data: "2026-12-28", tipo: "COM" }, { achado: true,
+    parcelas: [{ numero: 1, vencimento: "2026-11-20", valores: [1184.82], aberta: true, pagaEm: [] }, { numero: 2, vencimento: "2026-12-20", valores: [1184.82], aberta: true, pagaEm: [] }],
+    cv: { mouraValor: 4579.79, programacao: [{ valor: 1622.26 }, { valor: 1478.76 }] } });
+  assert.strictEqual(r.validada, "Sim");
+  assert.match(r.aviso, /2 parcela\(s\) vencida\(s\) no Sienge \(mais antiga em 20\/11\/2026\)/);
+});

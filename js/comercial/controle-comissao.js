@@ -709,6 +709,19 @@ const ControleComissaoApp = {
       Object.assign(t, tf);
     }
     const L = this.linhasSit();
+    // 29/12/2026 (Israel, título 18440): linhas da Webro sem contrato no CV entram no cartão Divergências e na busca;
+    // a busca avisa em que outra situação o contrato está.
+    const bq = String(s.busca || "").toLowerCase().trim();
+    const soW = (d.soWebro || []).filter((x) => !bq || [x.pagador, x.unidade, x.empreendimento].some((y) => String(y || "").toLowerCase().includes(bq)));
+    const nSoW = (d.soWebro || []).length, vSoW = (d.soWebro || []).reduce((a, x) => a + (Number(x.valor) || 0), 0);
+    let outras = "";
+    if (bq) {
+      const cont = {};
+      (d.contratos || []).forEach((c) => { if (c.situacao !== aba && (!s.emp || c.empreendimento === s.emp) && [c.contrato, c.pagador, c.unidade, c.empreendimento].some((x) => String(x || "").toLowerCase().includes(bq))) cont[c.situacao] = (cont[c.situacao] || 0) + 1; });
+      if (aba !== "divergencia" && soW.length) cont.divergencia = (cont.divergencia || 0) + soW.length;
+      const l = this.SIT.filter(([k]) => cont[k]).map(([k, n]) => `<a href="#" onclick="ControleComissaoApp.onField('aba','${k}');return false;">${n} (${cont[k]})</a>`);
+      if (l.length) outras = `<div class="ccom-aviso ccom-valid">A busca também encontrou em: ${l.join(" · ")}</div>`;
+    }
     const selo = { disponivel: "cc-selo-ok", recebida: "cc-selo-neutro", a_receber: "cc-selo-aviso", nao_devida: "cc-selo-neutro", divergencia: "cc-selo-alerta" };
     const nomeSit = Object.fromEntries(this.SIT);
     root.innerHTML = `<div class="ccom-page">
@@ -730,8 +743,9 @@ const ControleComissaoApp = {
       <div class="ccom-empbar"><label for="ccom-emp">Empreendimento</label>
         <select id="ccom-emp" class="form-control" onchange="ControleComissaoApp.onField('emp', this.value)"><option value="">Todos os empreendimentos (${(d.contratos || []).length} contratos)</option>${emps.map((e) => `<option value="${this.esc(e)}"${s.emp === e ? " selected" : ""}>${this.esc(e)} (${contEmp[e]})</option>`).join("")}</select>
         ${s.emp ? `<button type="button" class="btn btn-outline" onclick="ControleComissaoApp.onField('emp','')">Limpar</button><span class="ccom-empnota">Os cartões mostram só este empreendimento.</span>` : ""}</div>
-      <div class="ccom-kpis ccom-kpis5">${this.SIT.map(([k, n]) => `<button type="button" class="ccom-kpi ${k}${aba === k ? " on" : ""}" onclick="ControleComissaoApp.onField('aba','${k}')"><span>${n}</span><strong>${brl((t[k] || {}).valor)}</strong><small>${(t[k] || {}).n || 0} contratos</small></button>`).join("")}</div>
+      <div class="ccom-kpis ccom-kpis5">${this.SIT.map(([k, n]) => `<button type="button" class="ccom-kpi ${k}${aba === k ? " on" : ""}" onclick="ControleComissaoApp.onField('aba','${k}')"><span>${n}</span><strong>${brl(((t[k] || {}).valor || 0) + (k === "divergencia" && !s.emp ? vSoW : 0))}</strong><small>${(t[k] || {}).n || 0} contratos${k === "divergencia" && !s.emp && nSoW ? " + " + nSoW + " só na Webro" : ""}</small></button>`).join("")}</div>
       <div class="ccom-filtros ccom-filtros1"><input type="search" class="form-control" placeholder="Buscar cliente, unidade ou contrato" value="${this.esc(s.busca || "")}" oninput="ControleComissaoApp.buscar(this.value)"></div>
+      ${outras}
       <div class="cc-scroll"><table class="cc-table ccom-sit">
         <colgroup><col style="width:9%"><col style="width:20%"><col style="width:10%"><col style="width:21%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:9%"></colgroup>
         <thead><tr><th>Contrato</th><th>Empreendimento</th><th>Unidade</th><th>Pagador</th><th class="is-right">Comissão Moura (CV)</th><th class="is-right">Valor na Webro</th><th>Situação</th><th>Repasse</th></tr></thead>
@@ -741,9 +755,9 @@ const ControleComissaoApp = {
           || '<tr><td colspan="8" style="text-align:center;padding:24px;white-space:normal;">Nenhum contrato nesta situação.</td></tr>'}</tbody>
         ${L.length ? `<tfoot><tr><td colspan="4">Total (${L.length})</td><td class="is-right">${brl(L.reduce((a, c) => a + (c.mouraValor || 0), 0))}</td><td class="is-right">${brl(L.reduce((a, c) => a + (c.webroValor || 0), 0))}</td><td colspan="2"></td></tr></tfoot>` : ""}
       </table></div>
-      ${aba === "divergencia" && (d.soWebro || []).length ? `<h3 class="tvig-section-title">Linhas Moura Leite na Webro sem contrato no CV (${d.soWebro.length})</h3>
+      ${aba === "divergencia" && soW.length ? `<h3 class="tvig-section-title">Linhas Moura Leite na Webro sem contrato no CV (${soW.length})</h3>
         <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Pagador</th><th>Empreendimento</th><th>Unidade</th><th class="is-right">Valor</th><th>Situação</th></tr></thead>
-        <tbody>${d.soWebro.map((x) => `<tr><td>${this.esc(x.pagador)}</td><td>${this.esc(x.empreendimento)}</td><td>${this.esc(x.unidade)}</td><td class="is-right">${brl(x.valor)}</td><td>${this.esc(x.status)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        <tbody>${soW.map((x) => `<tr><td>${this.esc(x.pagador)}</td><td>${this.esc(x.empreendimento)}</td><td>${this.esc(x.unidade)}</td><td class="is-right">${brl(x.valor)}</td><td>${this.esc(x.status)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ` : ""}
     </div>`;
   },
