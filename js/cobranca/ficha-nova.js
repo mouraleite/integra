@@ -541,11 +541,12 @@
       return `<div class="fn-card">
         <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
         ${sec("building-2", "Unidade", `
-          ${c("Empresa", d.empresa, true)}
+          ${c("Empresa", this.nomeEmpresa(d.empresa), true)}
           ${c("Empreendimento", [d.cc, d.empreendimento].filter(Boolean).join(" - "), true)}
           ${c("Unidade", d.unidade)}${c("Área", d.area)}
           ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
           ${/* 28/12/2026: venda, quitação, distrato e último pagamento foram para a barra "Já pago". */""}
+          ${this.htmlConta(d)}
           ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`, "unidade")}
         ${sec("phone", "Contato", `<div class="fn-campo is-larga"><span>Telefone</span>${(k.telefones || []).length ? k.telefones.map((t) => `<div class="fn-lin"><b class="is-q">${esc(t.num)}</b>${t.principal ? `<em class="fn-princ">Principal</em>` : ""}${copiar(t.num.replace(/\D/g, ""), "Copiar telefone")}</div>`).join("") : `<b class="is-q">—</b>`}</div>
           <div class="fn-campo is-larga"><span>E-mail</span>${k.email && k.email !== "N/D" ? `<div class="fn-lin"><b class="is-q">${esc(k.email)}</b>${copiar(k.email, "Copiar e-mail")}</div>` : `<b class="is-q">—</b>`}</div>`, "contato")}
@@ -671,6 +672,66 @@
       const fixar = () => { const el = document.getElementById("reprocess-duedate"); if (el && el.value !== venc) el.value = venc; };
       fixar();
       if (r && typeof r.then === "function") r.then(fixar, () => {});
+    },
+
+    /** 29/12/2026 (Israel): nome completo da empresa, não só o código. */
+    nomeEmpresa(id) {
+      if (!id) return "";
+      let n = "";
+      try { n = typeof window.getCompanyName === "function" ? window.getCompanyName(id) : ""; } catch (e) { n = ""; }
+      return n && !/^Empresa #/i.test(n) ? id + " - " + n : String(id);
+    },
+
+    /** 29/12/2026 (Israel): conta corrente do empreendimento. Primeiro a do parceiro (CC de parceria da mesma obra e empresa,
+     *  com conta cadastrada em Centros de custo); sem parceiro, a conta do próprio CC; senão a que o Sienge tiver para o CC/empresa. */
+    htmlConta(d) {
+      const cc = String(d.cc || ""), m = this._conta || {};
+      if (!cc) return "";
+      if (!(cc in m)) this.carregarConta(d);
+      const x = m[cc];
+      const val = x === undefined ? "buscando…" : !x ? "não encontrada" : x.txt;
+      return `<div class="fn-campo is-larga"><span>Conta corrente${x && x.origem ? " · " + esc(x.origem) : ""}</span><b class="is-q">${esc(val)}</b></div>`;
+    },
+    carregarConta(d) {
+      const cc = String(d.cc || ""), emp = String(d.empresa || "");
+      this._conta = this._conta || {};
+      if (cc in this._conta) return;
+      this._conta[cc] = undefined;
+      const fmt = (c) => [c.banco ? "Banco " + c.banco : "", c.agencia ? "Ag. " + c.agencia : "", c.numero ? "C/C " + c.numero : "", c.nome || ""].filter(Boolean).join(" · ");
+      (async () => {
+        let mapa = this._contasParc;
+        if (!mapa && window.DadosFinanceiro) {
+          try {
+            const lista = await window.DadosFinanceiro.tabela("cc_conta_parceria").listar();
+            mapa = {}; (lista || []).forEach((r) => { if (r && r.conta && r.conta.numero) mapa[String(r.id)] = r.conta; });
+            this._contasParc = mapa;
+          } catch (e) { mapa = {}; }
+        }
+        mapa = mapa || {};
+        const A = window.AppState || {};
+        const ccs = A.cachedCostCenters || A.costCenters || [];
+        const nomeCc = (id) => { const c = ccs.find((y) => String(y.id) === String(id)); return c ? String(c.name || "") : ""; };
+        const empCc = (id) => { const c = ccs.find((y) => String(y.id) === String(id)); return c ? String(c.idCompany || c.companyId || "") : ""; };
+        const obra = cc.slice(0, -2);
+        const parc = Object.keys(mapa).find((id) => id !== cc && id.slice(0, -2) === obra && /parce(ir|ri)/i.test(nomeCc(id))
+          && (!emp || !empCc(id) || empCc(id) === emp));
+        if (parc) return { txt: fmt(mapa[parc]), origem: "parceiro (CC " + parc + ")" };
+        if (mapa[cc]) return { txt: fmt(mapa[cc]), origem: "do centro de custo" };
+        const api = window.SiengeApiService || {};
+        let contas = [];
+        if (typeof api.getCostCenterAvailableAccounts === "function") {
+          try { const r = await api.getCostCenterAvailableAccounts(cc); contas = (r && (r.availables || r.availableCheckingAccounts || r.checkingAccounts || r.results)) || []; } catch (e) { contas = []; }
+        }
+        if (!contas.length && emp && typeof api.getCheckingAccounts === "function") {
+          try { const r = await api.getCheckingAccounts(emp); contas = (r && r.results) || []; } catch (e) { contas = []; }
+        }
+        const c = contas.find((y) => y && y.selected !== false && y.selected !== "N" && (y.accountNumber || y.number));
+        if (!c) return null;
+        return { txt: [c.bankCode || c.bankId ? "Banco " + (c.bankCode || c.bankId) : "", c.agency || c.agencyNumber ? "Ag. " + (c.agency || c.agencyNumber) : "", "C/C " + String(c.accountNumber || c.number).trim(), c.accountName || c.name || ""].filter(Boolean).join(" · "), origem: "Sienge" };
+      })().then((r) => { this._conta[cc] = r || null; }, () => { this._conta[cc] = null; }).finally(() => {
+        const A = window.AppState || {};
+        if (String(A.currentCostCenterId || "") === cc && document.getElementById("tab-ficha-nova")) this.render();
+      });
     },
 
     /** 24/12/2026: valor presente das parcelas em aberto (Sienge, saldo devedor; só leitura), uma vez por título. */
@@ -805,7 +866,7 @@
     PENDENTES: { simiq: 1, deciq: 1, quifin: 1, suspensao: 1 },
     GRUPOS: [
       { t: "Negociação", c: "#105436", l: [["reneg", "refresh-cw", "Renegociação"], ["vencimento", "calendar-clock", "Alteração de vencimento"], ["aditamento", "file-plus", "Aditamento"], ["permuta", "arrow-left-right", "Permuta de lote"], ["cessao", "handshake", "Cessão de direitos"]] },
-      { t: "Documentos", c: "#1b8253", l: [["extrato", "receipt", "Extrato"], ["informe", "file-text", "Informe de rendimentos"], ["autorizacao", "scroll-text", "Autorização de escritura"], ["terceiros", "user-plus", "Autorização de terceiros"], ["simiq", "calculator", "Simulação do saldo devedor (IQ)"], ["deciq", "file-check", "Declaração de saldo devedor (IQ)"], ["quitacao", "badge-check", "Termo de quitação"], ["averbacao", "stamp", "Averbação de quitação na matrícula"], ["quifin", "landmark", "Quitação por financiamento"]] },
+      { t: "Documentos", c: "#1b8253", l: [["extrato", "receipt", "Extrato"], ["informe", "file-text", "Informe de rendimentos"], ["autorizacao", "scroll-text", "Autorização de escritura"], ["terceiros", "user-plus", "Autorização de terceiros"], ["quitacao", "badge-check", "Termo de quitação"], ["averbacao", "stamp", "Averbação de quitação na matrícula"]] }, /* 29/12/2026 (Israel): documentos de financiamento (IQ) não ficam aqui */
       { t: "Comunicação", c: "#f37021", l: [["whats", "bell-ring", "Alerta do WhatsApp (lembrete da remessa)"], ["explicacoes", "message-circle-question", "Solicitar explicações"]] },
       { t: "Encerramento", c: "#b91c1c", l: [["suspensao", "pause-circle", "Suspensão de contrato"], ["distrato", "file-x", "Distrato / rescisão"]] }
     ],
