@@ -56,3 +56,16 @@ test("vigia: avisa uma vez por dia quando a rotina de avisos para há mais de 40
   const D2 = dbFake({ "rotinas/aviso-pdf-rotina": { fim: new Date(agora - 5 * 60000).toISOString() } });
   assert.equal((await RS.alertarVigia({ db: D2, agora, vistoriaServidor: vs, push })).parada, false);
 });
+
+test("rotina nova sem registro fica aguardando até o 1º horário depois da estreia", () => {
+  const S = require("../lib/rotinas-saude");
+  const porCron = new Map([["antiga", ["0 10 * * *"]], ["nova", ["0 10 * * *"]]]);
+  const reg = { antiga: { inicio: "2026-12-01T10:00:05Z", fim: "2026-12-01T10:00:20Z", status: 200 } };
+  const agora = "2026-12-29T22:00:00Z";
+  const sem = S.avaliarLista(reg, agora, porCron).find((x) => x.chave === "nova");
+  assert.equal(sem.estado, "atrasada");
+  const com = S.avaliarLista(reg, agora, porCron, { nova: "2026-12-29T21:00:00Z" }).find((x) => x.chave === "nova");
+  assert.equal(com.estado, "aguardando");
+  const depois = S.avaliarLista(reg, "2026-12-30T11:00:00Z", porCron, { nova: "2026-12-29T21:00:00Z" }).find((x) => x.chave === "nova");
+  assert.equal(depois.estado, "atrasada");
+});
