@@ -115,6 +115,12 @@
   .fn-ext-acoes .fn-chip{white-space:nowrap;}
   .fn-ext tr.is-venc td{background:#fff5f4;color:var(--fn-rd);}
   .fn-var{font-size:10px;color:var(--fn-tm);margin-left:4px;}
+  .fn-grade3.is-palco>.fn-palco{grid-column:2 / 4;min-width:0;display:flex;flex-direction:column;}
+  .fn-palco .fn-card-h button{border:0;background:rgba(255,255,255,.15);color:#fff;border-radius:999px;padding:3px 12px;font-weight:700;cursor:pointer;font-size:11px;}
+  .fn-palco-corpo{padding:12px;overflow:auto;min-height:320px;flex:1;}
+  .fn-grade3.is-ajuste>.fn-palco{min-height:0;}
+  .fn-palco-corpo>.fn-no-palco{padding-bottom:0!important;}
+  @media (max-width:1100px){.fn-grade3.is-palco>.fn-palco{grid-column:auto;}}
   .fn-campo.fn-pessoa-tit{padding-bottom:2px;border-bottom:1px solid #e2e8f0;margin-top:4px;}
   .fn-campo.fn-pessoa-tit span{font-size:11px;font-weight:800;color:#105436;}
   .fn-st{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;}
@@ -463,17 +469,24 @@
       // Só ficam marcadas parcelas que continuam vencidas (depois de gerar/pagar, saem sozinhas).
       const vencIds = new Set(d.vencidas.map((i) => String(i.installmentId)));
       Array.from(this.sel).forEach((k) => { if (!vencIds.has(k)) this.sel.delete(k); });
+      // 29/12/2026 (Israel): as abas abrem na "área de plotagem" (lugar do extrato e das ocorrências); os dados do
+      // cliente ficam sempre à esquerda. O painel da aba é emprestado e volta ao lugar antes de redesenhar.
+      this.devolverPalco();
+      if (this.palco && this._palcoTitulo !== d.saleId + "|" + d.customerId) this.palco = null;
+      const P = this.palco;
       pane.innerHTML = `<div class="fn-wrap">
-        <div class="fn-grade3">
+        <div class="fn-grade3${P ? " is-palco" : ""}">
           <div class="fn-lado">${this.htmlDados(d)}</div>
-          <div class="fn-col">${this.htmlResumo(d)}${this.htmlExtrato(d)}</div>
-          <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>
+          ${P ? `<div class="fn-palco fn-card"><div class="fn-card-h is-ve"><span>${ic(P.icone || "layout-panel-left")} ${esc(P.tit)}</span><button type="button" onclick="FichaNova.fecharPalco()">‹ Extrato e ocorrências</button></div><div class="fn-palco-corpo" id="fn-palco-corpo"></div></div>`
+            : `<div class="fn-col">${this.htmlResumo(d)}${this.htmlExtrato(d)}</div>
+          <div class="fn-lado">${this.htmlOcorrencias(d)}${this.htmlScore(d)}</div>`}
         </div>
         ${this.menuAberto ? this.htmlMenu(d) : ""}
         ${this.htmlBarra(d)}
       </div>`;
       if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
       this.carregarVp(d);
+      if (P) this.emprestarPalco(P);
       this.ajustarAltura();
       if (!this._ouveResize) { this._ouveResize = true; let t = 0; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => this.ajustarAltura(), 150); }); }
       // Extrato abre na parcela atual (rola só a caixa do extrato, não a página).
@@ -966,7 +979,55 @@
     menu(abrir) { this.menuAberto = !!abrir; this.render(); },
 
     /** Atalhos da barra: levam às abas da ficha atual. */
+    /** Painéis que abrem na área de plotagem: [id do painel, título, ícone, carregar]. */
+    PALCO: {
+      outros: ["tab-outros", "Outros contratos", "files"], nexcec: ["tab-notificacoes", "Notificações NEX/CEC", "mail"],
+      judicial: ["tab-cobranca-judicial", "Judicial", "gavel"], lote: ["tab-mapa-emp", "Localização do lote", "map-pin", () => window.renderMapaEmpTab && window.renderMapaEmpTab()],
+      repactuacoes: ["tab-repactuacoes", "Repactuações", "repeat", () => window.loadRepactuacoes && window.loadRepactuacoes()],
+      ocorrencias: ["tab-ocorrencias", "Ocorrências", "message-square"], construcao: ["tab-construcao", "Construção", "hard-hat", () => window.loadConstrucoes && window.loadConstrucoes()],
+      cadastro: ["ficha-cadastro", "Cadastro", "user", null, true], anexos: ["ficha-anexos", "Anexos", "paperclip", null, true], score: ["ficha-score", "Score interno", "gauge", null, true]
+    },
+    abrirPalco(onde) {
+      const c = this.PALCO[onde]; if (!c) return false;
+      const d = this._d || this.dados();
+      this.palco = { onde, id: c[0], tit: c[1], icone: c[2], carregar: c[3], ficha: !!c[4] };
+      this._palcoTitulo = d.saleId + "|" + d.customerId;
+      this.render();
+      const pane = document.getElementById("tab-ficha-nova");
+      if (pane && pane.scrollIntoView) { const r = pane.getBoundingClientRect(); if (r.top < 0) pane.scrollIntoView({ block: "start" }); }
+      return true;
+    },
+    fecharPalco() { this.devolverPalco(); this.palco = null; this.render(); },
+    emprestarPalco(P) {
+      const el = document.getElementById(P.id), alvo = document.getElementById("fn-palco-corpo");
+      if (!el || !alvo) return;
+      if (P.ficha && typeof window.switchFichaTab === "function") { try { window.switchFichaTab(P.id); } catch (e) {} }
+      this._emprestado = { el, pai: el.parentNode, prox: el.nextSibling, disp: el.style.display, ativo: el.classList.contains("active") };
+      alvo.appendChild(el);
+      el.style.display = "block"; el.classList.add("active", "fn-no-palco");
+      // Mesmo efeito de abrir a aba pelo caminho antigo (formulário de ocorrência, fase judicial...), sem trocar de tela.
+      if (P.id === "tab-ocorrencias") {
+        if (typeof window.atualizarCanalBaixaWebro === "function") { try { window.atualizarCanalBaixaWebro(); } catch (e) {} }
+        if (typeof window.populatePromisedInstallmentsDropdown === "function") { try { window.populatePromisedInstallmentsDropdown(); } catch (e) {} }
+      }
+      if (P.id === "tab-cobranca-judicial" && typeof window.updateJudFaseDropdown === "function") {
+        try { window.updateJudFaseDropdown(); if (typeof window.syncJudicialOccurrenceFormLock === "function") window.syncJudicialOccurrenceFormLock(); } catch (e) {}
+      }
+      if (typeof P.carregar === "function" && !P._carregou) { P._carregou = true; try { P.carregar(); } catch (e) {} }
+      if (window.lucide && typeof lucide.createIcons === "function") { try { lucide.createIcons(); } catch (e) {} }
+    },
+    devolverPalco() {
+      const e = this._emprestado; if (!e) return;
+      this._emprestado = null;
+      try {
+        if (e.pai) e.pai.insertBefore(e.el, e.prox && e.prox.parentNode === e.pai ? e.prox : null);
+        e.el.style.display = e.disp; e.el.classList.remove("fn-no-palco");
+        if (!e.ativo) e.el.classList.remove("active");
+      } catch (x) {}
+    },
+
     ir(onde) {
+      if (this.PALCO[onde] && document.getElementById(this.PALCO[onde][0]) && this.abrirPalco(onde)) return;
       const aba = (id, depois) => { if (typeof window.switchCustomerTab === "function") window.switchCustomerTab(id); if (typeof depois === "function") { try { depois(); } catch (e) {} } };
       const cad = (id) => { if (typeof window.switchFichaTab === "function") window.switchFichaTab(id); const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
       if (window.FichaModelo) window.FichaModelo._forcarAte = 0;
@@ -1160,6 +1221,21 @@
     }
   };
   window.FichaModelo = FichaModelo;
+
+  // 29/12/2026: se outra tela trocar de aba pelo caminho antigo, o painel emprestado à área de plotagem volta ao lugar antes.
+  (function () {
+    const orig = window.switchCustomerTab;
+    if (typeof orig !== "function" || orig._fnPalco) return;
+    const novo = function (tabId) {
+      if (window.FichaNova && FichaNova._emprestado && tabId !== "tab-ficha-nova") {
+        if (FichaNova.palco && FichaNova.palco.id === tabId && document.getElementById("tab-ficha-nova") && document.getElementById("tab-ficha-nova").style.display !== "none") return;
+        FichaNova.devolverPalco(); FichaNova.palco = null;
+      }
+      return orig.apply(this, arguments);
+    };
+    novo._fnPalco = true;
+    window.switchCustomerTab = novo;
+  })();
 
   // Ao abrir, a ficha atual leva para a aba Contrato (ou Cobrança judicial) quando termina de carregar: no modelo
   // novo, nos primeiros segundos depois de abrir, volta para a ficha nova. Cliques do usuário em outras abas seguem normais.
