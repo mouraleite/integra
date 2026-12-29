@@ -67,11 +67,14 @@
   }
   const pmp = (saidas) => (saidas && saidas.length ? Math.round(saidas.reduce((a, b) => a + b, 0) / saidas.length) : null);
 
+  // 29/12/2026: fatorPrev = chance de o título com pagamento previsto (promessa ou sinal de acordo até o fechamento)
+  // NÃO pagar; suspAgendada = no pessimista só conta a suspensão com cancelamento já agendado (não estimado).
   const CENARIOS = {
-    otimista: { fatorP: 0.9, sjFica: null, reservas: 1, nome: "Otimista" },
-    base: { fatorP: 1, sjFica: 1, reservas: 1, nome: "Base" },
-    pessimista: { fatorP: 1.1, sjFica: 1, reservas: 0.5, nome: "Pessimista" }
+    otimista: { fatorP: 0.9, sjFica: null, reservas: 1, fatorPrev: 0.2, suspAgendada: false, nome: "Otimista" },
+    base: { fatorP: 1, sjFica: 1, reservas: 1, fatorPrev: 0.5, suspAgendada: false, nome: "Base" },
+    pessimista: { fatorP: 1.1, sjFica: 1, reservas: 0.5, fatorPrev: 0.8, suspAgendada: true, nome: "Pessimista" }
   };
+  const ehSuspensao = (r) => !!(r && (r.susp === true || r.susp === "S" || /suspens/i.test(String(r.tipo || ""))));
 
   /**
    * projetar(e)
@@ -95,14 +98,26 @@
     const d = Math.max(0, diasEntre(e.hoje, e.fech));
     const tx = e.taxas || {};
     const cancela = new Map();
-    (e.riscos || []).forEach((r) => { if (r && r.cancela && r.cancela <= e.fech && !exCc.has(String(r.cc))) cancela.set(String(r.titulo), r); });
+    (e.riscos || []).forEach((r) => {
+      if (!r || !r.cancela || r.cancela > e.fech || exCc.has(String(r.cc))) return;
+      if (C.suspAgendada && ehSuspensao(r) && r.estimado) return;
+      cancela.set(String(r.titulo), r);
+    });
+    // Pagamentos previstos até o fechamento (promessas e sinais de acordo), por título.
+    const previsto = new Map();
+    (e.previstos || []).forEach((p) => {
+      if (!p || !p.bill || (p.data && p.data > e.fech)) return;
+      const k = String(p.bill), at = previsto.get(k) || { valor: 0, origens: [] };
+      at.valor += num(p.valor); if (at.origens.indexOf(p.origem) < 0) at.origens.push(p.origem);
+      previsto.set(k, at);
+    });
     const ativosPorBill = new Map();
     (e.ativos || []).forEach((a) => { if (a && a.bill) ativosPorBill.set(String(a.bill), a); });
 
     const lista = [];
     let n31 = 0, v31 = 0, curaPaga = 0, cancelados31 = 0, cancelados31v = 0;
     const recebe = { atraso1a15: 0, n1a15: 0, v1a15: 0, q1a15: 0, curados: 0, janela: 0, janelaTotal: 0, janelaNao: 0 };
-    const ponte = { hoje31: 0, hoje31v: 0, viram: 0, viramv: 0, curam: 0, curamv: 0, cancelam: 0, cancelamv: 0 };
+    const ponte = { hoje31: 0, hoje31v: 0, viram: 0, viramv: 0, curam: 0, curamv: 0, cancelam: 0, cancelamv: 0, susp: 0, suspv: 0, prev: 0, prevv: 0, prevSaem: 0 };
     (e.titulos || []).forEach((t) => {
       if (!t || exEmp.has(String(t.empresa)) || exCc.has(String(t.cc))) return;
       const dd = num(t.dd), dFech = dd + d, fx = faixaHist(dd);
@@ -110,7 +125,10 @@
       const janela = est ? num(est.janela) : 0;
       if (dd >= 31) { ponte.hoje31++; ponte.hoje31v += num(t.valor); }
       if (cancela.has(String(t.bill))) {
-        if (dFech >= 31) { ponte.cancelam++; ponte.cancelamv += num(t.valor); cancelados31++; cancelados31v += num(t.valor); }
+        if (dFech >= 31) {
+          ponte.cancelam++; ponte.cancelamv += num(t.valor); cancelados31++; cancelados31v += num(t.valor);
+          if (ehSuspensao(cancela.get(String(t.bill)))) { ponte.susp++; ponte.suspv += num(t.valor); }
+        }
         return;
       }
       const sai = SA[String(t.bill)] || [];
@@ -126,6 +144,12 @@
       let P = 1 - pPagaPmp(sai, dd, d, 1 - taxaFx, A);
       if (t.sj) P = C.sjFica != null ? C.sjFica : num((tx.sj || {})[fx] != null ? tx.sj[fx] : P);
       else P = Math.max(0, Math.min(1, P * C.fatorP));
+      const pv = previsto.get(String(t.bill));
+      if (pv && !t.sj) {
+        const antes = P;
+        P = Math.min(P, C.fatorPrev);
+        ponte.prev++; ponte.prevv += pv.valor; ponte.prevSaem += antes - P;
+      }
       const valorFech = num(t.valor) + janela;
       n31 += P; v31 += P * valorFech;
       curaPaga += (1 - P) * valorFech;
@@ -179,7 +203,9 @@
       cenario: e.cenario || "base", nome: C.nome, hoje: e.hoje, fech: e.fech, dias: d,
       contratos: { ativos: ativosFech, atraso31: r2(n31), pct: pctC == null ? null : Math.round(pctC * 100) / 100 },
       valor: { atraso31: r2(v31), base: r2(base), recebido: r2(recebidoFech), quitMes: r2(quitMesV), distMes: r2(distMesV), pct: pctV == null ? null : Math.round(pctV * 100) / 100 },
-      ponteAtivos: { hoje: ativosHoje, reservas: nReservas, cancelam: nCancel, quitam: quitAteFech, fech: ativosFech },
+      ponteAtivos: { hoje: ativosHoje, reservas: nReservas, cancelam: nCancel, suspensoes: Array.from(cancela.values()).filter(ehSuspensao).length, quitam: quitAteFech, fech: ativosFech },
+      previstos: { titulos: ponte.prev, valor: r2(ponte.prevv), saem31: r2(ponte.prevSaem) },
+      suspensoes31: { titulos: ponte.susp, valor: r2(ponte.suspv) },
       ponte31: { hoje: ponte.hoje31, hojeV: r2(ponte.hoje31v), curam: r2(ponte.curam), curamV: r2(ponte.curamv), viram: r2(ponte.viram), viramV: r2(ponte.viramv), cancelam: ponte.cancelam, cancelamV: r2(ponte.cancelamv), fech: r2(n31), fechV: r2(v31) },
       gap: {
         contratos: m100c ? Math.max(0, Math.ceil(n31 - m100c / 100 * ativosFech)) : null,

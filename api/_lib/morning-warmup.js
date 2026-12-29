@@ -1322,7 +1322,29 @@ async function projecaoMetaDoDia(today, fech, bills, carteira, meta2026) {
   const res = (await lerCfg("comercial/cv_reservas")) || {};
   const reservas = (Array.isArray(res.l) ? res.l : []).map((x) => ({ id: String(x[0] || ""), etapa: String(x[4] || ""), cc: String(x[6] || "") }));
   const risco = (await lerCfg("comercial/risco_cancelamento")) || {};
-  const riscos = (Array.isArray(risco.itens) ? risco.itens : []).map((x) => ({ titulo: String(x.titulo || ""), cc: String(x.cc || ""), cancela: String(x.cancela || "") }));
+  const riscos = (Array.isArray(risco.itens) ? risco.itens : []).map((x) => ({ titulo: String(x.titulo || ""), cc: String(x.cc || ""), cancela: String(x.cancela || ""),
+    susp: x.susp === true || x.susp === "S", tipo: String(x.tipo || ""), estimado: !!x.estimado }));
+  // 29/12/2026: pagamentos previstos até o fechamento: promessas pendentes (Ocorrências) e sinais de acordo ativos.
+  const previstos = [];
+  try {
+    const r = await sb.from("customer_notes").select("receivable_bill_id, sale_id, promise_date, promise_status, valor_atualizado")
+      .gte("promise_date", today).lte("promise_date", fech).limit(2000);
+    ((r && r.data) || []).forEach((n) => {
+      const st = String(n.promise_status || "").toLowerCase();
+      if (st && st !== "pendente") return;
+      const bill = String(n.receivable_bill_id || n.sale_id || "").replace(/^B-/i, "").split("-")[0];
+      if (bill) previstos.push({ bill, data: String(n.promise_date).slice(0, 10), valor: Number(n.valor_atualizado) || 0, origem: "promessa" });
+    });
+  } catch (e) { /* sem as promessas a projeção segue */ }
+  try {
+    const r = await sb.from("reneg_propostas").select("sale_id, sinal_due, sinal_value, sinal_pago, status")
+      .eq("status", "ativa").lte("sinal_due", fech).limit(2000);
+    ((r && r.data) || []).forEach((p) => {
+      if (p.sinal_pago) return;
+      const bill = String(p.sale_id || "").replace(/^B-/i, "").split("-")[0];
+      if (bill) previstos.push({ bill, data: String(p.sinal_due || "").slice(0, 10), valor: Number(p.sinal_value) || 0, origem: "acordo" });
+    });
+  } catch (e) { /* sem os acordos a projeção segue */ }
   const titulos = (bills || []).map((b) => ({
     bill: String(b.id != null ? b.id : b.receivableBillId || ""), empresa: String(b.companyId != null ? b.companyId : ""),
     cc: String(b.costCenterId || ""), dd: Number(b.daysDelay != null ? b.daysDelay : b.maxDaysDelay) || 0,
@@ -1338,7 +1360,7 @@ async function projecaoMetaDoDia(today, fech, bills, carteira, meta2026) {
   const quit = { n: qn, v: qv, ritmoDia: noMes ? qn / diaMes : 0, vMedio: qn ? qv / qn : 0 };
   const dist = { n: noMes ? carteira.distratosMes : carteira.distratosMesAnt, v: somaEmp(noMes ? "rd" : "rda") };
   const cfgMeta = meta2026 && meta2026.linhas ? meta2026.linhas : MetaInad.PADRAO.linhas;
-  const ent = { hoje: today, fech, titulos, ativos: carteira.porBill || [], saidas: (hist && hist.saidas) || {}, taxas, reservas, riscos, quit, dist, meta: cfgMeta };
+  const ent = { hoje: today, fech, titulos, ativos: carteira.porBill || [], saidas: (hist && hist.saidas) || {}, taxas, reservas, riscos, previstos, quit, dist, meta: cfgMeta };
   const out = { hoje: today, fech, mes: mesApur, historico: hist ? { dias: hist.dias || 0, taxas: true } : { dias: 0, taxas: false }, em: new Date().toISOString(), cenarios: {} };
   ["otimista", "base", "pessimista"].forEach((c) => {
     const r = MetaProj.projetar(Object.assign({}, ent, { cenario: c }));

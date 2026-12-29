@@ -267,6 +267,8 @@
       proj = { mes: "proj", fonte: "projecao", valor: B.valor.pct, contratos: B.contratos.pct, fxV: lohi("valor"), fxC: lohi("contratos"), pr };
       proj.fv = MI.faixa(proj.valor, cfg.linhas.valor);
       proj.fc = MI.faixa(proj.contratos, cfg.linhas.contratos);
+      // 29/12/2026: uma coluna por cenário (otimista, base, pessimista).
+      proj.cen = { otimista: O, base: B, pessimista: P };
     }
     return { lidoEm: Date.now(), cfg, pts, proj };
   }
@@ -287,10 +289,14 @@
     ];
     const Pj = M.proj;
     const graf = (k, campo, fx, titulo) => G.barrasMeta(M.pts.map((p) => ({ id: p.mes, rot: rotMes(p.mes).slice(0, 3), v: p[campo], cor: COR_FAIXA[p[fx]], parcial: p.parcial, sel: est.metaMes === p.mes }))
-      .concat(Pj ? [{ id: "proj", rot: dataBr(Pj.pr.fech).slice(0, 5), v: Pj[campo], cor: COR_FAIXA[Pj[fx]], parcial: true, nota: "projeção", faixa: campo === "valor" ? Pj.fxV : Pj.fxC, sel: est.metaMes === "proj" }] : []), linhas(k), { alvo: "meta-mes", titulo });
+      .concat(Pj ? [["otimista", "Otim."], ["base", "Base"], ["pessimista", "Pess."]].map(([c, rot]) => {
+        const r = Pj.cen[c], v = r && r[campo] ? r[campo].pct : null;
+        return { id: "proj-" + c, rot, v, cor: COR_FAIXA[MI.faixa(v, L[k])], parcial: true, nota: "prév. " + dataBr(Pj.pr.fech).slice(0, 5), sel: String(est.metaMes || "").indexOf("proj") === 0 };
+      }) : []), linhas(k), { alvo: "meta-mes", titulo });
     const u = M.pts.filter((p) => p.valor != null).slice(-1)[0];
     const chip = (v, f) => `<b style="color:${COR_FAIXA[f]}">${pct2(v)}</b> <small>${esc(MI.NOME_FAIXA[f] || "")}</small>`;
-    const sel = est.metaMes && est.metaMes !== "proj" && M.pts.find((p) => p.mes === est.metaMes);
+    const ehProj = String(est.metaMes || "").indexOf("proj") === 0;
+    const sel = est.metaMes && !ehProj && M.pts.find((p) => p.mes === est.metaMes);
     let det = "";
     let projTxt = "";
     if (Pj) {
@@ -301,14 +307,15 @@
         Valor ${chip(Pj.valor, Pj.fv)} <small>${pct2(Pj.fxV[0])} a ${pct2(Pj.fxV[1])}</small> · Contratos ${chip(Pj.contratos, Pj.fc)} <small>${pct2(Pj.fxC[0])} a ${pct2(Pj.fxC[1])}</small><br>
         ${(falta.contratos || falta.valor) ? `<span class="mt-falta">Para a meta 100% faltam sair do 31+ até lá: <b>${int(falta.contratos || 0)} contratos</b> e <b>${curto(falta.valor || 0)}</b></span>` : `<span class="mt-ok">No cenário base a meta 100% é atingida.</span>`}
         <br><small>Toque na barra ${esc(dataBr(Pj.pr.fech).slice(0, 5))} para ver a conta e a lista de cobrança.</small></div>`;
-      if (est.metaMes === "proj") {
+      if (ehProj) {
         const p31 = B.ponte31, pa = B.ponteAtivos, rc = B.recebimentos;
         const nomeCc = (cc) => { const e = (est.dados && est.dados.emp || []).find((x) => String(x.id) === String(cc)); return e ? (e.nome || e.sigla || cc) : cc; };
         const alav = (Pj.pr.alavancas || []).filter((x) => x.vira31).slice(0, 15);
         const cen = (r) => `<tr><td>${esc(r.nome)}</td><td>${pct2(r.contratos.pct)}</td><td>${int(r.contratos.atraso31)}</td><td>${pct2(r.valor.pct)}</td><td>${curto(r.valor.atraso31)}</td></tr>`;
         det = `<div class="mt-det">
           <table class="c2-hist-tab"><thead><tr><th>Cenário</th><th>Contr.</th><th>31+</th><th>Valor</th><th>R$ 31+</th></tr></thead><tbody>${[O, B, Ps].map(cen).join("")}</tbody></table>
-          <b>Contratos ativos</b>: hoje ${int(pa.hoje)} + reservas do CV ${int(pa.reservas)} − cancelamentos ${int(pa.cancelam)} − quitações ${int(pa.quitam)} = <b>${int(pa.fech)}</b><br>
+          <b>Contratos ativos</b>: hoje ${int(pa.hoje)} + reservas do CV ${int(pa.reservas)} − cancelamentos ${int(pa.cancelam)}${pa.suspensoes != null ? ` <small>(${int(pa.suspensoes)} por suspensão)</small>` : ""} − quitações ${int(pa.quitam)} = <b>${int(pa.fech)}</b><br>
+          ${B.previstos ? `<b>Pagamentos previstos até ${esc(dataBr(Pj.pr.fech))}</b> (promessas e sinais de acordo): ${int(B.previstos.titulos)} títulos no 31+, ${curto(B.previstos.valor)}; tiram ${int(B.previstos.saem31)} do 31+ no cenário base<br>` : ""}
           <b>Contratos 31+</b>: hoje ${int(p31.hoje)} − pagam ${int(p31.curam)} + viram 31+ ${int(p31.viram)} − cancelam ${int(p31.cancelam)} = <b>${int(p31.fech)}</b><br>
           <b>Recebimentos esperados até ${esc(dataBr(Pj.pr.fech))}</b>: ${curto(rc.total)} <small>(parcelas a vencer ${curto(rc.janela)} de ${curto(rc.janelaTotal)}; atraso até 15 dias ${curto(rc.atraso1a15)} de ${curto(rc.atraso1a15Total)}; atraso 16+ que deve ser pago ${curto(rc.curados31)})</small><br>
           <small>Chance de pagar pelo histórico de cada título (prazo médio de pagamento) ${Pj.pr.historico && Pj.pr.historico.taxas ? "dos últimos " + int(Pj.pr.historico.dias) + " dias" : "(histórico indisponível: taxas padrão)"}. Sub judice fica no 31+. Calculado em ${esc(dataBr(Pj.pr.hoje))}.</small>

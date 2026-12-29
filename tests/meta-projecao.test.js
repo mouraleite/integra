@@ -1,0 +1,37 @@
+// 29/12/2026: projeção da Meta 2026 com pagamentos previstos e suspensões.
+const test = require("node:test");
+const assert = require("node:assert");
+const MP = require("../js/cobranca/meta-projecao.js");
+
+const base = (extra) => Object.assign({
+  hoje: "2026-12-29", fech: "2027-01-05",
+  titulos: [
+    { bill: "1", empresa: "1", cc: "100", dd: 60, valor: 1000 },
+    { bill: "2", empresa: "1", cc: "100", dd: 45, valor: 500 }
+  ],
+  ativos: [{ bill: "1", cc: "100", recebido: 5000, janela: 0 }, { bill: "2", cc: "100", recebido: 5000, janela: 0 }, { bill: "3", cc: "100", recebido: 9000, janela: 0 }],
+  taxas: MP.TAXAS_PADRAO, meta: { valor: { m100: 1 }, contratos: { m100: 10 } }
+}, extra || {});
+
+test("pagamento previsto reduz o 31+ e mais no otimista", () => {
+  const sem = MP.projetar(base({ cenario: "base" }));
+  const com = MP.projetar(base({ cenario: "base", previstos: [{ bill: "1", data: "2027-01-02", valor: 1000, origem: "promessa" }] }));
+  const oti = MP.projetar(base({ cenario: "otimista", previstos: [{ bill: "1", data: "2027-01-02", valor: 1000, origem: "promessa" }] }));
+  assert.ok(com.contratos.atraso31 < sem.contratos.atraso31);
+  assert.ok(oti.contratos.atraso31 <= com.contratos.atraso31);
+  assert.strictEqual(com.previstos.titulos, 1);
+});
+
+test("pagamento previsto depois do fechamento não conta", () => {
+  const r = MP.projetar(base({ cenario: "base", previstos: [{ bill: "1", data: "2027-01-10", valor: 1000, origem: "acordo" }] }));
+  assert.strictEqual(r.previstos.titulos, 0);
+});
+
+test("suspensão sai do 31+ e dos ativos; estimada não conta no pessimista", () => {
+  const riscos = [{ titulo: "2", cc: "100", cancela: "2027-01-02", susp: true, estimado: true }];
+  const b = MP.projetar(base({ cenario: "base", riscos }));
+  const p = MP.projetar(base({ cenario: "pessimista", riscos }));
+  assert.strictEqual(b.suspensoes31.titulos, 1);
+  assert.strictEqual(b.ponteAtivos.suspensoes, 1);
+  assert.strictEqual(p.suspensoes31.titulos, 0);
+});

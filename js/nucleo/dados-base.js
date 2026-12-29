@@ -277,7 +277,12 @@
     });
     if (id !== undefined && id !== null) linha[chave] = String(id);
     else if (obj && obj.id !== undefined && obj.id !== null && !conhecidos.id) linha[chave] = String(obj.id);
-    if (mapa.semExtra !== true) linha.extra = extra;
+    // 29/12/2026: mapa que leva um campo para a própria coluna "extra" (ex.: inadimplencia_snapshots): junta com o
+    // resto em vez de trocar pelo resto (antes o extra gravado pelo servidor virava {}).
+    if (mapa.semExtra !== true) {
+      const mapeado = linha.extra && typeof linha.extra === "object" && !Array.isArray(linha.extra) ? linha.extra : null;
+      linha.extra = mapeado ? Object.assign({}, extra, mapeado) : extra;
+    }
     return linha;
   }
 
