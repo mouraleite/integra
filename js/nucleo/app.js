@@ -26683,12 +26683,14 @@ function renegPropostaAtual() {
   const customer = g_renegCustomer || {};
   const sale = g_renegSale || {};
   const customerId = customer.id || customer.customerId || (window.AppState && AppState.selectedCustomerId);
+  // 29/12/2026: o título aberto na Renegociação vem primeiro. A ficha podia estar em outro título do cliente
+  // e o aceite ia para a proposta errada.
   const saleIds = [
-    window.AppState && AppState.selectedSaleId,
-    window.AppState && AppState.selectedTitulo,
     sale.receivableBillId,
     sale.billReceivableId,
-    sale.id
+    sale.id,
+    window.AppState && AppState.selectedSaleId,
+    window.AppState && AppState.selectedTitulo
   ];
   for (let i = 0; i < saleIds.length; i++) {
     const chaves = renegChavesProposta(customerId, saleIds[i]);
@@ -27038,7 +27040,8 @@ async function renegSalvarProposta(results, extra) {
   const customer = g_renegCustomer || {};
   const sale = g_renegSale || {};
   const customerId = String(customer.id || customer.customerId || AppState.selectedCustomerId || "");
-  const saleId = String(AppState.selectedSaleId || sale.receivableBillId || sale.id || "");
+  // 29/12/2026: grava no título aberto na Renegociação (o mesmo do PDF), não no título selecionado na ficha.
+  const saleId = String(sale.receivableBillId || sale.billReceivableId || sale.id || AppState.selectedSaleId || "");
   const id = renegPropostaId(customerId, saleId);
   const u = (window.AppState && AppState.currentUser) || {};
   const selected = Array.from(document.querySelectorAll(".reneg-bill-check:not([disabled])"))
