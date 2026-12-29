@@ -300,12 +300,14 @@ module.exports = async function handler(req, res) {
       try { out.risco = await prepararRisco(); } catch (e) { out.riscoErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] risco: " + out.riscoErro); }
       try { out.prv = sobra() > 8000 ? await prepararPrv({ tempoMs: sobra() - 6000 }) : null; } catch (e) { out.prvErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] prv: " + out.prvErro); }
       try { out.prvEmail = sobra() > 8000 ? await prepararPrvEmail({ tempoMs: sobra() - 6000 }) : null; } catch (e) { out.prvEmailErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] prv e-mail: " + out.prvEmailErro); }
+      // 29/12/2026: diagnóstico dos anexos no Sienge por e-mail (pedido único em configuracoes).
+      try { out.anexosDiag = sobra() > 8000 ? await require("./anexos-diagnostico").preparar({ tempoMs: sobra() - 6000 }) : null; } catch (e) { out.anexosDiagErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] anexos diag: " + out.anexosDiagErro); }
       // 23/12/2026: push "Nova missão" da gamificação para quem tem os avisos do app ligados.
       try { out.gamificacao = await require("./gamificacao")._t.avisarMissoesNovas(); } catch (e) { out.gamificacaoErro = require("../../lib/erro-curto").erroCurto(e, 200); console.error("[aviso-pdf] gamificacao: " + out.gamificacaoErro); }
       out.push = await enviarPendentes();
       // 16/12/2026: Saúde das rotinas: push ao ADMINISTRADOR PRINCIPAL quando alguma rotina estoura, dá erro ou não roda.
       try { const a = await require("../../lib/rotinas-saude").alertar(); if (a.novos) out.rotinas = a; } catch (e) { console.error("[aviso-pdf] rotinas: " + e.message); }
-      if (out.push.length || out.rotinas || out.avare || out.risco || out.prv || out.prvEmail || out.prvEmailErro || out.avareErro || out.riscoErro || out.prvErro) console.log("[aviso-pdf] " + JSON.stringify(out));
+      if (out.push.length || out.rotinas || out.avare || out.risco || out.prv || out.prvEmail || out.prvEmailErro || out.anexosDiag || out.anexosDiagErro || out.avareErro || out.riscoErro || out.prvErro) console.log("[aviso-pdf] " + JSON.stringify(out));
       return json(res, 200, out);
     }
     return await abrir(req, res);
