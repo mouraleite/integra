@@ -98,6 +98,7 @@
       if (this.st.carregando) return;
       this.st.carregando = true; el.innerHTML = carregando("Lendo a carteira…");
       try { this.st.resumo = await lerCfg("contabil/carteira_resumo"); this.st.erro = ""; } catch (e) { this.st.erro = e.message; }
+      try { this.st.repHist = await lerCfg("contabil/carteira_repact_hist"); } catch (e) { this.st.repHist = null; }
       this.st.carregando = false; this.render();
     },
     // 19/12/2026: visão por empresa. Resumo antigo (sem "empresas") monta a lista pelos centros.
@@ -169,6 +170,7 @@
             <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Empresa</th><th class="is-right">A receber (valor futuro)</th><th class="is-right">Valor presente</th><th class="is-right">Vencido</th><th class="is-right">Até 12 meses</th><th class="is-right">Depois de 12 meses</th><th class="is-center">Parcelas</th><th class="is-center">Contratos</th></tr></thead>
             <tbody>${emps.map((e) => `<tr data-crb-emp-linha="${esc(e.id)}" style="cursor:pointer;${s.emp === String(e.id) ? "background:#ecfdf5;font-weight:600;" : ""}"><td>${esc(e.nome)} <small style="color:#64748b">· ${e.ccs.length} cc</small></td><td class="is-right">${brl(e.cp.vf + e.lp.vf)}</td><td class="is-right">${brl(e.cp.vp + e.lp.vp)}</td><td class="is-right">${brl(e.vencido || 0)}</td><td class="is-right">${brl(e.cp.vf)}</td><td class="is-right">${brl(e.lp.vf)}</td><td class="is-center">${(e.parcelas || 0).toLocaleString("pt-BR")}</td><td class="is-center">${((e.contratos && e.contratos.ativos) || 0).toLocaleString("pt-BR")}</td></tr>`).join("")}</tbody>
             <tfoot><tr><th>Total</th><th class="is-right">${brl(somaE.vf)}</th><th class="is-right">${brl(somaE.vp)}</th><th class="is-right">${brl(somaE.venc)}</th><th class="is-right">${brl(somaE.cp)}</th><th class="is-right">${brl(somaE.lp)}</th><th class="is-center">${somaE.parc.toLocaleString("pt-BR")}</th><th class="is-center">${somaE.ct.toLocaleString("pt-BR")}</th></tr></tfoot></table></div></section>
+          <section class="crb-card crb-larga" id="crb-repact"></section>
           <section class="crb-card crb-larga"><div class="crb-card-h"><b>A receber ${s.visao === "mes" ? "mês a mês" : "por ano"} do início ao fim da carteira</b>
             <div style="display:flex;gap:8px;align-items:center"><div class="crb-seg">${[["ano", "Por ano"], ["mes", "Mês a mês"]].map(([k, t]) => `<button type="button" class="${s.visao === k ? "on" : ""}" data-crb-vis="${k}">${t}</button>`).join("")}</div><button class="btn btn-outline" data-crb-xls title="Excel mês a mês">⬇ Excel</button></div></div>
             <div class="crb-graf"><canvas id="crb-g1"></canvas></div></section>
@@ -197,6 +199,7 @@
       };
       const rb = el.querySelector("[data-crb-recalc]");
       if (rb) rb.onclick = () => this.recalcular();
+      this.pintarRepact(ehAdm);
       el.querySelector("[data-crb-xls]").onclick = () => {
         const aoa = [["Carteira de recebíveis (posição " + dt(s.resumo.posicao) + ")" + (s.emp ? " · empresa " + s.emp : "") + (s.cc ? " · cc " + s.cc : "")], [], ["Mês", "Valor futuro", "Valor presente", "Principal", "Juros", "Parcelas"]];
         meses.forEach((m) => { const x = A.meses[m]; aoa.push([m, x[0], x[1], x[0] - x[2], x[2], x[3]]); });
@@ -205,6 +208,73 @@
       this.graficos(A, meses, hm);
     },
     // 19/12/2026: ADMINISTRADOR PRINCIPAL refaz a rodada do dia sem esperar as 9h10. Cada chamada roda ~40 s.
+    /* 29/12/2026: batimento mensal da repactuação (api/_lib/carteira-repactuacao.js): 1º dia útil, 9h10 × 18h. */
+    async pintarRepact(ehAdm) {
+      const box = document.getElementById("crb-repact"); if (!box) return;
+      const s = this.st;
+      const meses = (s.repHist && s.repHist.meses) || [];
+      const sinal = (v) => (v > 0 ? "+" : "") + brl(v);
+      const linhaTab = (x, attr) => `<tr${attr || ""}><td>${esc(x.rot)}</td><td class="is-right">${brl(x.antes)}</td><td class="is-right">${brl(x.depois)}</td><td class="is-right" style="font-weight:700;color:${x.crescimento >= 0 ? "#15803d" : "#b91c1c"}">${sinal(x.crescimento)}</td><td class="is-right">${pct(x.pct)}</td><td class="is-center">${(x.reajustadas || 0).toLocaleString("pt-BR")}</td><td class="is-center">${(x.comparadas || 0).toLocaleString("pt-BR")}</td></tr>`;
+      const cab = (t) => `<thead><tr><th>${t}</th><th class="is-right">Carteira antes</th><th class="is-right">Carteira depois</th><th class="is-right">Crescimento</th><th class="is-right">%</th><th class="is-center">Parcelas reajustadas</th><th class="is-center">Parcelas comparadas</th></tr></thead>`;
+      let det = "";
+      if (s.repMes) {
+        if (!s.repDoc || s.repDoc.mes !== s.repMes) { try { s.repDoc = await lerCfg("contabil/carteira_repact/" + s.repMes); } catch (e) { s.repDoc = null; } }
+        const d = s.repDoc;
+        if (d) {
+          const bases = Object.keys(d.bases || {}).filter((k) => k && k !== d.dia);
+          det = `<div style="margin-top:12px"><b>${esc(nomeMes(d.mes))} · por empresa e empreendimento</b>${bases.length ? ` <small style="color:#b45309">· em ${bases.reduce((t, k) => t + d.bases[k], 0)} centro(s) a repactuação já estava aplicada às 9h10; a base foi ${bases.map(dt).join(", ")}</small>` : ""}
+            <div class="cc-scroll"><table class="cc-table">${cab("Empresa / empreendimento")}<tbody>${(d.empresas || []).map((e) => linhaTab(Object.assign({ rot: e.nome }, e), ' style="background:#f8fafc;font-weight:700"')
+              + (d.centros || []).filter((c) => (c.empresa ? c.empresa.id : "0") === e.id).map((c) => linhaTab(Object.assign({}, c, { rot: "  " + c.cc + " · " + c.nome }))).join("")).join("")}</tbody>
+            <tfoot>${linhaTab(Object.assign({ rot: "Total" }, d.total)).replace(/<td/g, "<th").replace(/<\/td>/g, "</th>")}</tfoot></table></div>
+            ${(d.pulados || []).length || (d.semBase || []).length ? `<p class="crb-nota">${(d.pulados || []).length ? (d.pulados.length + " centro(s) não lidos no Sienge: " + d.pulados.map((p) => esc(p.cc)).join(", ") + ". ") : ""}${(d.semBase || []).length ? (d.semBase.length + " centro(s) sem a leitura da manhã para comparar: " + d.semBase.map(esc).join(", ") + ".") : ""}</p>` : ""}</div>`;
+        }
+      }
+      box.innerHTML = `<div class="crb-card-h"><b>Repactuação mensal <small style="color:#64748b;font-weight:600">· 1º dia útil, leitura das 9h10 × 18h</small></b>
+          <div style="display:flex;gap:8px">${ehAdm ? `<button class="btn btn-outline" data-crb-rep-refazer${s.repRef ? " disabled" : ""}>${esc(s.repRef || "Refazer batimento")}</button>` : ""}${meses.length ? `<button class="btn btn-outline" data-crb-rep-xls>⬇ Excel</button>` : ""}</div></div>
+        ${meses.length ? `<div class="cc-scroll"><table class="cc-table">${cab("Mês")}<tbody>${meses.map((m) => linhaTab(Object.assign({ rot: nomeMes(m.mes) + " · " + dt(m.dia) }, m), ` data-crb-rep-mes="${esc(m.mes)}" style="cursor:pointer;${s.repMes === m.mes ? "background:#ecfdf5;" : ""}"`)).join("")}</tbody></table></div>`
+          : `<div class="crb-vazio">Ainda não há batimento. Ele roda no 1º dia útil de cada mês, às 18h, comparando as mesmas parcelas em aberto com a leitura das 9h10.</div>`}
+        ${det}
+        <p class="crb-nota">Crescimento = diferença de valor das mesmas parcelas em aberto entre a leitura das 9h10 e a das 18h do 1º dia útil; parcelas pagas, canceladas ou novas no dia ficam fora. Clique no mês para ver por empresa e empreendimento.</p>`;
+      box.querySelectorAll("[data-crb-rep-mes]").forEach((tr) => { tr.onclick = () => { const m = tr.getAttribute("data-crb-rep-mes"); s.repMes = s.repMes === m ? "" : m; this.pintarRepact(ehAdm); }; });
+      const bx = box.querySelector("[data-crb-rep-xls]");
+      if (bx) bx.onclick = () => {
+        const aoa = [["Repactuação mensal da carteira"], [], ["Mês", "Dia", "Carteira antes", "Carteira depois", "Crescimento", "%", "Parcelas reajustadas", "Parcelas comparadas"]];
+        meses.forEach((m) => aoa.push([m.mes, dt(m.dia), m.antes, m.depois, m.crescimento, (m.pct || 0) / 100, m.reajustadas, m.comparadas]));
+        if (s.repDoc && s.repMes) {
+          aoa.push([], ["Detalhe " + s.repMes], ["Empresa", "Centro de custo", "Carteira antes", "Carteira depois", "Crescimento", "%", "Parcelas reajustadas", "Parcelas comparadas"]);
+          (s.repDoc.centros || []).forEach((c) => aoa.push([(c.empresa && c.empresa.nome) || "", c.cc + " · " + c.nome, c.antes, c.depois, c.crescimento, (c.pct || 0) / 100, c.reajustadas, c.comparadas]));
+        }
+        baixarXlsx("Repactuacao-mensal.xlsx", aoa, [10, 40, 18, 18, 16, 8, 12, 12]);
+      };
+      const br = box.querySelector("[data-crb-rep-refazer]");
+      if (br) br.onclick = () => this.refazerRepact(ehAdm);
+    },
+    async refazerRepact(ehAdm) {
+      const s = this.st;
+      if (s.repRef) return;
+      const msg = "Refazer o batimento da repactuação agora? Lê todos os centros de custo no Sienge (só leitura) e compara com a leitura das 9h10. Só funciona no 1º dia útil do mês.";
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+      if (!ok) return;
+      let primeira = true, erro = "";
+      s.repRef = "Refazendo…"; this.pintarRepact(ehAdm);
+      try {
+        for (let volta = 0; volta < 80; volta++) {
+          const r = await fetch("/api/carteira-repactuacao-refazer" + (primeira ? "?refazer=1" : ""), { method: "POST", headers: { Accept: "application/json" } });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || "Falha ao refazer (" + r.status + ").");
+          primeira = false;
+          if (d.fase === "concluido") break;
+          s.repRef = d.ocupado ? "Aguardando a rodada em andamento…" : "Refazendo… " + d.cc + " de " + d.de;
+          this.pintarRepact(ehAdm);
+          if (d.ocupado) await new Promise((ok2) => setTimeout(ok2, 15000));
+        }
+      } catch (e) { erro = (e && e.message) || "Falha ao refazer."; }
+      s.repRef = ""; s.repDoc = null;
+      try { s.repHist = await lerCfg("contabil/carteira_repact_hist"); } catch (e) {}
+      if (erro) { if (window.showToast) window.showToast(erro, "error"); else alert(erro); }
+      else if (window.showToast) window.showToast("Batimento da repactuação refeito.", "success");
+      this.pintarRepact(ehAdm);
+    },
     async recalcular() {
       const s = this.st;
       if (s.recalc) return;

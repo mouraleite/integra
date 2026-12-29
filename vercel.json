@@ -195,6 +195,14 @@
       "schedule": "10 13 * * *"
     },
     {
+      "path": "/api/carteira-repactuacao",
+      "schedule": "10,40 21 * * *"
+    },
+    {
+      "path": "/api/carteira-repactuacao?seg=1",
+      "schedule": "10 22 * * *"
+    },
+    {
       "path": "/api/compras-dashboard-rotina",
       "schedule": "3 10 * * *"
     },

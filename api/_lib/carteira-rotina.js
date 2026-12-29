@@ -9,6 +9,7 @@
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { todayIsoSP } = require("../../lib/br-calendar");
 const core = require("../../lib/carteira-core");
+const snap = require("./carteira-snap");
 
 const BULK = "https://api.sienge.com.br/mouraleite/public/api/bulk-data/v1/customer-debt-balance";
 const K_EST = "contabil/carteira_estado";
@@ -111,6 +112,9 @@ async function rodar(o) {
         const empresa = (titulos.find((t) => t.company && t.company.name) || {}).company || null;
         A.cc = c.cc; A.nome = c.nome || ((titulos.find((t) => t.costCenter) || {}).costCenter || {}).name || ""; A.empresa = empresa ? { id: empresa.id, nome: empresa.name } : null; A.em = new Date().toISOString();
         await gravar(D, { [PREF + "_novo/" + c.cc]: A });
+        // 29/12/2026: valor de cada parcela em aberto (base do batimento da repactuação). Falha não derruba a rotina.
+        try { await snap.gravar(D, hoje, c.cc, core.parcelasAbertas(titulos)); }
+        catch (eS) { console.warn("[carteira-rotina] snap " + c.cc + ": " + String((eS && eS.message) || eS).slice(0, 160)); }
         est.i++; est.tentativas = 0; est.erro = "";
       } catch (e) {
         est.tentativas = (est.tentativas || 0) + 1;
@@ -144,6 +148,7 @@ async function rodar(o) {
       await gravar(D, valores);
       await D.from("configuracoes").delete().like("chave", PREF + "_novo/%");
       est.fase = "concluido"; est.concluiu = new Date().toISOString(); est.erro = "";
+      try { await snap.limpar(D, hoje); } catch (eL) { console.warn("[carteira-rotina] limpar snap: " + String((eL && eL.message) || eL).slice(0, 160)); }
     }
   } finally {
     est.lockAte = 0;
@@ -201,4 +206,4 @@ async function recalcular(req, res) {
 
 module.exports = handler;
 module.exports.recalcular = recalcular;
-module.exports._t = { rodar, lerTitulos };
+module.exports._t = { rodar, lerTitulos, centrosDeCusto, ler, gravar, cronAutorizado, origem };
