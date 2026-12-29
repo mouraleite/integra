@@ -27543,7 +27543,7 @@ async function baixarHtmlComoPdf(html, nomeArquivo, opts) {
 /** 22/12/2026: como o sinal é pago (texto da proposta). */
 function renegMeioSinalTexto(results) {
   const ps = results && results.sinalForma === "boleto" && Array.isArray(results.sinalParcelas) ? results.sinalParcelas : null;
-  if (!ps || !ps.length) return "pelo QR Code PIX enviado em separado";
+  if (!ps || !ps.length) return "pelo QR Code PIX anexo a esta proposta";
   const nums = ps.map((p) => p.numero ? "nº " + p.numero : (p.vencimento ? "de " + renegIsoBr(p.vencimento) : "")).filter(Boolean);
   return "pelo boleto " + (ps.length > 1 ? "das parcelas vencidas " : "da parcela vencida ") + nums.join(", ").replace(/, ([^,]*)$/, " e $1") + ", enviado em separado";
 }
@@ -27988,7 +27988,39 @@ async function renegMontarPdfAcordo(results, nomeArquivo, pixBytes) {
     const erroPix = renegValidarPdfPix(textoPix, Number(results && results.sinalValue) || 0, await renegContaEsperada());
     if (erroPix) throw new Error(erroPix);
   }
-  return renegCarimbarAcordo(cru, results, "", { imprimirQr: false });
+  // 29/12/2026 (Michelle/Israel): a proposta leva junto as páginas do QR Code PIX (antes o PDF do banco só era
+  // conferido e ficava de fora: a proposta guardada saía sem o PIX). Junta antes do carimbo, para a prova
+  // (hash) valer para o arquivo inteiro.
+  let final = cru;
+  if (pixBytes) {
+    try {
+      const rel = window.RelacionamentoApp;
+      if (!rel || typeof rel._carregarPdfLib !== "function") throw new Error("O editor de PDF não está disponível.");
+      const PDFLib = await rel._carregarPdfLib();
+      const doc = await PDFLib.PDFDocument.load(cru);
+      const pixDoc = await PDFLib.PDFDocument.load(pixBytes instanceof Uint8Array ? pixBytes : new Uint8Array(pixBytes), { ignoreEncryption: true });
+      const pags = await doc.copyPages(pixDoc, pixDoc.getPageIndices());
+      pags.forEach(function(pg) { doc.addPage(pg); });
+      final = new Uint8Array(await doc.save());
+    } catch (e) {
+      throw new Error("Não consegui juntar o PDF do QR Code PIX à proposta: " + ((e && e.message) || e));
+    }
+  }
+  return renegCarimbarAcordo(final, results, "", { imprimirQr: false });
+}
+
+/** 29/12/2026: guarda no Storage o PDF da proposta (com o PIX) e grava o link na proposta (Documentos das etapas). */
+async function renegGuardarPdfProposta(salva, bytes, codigo) {
+  try {
+    const fc = window.firebaseCollections;
+    if (!salva || !salva.id || !bytes || !fc || !fc.ref || !fc.uploadBytes) return;
+    const caminho = "reneg/" + String(salva.id).replace(/[^\w\-]+/g, "_") + "/proposta-" + String(codigo || Date.now()).replace(/[^\w\-]+/g, "_") + ".pdf";
+    const r = fc.ref(window.firebaseStorage, caminho);
+    await fc.uploadBytes(r, new Blob([bytes], { type: "application/pdf" }), { contentType: "application/pdf" });
+    const url = await fc.getDownloadURL(r);
+    await window.DadosCobranca.tabela("reneg_propostas").gravar(salva.id, { propostaPdf: url }, { merge: true });
+    salva.propostaPdf = url;
+  } catch (e) { console.warn("[reneg] PDF da proposta não guardado", e && e.message); }
 }
 
 /**
@@ -28953,6 +28985,7 @@ function generateAgreementPDF() {
     let salva = null;
     try { salva = await renegSalvarProposta(results, { codigo: pack.codigo, reparcelamento: pack.reparcelamento }); }
     catch (e) { alert("O PDF da proposta foi baixado, mas não consegui gravar no banco: " + ((e && e.message) || e)); return; }
+    await renegGuardarPdfProposta(salva, pack.bytes, pack.codigo);
     if (gravadaVale) renegRegistrarOcorrenciaProposta(salva, "aceita");
     renegMontarAvisoProposta(salva, false);
     window.atualizarBotaoReneg();
