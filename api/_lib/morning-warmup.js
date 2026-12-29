@@ -1526,8 +1526,9 @@ async function atualizarPreviaMeta(today) {
   const snaps = tabela("inadimplencia_snapshots");
   const prev = await snaps.obter(today);
   if (!prev || !prev.data_json || !Array.isArray(prev.data_json.companies)) throw new Error("O retrato de hoje ainda não existe.");
-  const bills = await cob().lerBlocosDia(today);
-  if (!Array.isArray(bills) || !bills.length) throw new Error("Os títulos de hoje ainda não foram carregados.");
+  const blocos = await cob().lerBlocosDia(today);
+  const bills = blocos && Array.isArray(blocos.lista) ? blocos.lista : [];
+  if (!bills.length) throw new Error("Os títulos de hoje ainda não foram carregados.");
   const fech = proximoFechamento(today);
   const carteira = await carteiraDoDia(today, fech);
   const novo = { carteira };
