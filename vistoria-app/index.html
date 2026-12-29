@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Moura Leite">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="/vistoria-app/app.css?v=221e9caf9e">
+  <link rel="stylesheet" href="/vistoria-app/app.css?v=6add04bdb4">
   <style>
     :root { --verde: #105436; --verde2: #1b8253; --claro: #e7f6ee; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --fundo: #f4f7f5; --laranja: #d97706; --roxo: #7c3aed; }
     * { box-sizing: border-box; }
@@ -76,7 +76,10 @@
     @keyframes abSobe { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) { #abertura * { animation: none !important; } }
     .carregando { text-align: center; padding: 40px 0; color: var(--suave); }
-    .giro { width: 28px; height: 28px; border: 3px solid var(--claro); border-top-color: var(--verde2); border-radius: 50%; margin: 0 auto 10px; animation: g 0.8s linear infinite; }
+    /* 29/12/2026 (pedido do Israel): carregamento com barrinha verde de progresso no lugar da rodinha. */
+    .giro { position: relative; width: 220px; max-width: 70%; height: 10px; border: 0; border-radius: 999px; background: #e2e8f0; margin: 0 auto 12px; overflow: hidden; animation: none; transform: none; }
+    .giro::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5%; border-radius: 999px; background: linear-gradient(90deg, #16a34a, #105436); animation: giroProg 40s cubic-bezier(.08,.75,.3,1) forwards; }
+    @keyframes giroProg { from { width: 5%; } to { width: 92%; } }
     @keyframes g { to { transform: rotate(360deg); } }
   </style>
 </head>

@@ -20,7 +20,10 @@ main { padding: 14px 16px 40px; max-width: 640px; margin: 0 auto; }
 .sub { color: var(--suave); font-size: .82rem; }
 .erro { background: #fef2f2; color: var(--vermelho); border-radius: 10px; padding: 10px 12px; font-size: .88rem; margin: 10px 0; }
 .ok { background: var(--claro); color: var(--verde); border-radius: 10px; padding: 10px 12px; font-size: .88rem; margin: 10px 0; }
-.giro { width: 30px; height: 30px; margin: 24px auto; border: 3px solid #d1e7da; border-top-color: var(--verde2); border-radius: 50%; animation: gira .8s linear infinite; }
+/* 29/12/2026: barrinha verde de progresso no lugar da rodinha */
+.giro { position: relative; width: 220px; max-width: 70%; height: 10px; border: 0; border-radius: 999px; background: #e2e8f0; margin: 24px auto; overflow: hidden; animation: none; transform: none; }
+.giro::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5%; border-radius: 999px; background: linear-gradient(90deg, #16a34a, #105436); animation: giroProg 40s cubic-bezier(.08,.75,.3,1) forwards; }
+@keyframes giroProg { from { width: 5%; } to { width: 92%; } }
 @keyframes gira { to { transform: rotate(360deg); } }
 
 /* entrada */
