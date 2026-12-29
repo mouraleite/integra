@@ -590,7 +590,7 @@
           <div class="fn-campo is-larga"><span>E-mail</span>${k.email && k.email !== "N/D" ? `<div class="fn-lin"><b class="is-q">${esc(k.email)}</b>${copiar(k.email, "Copiar e-mail")}</div>` : `<b class="is-q">—</b>`}</div>`, "contato")}
         ${sec("user", "Pessoal", `<div class="fn-campo"><span>CPF/CNPJ</span>${k.cpf ? `<div class="fn-lin"><b class="is-q">${esc(k.cpf)}</b>${copiar(k.cpfDig, "Copiar só os números")}</div>` : `<b class="is-q">—</b>`}</div>${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
         ${sec("home", "Endereço", `${this.htmlEndereco(k.endereco, q)}
-          <div class="fn-campo is-larga fn-end-acoes">${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`, "endereco")}
+          <div class="fn-campo is-larga fn-end-acoes">${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div>`, "endereco")}
         ${sec("users", "Cônjuge e representante legal", pessoa("Cônjuge", k.conjugeCampos, k.conjuge) + pessoa("Representante legal", k.representanteCampos, k.representante), "conjuge")}
       </div>`;
     },
