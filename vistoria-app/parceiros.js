@@ -1099,7 +1099,7 @@
     const et = o.etapas || [];
     const feitas = et.filter((e) => e.sit === "ok").length;
     const etapas = et.length ? `<div class="pc-et-tit"><b>Etapas da obra</b><span>${int(feitas)} de ${int(et.length)} concluídas</span></div>
-      <ul class="pc-ets">${et.map((e) => `<li class="${e.sit}"><i>${e.sit === "ok" ? "✓" : ""}</i><span class="pc-et-n">${esc(e.nome)}</span>
+      <ul class="pc-ets">${et.map((e) => `<li class="${e.sit}"><i${e.sit === "and" ? ` style="--p:${Math.max(4, Math.min(100, Number(e.pct) || 0))}%"` : ""}>${e.sit === "ok" ? "✓" : ""}</i><span class="pc-et-n">${esc(e.nome)}</span>
         <em>${e.sit === "ok" ? "Concluída" : e.sit === "and" ? String(e.pct).replace(".", ",") + "%" : "A iniciar"}</em>
         ${e.sit === "and" ? `<span class="pc-et-bar"><b style="width:${e.pct}%"></b></span>` : ""}</li>`).join("")}</ul>`
       : `<p class="pc-nota">Detalhe por etapa ainda não disponível para esta obra.</p>`;

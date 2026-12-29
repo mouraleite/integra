@@ -2776,3 +2776,6 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-dc2-sub { margin: 14px 0 6px; font-size: .72rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; }
 .pc-dc2-espera .pc-dc2 { opacity: .6; background: #f8fafc; }
 .pc-dc2-espera .pc-dc2-ic { background: #e2e8f0; color: #94a3b8; }
+
+/* 29/12/2026 (pedido do Israel): bolinha da etapa em andamento preenchida no percentual da etapa */
+.pc-ets li.and i { background: conic-gradient(#1b8253 0 var(--p, 50%), #e7f0eb var(--p, 50%) 100%); }
