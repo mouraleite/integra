@@ -482,6 +482,29 @@ async function mensagemWhats(templateId, variaveis) {
   }
 }
 
+/* 29/12/2026: template de WhatsApp da suspensão achado pelo nome ("suspens") e variáveis pelo nome do código. */
+const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+async function whatsSuspensao() {
+  if (!_whatsTplCache || Date.now() - _whatsTplCache.em > 10 * 60 * 1000) {
+    _whatsTplCache = { em: Date.now(), lista: await wesendWhats.templates() };
+  }
+  return (_whatsTplCache.lista || []).find((x) => /suspens/.test(semAcento(x.template))) || null;
+}
+function mapaPadraoWhats(codigos) {
+  const m = {};
+  (codigos || []).forEach((cod) => {
+    const n = semAcento(cod).replace(/[^a-z]/g, "");
+    m[cod] = /loteamento|empreendimento|emp$/.test(n) && n !== "emp" ? "empreendimento"
+      : /lote|unidade/.test(n) ? "unidade"
+      : /prazo/.test(n) ? "prazo_dias"
+      : /cidade/.test(n) ? "cidade"
+      : /titulo/.test(n) ? "titulo"
+      : /primeiro/.test(n) ? "primeiro_nome"
+      : /nome|cliente/.test(n) ? "nome" : "";
+  });
+  return m;
+}
+
 /* Depois do e-mail da WeSend com a NEX: o mesmo PDF vai por WhatsApp. Nunca derruba o e-mail (que já saiu):
    devolve o objeto "whats" do registro do envio, com status enviado | sem-celular | cota | erro. */
 async function enviarWhatsNex(o) {
@@ -489,6 +512,12 @@ async function enviarWhatsNex(o) {
   const w = { id: o.envioId + "_wa", templateId: String(t.wesendWhatsTemplate || ""), status: "", emitidoEm: "", telefone: "" };
   try {
     if (!wesendWhats.configurada()) throw new Error("WeSend WhatsApp não configurada na Vercel.");
+    // 29/12/2026: suspensão sem WhatsApp escolhido: usa o template da WeSend com "suspens" no nome.
+    let mapaAuto = null;
+    if (!w.templateId && gatilhoDe(t) === "suspensao") {
+      const sug = await whatsSuspensao();
+      if (sug) { w.templateId = String(sug.templateId); mapaAuto = mapaPadraoWhats(sug.variaveis); }
+    }
     if (!w.templateId) throw new Error("Escolha o template de WhatsApp no template da Central.");
     w.telefone = await celularDoCliente(o.customerId);
     if (!w.telefone) { w.status = "sem-celular"; w.erro = "Cliente sem celular válido no cadastro."; return w; }
@@ -499,7 +528,7 @@ async function enviarWhatsNex(o) {
       wesendCota.avisar("whatsapp", "esgotada", vaga.usados, vaga.limite).catch(() => {});
       return w;
     }
-    const mapa = t.wesendWhatsVars && typeof t.wesendWhatsVars === "object" ? t.wesendWhatsVars : {};
+    const mapa = mapaAuto || (t.wesendWhatsVars && typeof t.wesendWhatsVars === "object" ? t.wesendWhatsVars : {});
     const variaveis = {};
     Object.keys(mapa).forEach((codigo) => { variaveis[codigo] = o.v[mapa[codigo]] != null ? o.v[mapa[codigo]] : ""; });
     try {

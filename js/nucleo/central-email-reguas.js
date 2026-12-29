@@ -57,6 +57,8 @@
 .crg-res span { display:flex; gap:6px; align-items:center; font-size:.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
 .crg-res strong { display:block; font-size:1.5rem; color:#0f172a; margin-top:4px; }
 .crg-res small { color:#64748b; font-size:.76rem; }
+.crg-grupo td { background:#f5f3ff; color:#4c1d95; font-size:.8rem; padding:8px 12px !important; }
+.crg-grupo small { color:#6b7280; font-weight:400; margin-left:6px; }
 .crg-card { border:1px solid #e2e8f0; border-radius:14px; background:#fff; margin-bottom:18px; overflow:hidden; }
 .crg-cab { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap; }
 .crg-cab h3 { margin:0; font-size:1.02rem; display:flex; gap:8px; align-items:center; }
@@ -187,7 +189,7 @@
         return `<button type="button" role="switch" aria-checked="${t.ativo ? "true" : "false"}" class="cem-switch${t.ativo ? " is-on" : ""}" onclick="CentralEmailApp.alternarAtivo('${esc(t.id)}')"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">${t.ativo ? "Ligada" : "Desligada"}</span></button>`;
       };
       const freq = (t) => (app.ehSuspensao(t) || (app.ehCec && app.ehCec(t)) || (app.ehEvento && app.ehEvento(t)) ? "No evento" : app.frequenciaDe(t) === "unico" ? "Único" : app.intervaloDe(t) > 1 ? "A cada " + app.intervaloDe(t) + " dias" : "Recorrente");
-      const linhas = lista.map((t) => `<tr id="crg-l-${esc(t.id)}" class="${estado(t) === "desligado" ? "cem-desligada" : ""}">
+      const linha = (t) => `<tr id="crg-l-${esc(t.id)}" class="${estado(t) === "desligado" ? "cem-desligada" : ""}">
         <td class="crg-nome"><strong>${esc(t.nome)}</strong>${t.criadoPorNome ? `<small>Criado por ${esc(t.criadoPorNome)}</small>` : ""}</td>
         <td><b>${esc(this.rotuloQuando(app, t))}</b></td>
         <td class="crg-pub cem-quebra" title="${esc(this.publicoTxt(app, t))}">${esc(this.publicoTxt(app, t))}</td>
@@ -200,7 +202,19 @@
           <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           ${admin && t.status === "aprovado" && !app.ehSuspensao(t) && !(app.ehCec && app.ehCec(t)) ? `<button type="button" class="tvig-ico" title="${app.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora"}" onclick="CentralEmailApp.forcarEnvio('${esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
           ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}
-        </td></tr>`).join("");
+        </td></tr>`;
+      // 29/12/2026: em Eventos, a NEX (CEC) e a suspensão por cláusula aparecem como comunicações separadas.
+      let linhas;
+      if (r.id === "eventos") {
+        const ehCec = (t) => !!(app.ehCec && app.ehCec(t));
+        const grupos = [
+          { nome: "Cancelamento pela NEX (CEC)", dica: "Sai ao clicar em Gerar CEC na ficha, com a CEC anexa.", l: lista.filter(ehCec) },
+          { nome: "Suspensão por cláusula suspensiva", dica: "Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa.", l: lista.filter((t) => app.ehSuspensao(t)) },
+          { nome: "Outros eventos e campanhas", dica: "", l: lista.filter((t) => !ehCec(t) && !app.ehSuspensao(t)) }
+        ];
+        linhas = grupos.map((g) => `<tr class="crg-grupo"><td colspan="9"><b>${esc(g.nome)}</b>${g.dica ? ` <small>${esc(g.dica)}</small>` : ""}</td></tr>`
+          + (g.l.length ? g.l.map(linha).join("") : `<tr><td colspan="9" class="crg-sem">Nenhum aviso.</td></tr>`)).join("");
+      } else linhas = lista.map(linha).join("");
       return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">
         <colgroup><col style="width:22%"><col style="width:124px"><col><col style="width:110px"><col style="width:170px"><col style="width:130px"><col style="width:160px"><col style="width:84px"><col style="width:110px"></colgroup>
         <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th class="is-center">Aprovação</th><th class="is-center">Régua</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>

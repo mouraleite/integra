@@ -658,7 +658,8 @@ const CentralEmailApp = {
         anexarBoletoValido: !!(t && t.anexarBoletoValido) && this.publicoDe(t).situacao === "inadimplentes",
         gerarBoleto: !!(t && t.gerarBoleto) && this.publicoDe(t).situacao === "inadimplentes",
         boletoDiasUteis: this.boletoDiasDe(t),
-        wesendWhats: !!(t && t.wesend && t.anexarNex && t.wesendWhats) && this.publicoDe(t).situacao === "inadimplentes",
+        // 29/12/2026: cartas (CEC e suspensão) vão com a própria carta anexa, sem a NEX: o WhatsApp vale também nelas.
+        wesendWhats: !!(t && t.wesend && (t.anexarNex || this.ehGatilhoCarta(t.gatilho)) && t.wesendWhats) && this.publicoDe(t).situacao === "inadimplentes",
         wesendWhatsTemplate: String((t && t.wesendWhatsTemplate) || ""),
         wesendWhatsTemplateNome: String((t && t.wesendWhatsTemplateNome) || ""),
         wesendWhatsVars: (t && t.wesendWhatsVars && typeof t.wesendWhatsVars === "object") ? t.wesendWhatsVars : {},
@@ -1297,7 +1298,7 @@ const CentralEmailApp = {
 
   trocarWhats() {
     const nex = !!(document.getElementById("cem-wesend") || {}).checked
-      && (!!(document.getElementById("cem-nex") || {}).checked || this.gatilhoForm() === "cec");
+      && (!!(document.getElementById("cem-nex") || {}).checked || this.ehGatilhoCarta(this.gatilhoForm()));
     const wrap = document.getElementById("cem-whats-wrap");
     if (wrap) wrap.hidden = !nex;
     const dica = document.getElementById("cem-whats-dica");
@@ -1325,6 +1326,11 @@ const CentralEmailApp = {
       }
     }
     const lista = this.whatsEd.templates;
+    // 29/12/2026: template de suspensão sem WhatsApp escolhido: já vem o da WeSend com "suspens" no nome.
+    if (!this.whatsEd.templateId && this.gatilhoForm() === "suspensao") {
+      const sug = lista.find((t) => /suspens/.test(this.norm(t.template)));
+      if (sug) this.whatsEd.templateId = String(sug.templateId);
+    }
     const atualT = lista.find((t) => String(t.templateId) === String(this.whatsEd.templateId));
     if (atualT) this.whatsEd.templateNome = atualT.template;
     sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.templateId)}"${String(t.templateId) === String(this.whatsEd.templateId) ? " selected" : ""}>${this.esc(t.template)}${t.temAnexo ? "" : " (sem anexo)"}</option>`).join("");
@@ -4060,7 +4066,7 @@ const CentralEmailApp = {
       boletoDiasUteis: Math.round(Number((document.getElementById("cem-bol-dias") || {}).value)) || 3,
       // WhatsApp da WeSend (só com WeSend + NEX).
       wesendWhats: inad && (susp || !!(document.getElementById("cem-wesend") || {}).checked)
-        && (!!(document.getElementById("cem-nex") || {}).checked || gatilho === "cec")
+        && (!!(document.getElementById("cem-nex") || {}).checked || this.ehGatilhoCarta(gatilho))
         && !!(document.getElementById("cem-whats") || {}).checked,
       wesendWhatsTemplate: String((this.whatsEd && this.whatsEd.templateId) || ""),
       wesendWhatsTemplateNome: String((this.whatsEd && this.whatsEd.templateNome) || ""),
