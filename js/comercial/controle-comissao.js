@@ -598,7 +598,7 @@ const ControleComissaoApp = {
           try { parcelas[t] = ((await SiengeApiService.getBillInstallments(t)) || []).map(CB.parcelaSienge); } catch (e) { parcelas[t] = null; }
           if (typeof window.siengeFetchWithRetry === "function") {
             try {
-              const bill = await window.siengeFetchWithRetry("/accounts-receivable/receivable-bills/" + encodeURIComponent(t), 1);
+              const bill = await window.siengeFetchWithRetry("/accounts-receivable/receivable-bills/" + encodeURIComponent(t), 3);
               const bb = (bill && bill.results && bill.results[0]) || bill || {};
               const id = bb.customerId || (bb.customer && bb.customer.id) || (Array.isArray(bb.customers) && bb.customers[0] && (bb.customers[0].id || bb.customers[0].customerId));
               if (id) titular[t] = String(id);
@@ -608,9 +608,21 @@ const ControleComissaoApp = {
         }
       };
       await Promise.all([1, 2, 3, 4, 5].map(trabalhador));
+      // Sem resposta do Sienge: usa o CPF do pagador do relatório detalhado da Webro (se houver esse CPF no cadastro).
+      const cpfsW = [...new Set(baixas.filter((b) => b.est && !titular[String(b.est.receivable_bill_id || "")])
+        .map((b) => String((webroDe(b.contrato)[0] || {}).cpfPagador || "").replace(/\D/g, "")).filter((x) => x.length >= 11))];
+      const porCpf = {};
+      for (let i = 0; i < cpfsW.length; i += 200) {
+        const r = await window.sb.from("sienge_customers").select("id, cpf, cnpj").or(cpfsW.slice(i, i + 200).map((c) => (c.length > 11 ? "cnpj.eq." : "cpf.eq.") + c).join(","));
+        ((r && r.data) || []).forEach((c) => { porCpf[String(c.cpf || c.cnpj || "").replace(/\D/g, "")] = String(c.id); });
+      }
       baixas.forEach((b) => {
         const t = b.est && String(b.est.receivable_bill_id || "");
-        if (t && titular[t] && titular[t] !== String(b.est.customer_id || "")) { b.est = Object.assign({}, b.est, { customer_id: titular[t] }); b.trocouCliente = true; }
+        if (!t) return;
+        let id = titular[t], fonte = id ? "Sienge (titular do título)" : "";
+        if (!id) { const c = String((webroDe(b.contrato)[0] || {}).cpfPagador || "").replace(/\D/g, ""); if (porCpf[c]) { id = porCpf[c]; fonte = "CPF do pagador na Webro"; } }
+        b.fonteCliente = fonte || "cadastro de estoque (não conferido)";
+        if (id && id !== String(b.est.customer_id || "")) { b.est = Object.assign({}, b.est, { customer_id: id }); b.trocouCliente = true; }
       });
       const idsCli = [...new Set(baixas.map((b) => b.est && b.est.customer_id).filter(Boolean).map(String))];
       const clientes = {};
@@ -634,7 +646,7 @@ const ControleComissaoApp = {
           "Titulo": e ? Number(e.receivable_bill_id) || e.receivable_bill_id : "", "CPF": cli.cpf || cli.cnpj || "", "Nome": cli.name || "",
           "Endereço": end.streetName || end.street || "", "Numero": end.number || "", "Bairro": end.neighborhood || "", "Complemento": end.complement || "",
           "CEP": end.zipCode || "", "Cidade": end.city || end.cityName || "", "UF": end.state || "", "Empreendimento": e ? e.enterprise_name || "" : "",
-          "Lote": e ? e.name || "" : "", "Tipo na Webro": b.tipo || "", "Comissão Moura no CV": r.comissaoCv == null ? "" : r.comissaoCv,
+          "Lote": e ? e.name || "" : "", "Cliente conferido por": e ? b.fonteCliente || "" : "", "Tipo na Webro": b.tipo || "", "Comissão Moura no CV": r.comissaoCv == null ? "" : r.comissaoCv,
           "Parcela compatível": r.parcelaComissao ? "Comissão parcela " + (r.parcelaComissao.parcela || "?") + " (Webro)" : pc ? "Parcela " + (pc.numero || "?") + (pc.vencimento ? " · venc. " + pc.vencimento.split("-").reverse().join("/") : "") + (pc.aberta ? " · em aberto" : " · paga") : "",
           "Comissão validada": r.validada,
           "Conclusão": (b.alterado ? "Contrato alterado no Sienge (hoje " + b.alterado + "): título achado pela unidade. " : "") + r.conclusao + (r.aviso ? ". " + r.aviso : "")
