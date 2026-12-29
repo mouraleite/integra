@@ -126,7 +126,11 @@
         <h3 style="margin:0;color:#105436">🎯 Meta de inadimplência 2026</h3>
         <small style="color:#64748b">${ult ? `${esc(rotMes(ult.mes))}${ult.parcial ? " (até hoje)" : ""}: valor ${chip(ult.valor, Lc.valor)} · contratos ${chip(ult.contratos, Lc.contratos)}` : ""}</small>
       </div>
-      ${pr ? "" : `<p style="color:#b45309;font-size:.85rem;margin:6px 0 0">A prévia do próximo fechamento aparece depois do retrato das 7h.</p>`}
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px">
+        ${pr ? `<small style="color:#64748b">Prévia calculada em ${esc(dataBr(String(pr.em || "").slice(0, 10)))} ${esc(String(pr.em || "").slice(11, 16))} UTC</small>` : `<small style="color:#b45309">A prévia do próximo fechamento ainda não foi calculada hoje.</small>`}
+        <button type="button" class="btn btn-secondary" id="dm26-atualizar" style="height:30px;padding:0 12px;font-size:.8rem"${est.atualizando ? " disabled" : ""}>${est.atualizando ? "Calculando… (até 1 min)" : "Atualizar prévia agora"}</button>
+        ${est.msg ? `<small style="color:${est.msgErro ? "#b91c1c" : "#1b8253"}">${esc(est.msg)}</small>` : ""}
+      </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;margin-top:12px">
         <div><div style="font-weight:700;margin-bottom:4px">Valor em atraso 31+ ÷ carteira (%)</div>${graf("valor", "Valor em atraso 31+")}</div>
         <div><div style="font-weight:700;margin-bottom:4px">Contratos com 31+ dias ÷ contratos ativos (%)</div>${graf("contratos", "Contratos 31+")}</div>
@@ -139,10 +143,27 @@
     const root = document.getElementById("inadimplencia-meta2026-root");
     if (!root) return;
     root.innerHTML = html();
+    const bt = document.getElementById("dm26-atualizar");
+    if (bt) bt.addEventListener("click", atualizar);
     root.querySelectorAll("[data-dm26]").forEach((g) => {
       g.addEventListener("click", () => { const m = g.getAttribute("data-dm26"); const grupo = (x) => (x.indexOf("proj") === 0 ? "proj" : x);
         est.sel = grupo(est.sel) === grupo(m) ? "" : m; pintar(); });
     });
+  }
+
+  async function atualizar() {
+    if (est.atualizando) return;
+    est.atualizando = true; est.msg = ""; est.msgErro = false; pintar();
+    try {
+      const r = await fetch("/api/meta-previa", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.erro || ("Erro " + r.status));
+      est.msg = "Prévia atualizada.";
+      est.atualizando = false;
+      await render(true);
+      return;
+    } catch (e) { est.msg = (e && e.message) || String(e); est.msgErro = true; }
+    est.atualizando = false; pintar();
   }
 
   async function render(forcar) {

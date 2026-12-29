@@ -1518,6 +1518,27 @@ async function salvarSnapshotCobranca(today, bills) {
   return lista.length + " títulos";
 }
 
+/**
+ * 29/12/2026: refaz só a prévia da Meta 2026 (carteira, meta do dia e projeção) no retrato de hoje, com os títulos
+ * já carregados no cache do dia. Não mexe nos números do dashboard nem dispara outras rotinas.
+ */
+async function atualizarPreviaMeta(today) {
+  const snaps = tabela("inadimplencia_snapshots");
+  const prev = await snaps.obter(today);
+  if (!prev || !prev.data_json || !Array.isArray(prev.data_json.companies)) throw new Error("O retrato de hoje ainda não existe.");
+  const bills = await cob().lerBlocosDia(today);
+  if (!Array.isArray(bills) || !bills.length) throw new Error("Os títulos de hoje ainda não foram carregados.");
+  const fech = proximoFechamento(today);
+  const carteira = await carteiraDoDia(today, fech);
+  const novo = { carteira };
+  novo.meta2026 = await metaInadDoDia(today, { is_month_close: !!prev.is_month_close, data_json: prev.data_json }, carteira);
+  novo.projecao = await projecaoMetaDoDia(today, fech, bills, carteira, novo.meta2026);
+  const extra = Object.assign({}, (prev.extra && typeof prev.extra === "object") ? prev.extra : {}, novo);
+  await snaps.gravar(today, { extra }, { merge: true });
+  const B = novo.projecao.cenarios.base;
+  return { titulos: bills.length, fech, base: { valor: B.valor.pct, contratos: B.contratos.pct } };
+}
+
 function buildDefaulterQuery(cId, today, extraParams, billTypeParams) {
   return `${SIENGE_BULK_BASE}/bulk-data/v1/defaulters-receivable-bills?companyId=${cId}`
     + `&dueDateLimit=${today}&documentsId=CT&correctionDate=${today}`
@@ -2905,4 +2926,4 @@ async function handler(req, res) {
 handler.runDistratoFollowup = runDistratoFollowup;
 module.exports = handler;
 module.exports._risco = { runRiscoCancelamento };
-module.exports._meta = { projecaoMetaDoDia, proximoFechamento };
+module.exports._meta = { projecaoMetaDoDia, proximoFechamento, atualizarPreviaMeta };

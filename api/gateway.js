@@ -143,6 +143,7 @@ const rotas = {
   "rotinas-saude": require("./_lib/rotinas-saude"),
   // 23/12/2026: respostas dos parceiros aos e-mails de relatório (pop-up do administrador principal).
   "parceiro-respostas": require("./_lib/parceiro-respostas"),
+  "meta-previa": require("./_lib/meta-previa"),
   // 23/12/2026: rotas de lucro entre empresas do grupo (Contábil › Operações intercompany), só administrador.
   "intercompany-rotas": require("./_lib/intercompany-rotas"),
   // 23/12/2026: sugestão do de-para do parceiro pelos lançamentos contábeis do Sienge (só leitura lá).
@@ -172,7 +173,7 @@ function bearerCron(req) {
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia", "parceiros-anotacoes"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "meta-previa", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia", "parceiros-anotacoes"
 ]);
 
 module.exports.config = {
