@@ -207,6 +207,10 @@
       "schedule": "20 11-21 * * 1-5"
     },
     {
+      "path": "/api/distrato-cnd",
+      "schedule": "40 20 * * 1-5"
+    },
+    {
       "path": "/api/compras-dashboard-rotina",
       "schedule": "3 10 * * *"
     },

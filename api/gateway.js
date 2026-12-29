@@ -104,6 +104,7 @@ const rotas = {
   "carteira-recalcular": require("./_lib/carteira-rotina").recalcular,
   "carteira-repactuacao": require("./_lib/carteira-repactuacao"),
   "webro-diagnostico": require("./_lib/webro-diagnostico"),
+  "distrato-cnd": require("./_lib/distrato-cnd"),
   "carteira-repactuacao-refazer": require("./_lib/carteira-repactuacao").refazer,
   // Estimativa de repasse aos parceiros: rotina (cron, CRON_SECRET) e consulta/rodar pelo administrador (login).
   "repasse-estimativa-rotina": require("./_lib/repasse-estimativa"),
