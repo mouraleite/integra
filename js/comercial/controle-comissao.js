@@ -560,10 +560,13 @@ const ControleComissaoApp = {
       // Contrato aditado: o número muda no Sienge e a Webro fica com o antigo. Acha o título pela unidade do relatório
       // detalhado da Webro (idExterno = número do contrato sem o prefixo).
       const faltam = baixas.filter((b) => !b.est);
+      // Relatório detalhado da Webro: acha contrato alterado e as parcelas da comissão parcelada.
+      const rrW = await window.sb.from("configuracoes").select("valor").eq("chave", "config/webro_relatorio_detalhado").maybeSingle();
+      const detW = (rrW && rrW.data && rrW.data.valor && rrW.data.valor.linhas) || [];
+      const webroDe = (contrato) => { const id = String(contrato || "").replace(/^CVMOURALEI/, ""); return detW.filter((l) => l && String(l.idExterno || "") === id); };
       if (faltam.length) {
         passo("Procurando " + faltam.length + " contrato(s) alterado(s) pela unidade…");
-        const rr = await window.sb.from("configuracoes").select("valor").eq("chave", "config/webro_relatorio_detalhado").maybeSingle();
-        const det = (rr && rr.data && rr.data.valor && rr.data.valor.linhas) || [];
+        const det = detW;
         const porId = {};
         det.forEach((l) => { if (l && l.idExterno && !porId[l.idExterno]) porId[l.idExterno] = l; });
         const porEmp = {};
@@ -622,7 +625,8 @@ const ControleComissaoApp = {
         const cand = e ? cvs.filter((c) => CB.mesmoNome(c.pagador, cli.name) && CB.mesmaUnidade(c.unidade, e.name)) : [];
         const cv = cand.find((c) => !c.cancelada) || cand[0] || null;
         const p = e ? parcelas[String(e.receivable_bill_id)] : null;
-        const r = CB.classificarBaixa(b, { achado: !!e, parcelas: p || [], cv });
+        const cvM = cv ? Object.assign({}, cv, { programacao: (cv.programacao || []).filter((x) => this.isMouraNome(x && x.beneficiario)) }) : null;
+        const r = CB.classificarBaixa(b, { achado: !!e, parcelas: p || [], cv: cvM, webro: webroDe(b.contrato) });
         if (e && p === null) { r.validada = "Verificar"; r.conclusao = "Não consegui ler as parcelas do título no Sienge. " + r.conclusao; }
         const pc = r.parcela;
         return {
@@ -631,7 +635,7 @@ const ControleComissaoApp = {
           "Endereço": end.streetName || end.street || "", "Numero": end.number || "", "Bairro": end.neighborhood || "", "Complemento": end.complement || "",
           "CEP": end.zipCode || "", "Cidade": end.city || end.cityName || "", "UF": end.state || "", "Empreendimento": e ? e.enterprise_name || "" : "",
           "Lote": e ? e.name || "" : "", "Tipo na Webro": b.tipo || "", "Comissão Moura no CV": r.comissaoCv == null ? "" : r.comissaoCv,
-          "Parcela compatível": pc ? "Parcela " + (pc.numero || "?") + (pc.vencimento ? " · venc. " + pc.vencimento.split("-").reverse().join("/") : "") + (pc.aberta ? " · em aberto" : " · paga") : "",
+          "Parcela compatível": r.parcelaComissao ? "Comissão parcela " + (r.parcelaComissao.parcela || "?") + " (Webro)" : pc ? "Parcela " + (pc.numero || "?") + (pc.vencimento ? " · venc. " + pc.vencimento.split("-").reverse().join("/") : "") + (pc.aberta ? " · em aberto" : " · paga") : "",
           "Comissão validada": r.validada,
           "Conclusão": (b.alterado ? "Contrato alterado no Sienge (hoje " + b.alterado + "): título achado pela unidade. " : "") + r.conclusao + (r.aviso ? ". " + r.aviso : "")
         };

@@ -49,3 +49,12 @@ test("parcela do Sienge: saldo zero é paga, saldo positivo é aberta", () => {
   assert.strictEqual(numero("2.716,11"), 2716.11);
   assert.ok(mesmaUnidade("BLOCO 01 - A14-319", "A14-319"));
 });
+
+test("comissão parcelada: cruza com as parcelas da comissão na Webro", () => {
+  const webro = [{ parcela: "1", comissao: "158.96" }, { parcela: "2", comissao: "158.76" }, { parcela: "3", comissao: "158.76" },
+    { parcela: "4", comissao: "158.76" }, { parcela: "4", comissao: "357.21", vencimento: "2026-12-10", pagamento: "2026-12-01" }];
+  const r = classificarBaixa({ valor: 357.21, data: "2026-12-28", tipo: "COM" }, { achado: true, parcelas: [], cv: { mouraValor: 992.25, programacao: [] }, webro });
+  assert.strictEqual(r.validada, "Sim");
+  assert.match(r.conclusao, /Comissão parcelada: parcela 4/);
+  assert.match(r.conclusao, /confere/);
+});

@@ -70,7 +70,12 @@
     const dBr = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
     const cv = c.cv || null;
     const alvo = cv ? [r2(cv.mouraValor)].concat((cv.programacao || []).map((p) => r2(p && p.valor))).filter((x) => x > 0) : [];
-    const comissao = alvo.some((a) => perto(a, v));
+    // 29/12/2026 (Israel): comissão parcelada. Cruza com as parcelas da comissão no relatório detalhado da Webro
+    // (ctx.webro: [{ parcela, comissao, vencimento, pagamento }]) e confere a soma delas com a comissão do CV.
+    const wb = (Array.isArray(c.webro) ? c.webro : []).filter((w) => w && Number(w.comissao) > 0);
+    const wParc = wb.find((w) => perto(w.comissao, v));
+    const somaW = r2(wb.reduce((t, w) => t + Number(w.comissao || 0), 0));
+    const comissao = alvo.some((a) => perto(a, v)) || !!wParc;
     const parcelas = Array.isArray(c.parcelas) ? c.parcelas : [];
     const bate = (p) => (p.valores || []).some((x) => Number(x) > 0 && perto(x, v));
     const aberta = parcelas.find((p) => p.aberta && bate(p));
@@ -79,6 +84,11 @@
     let validada, conclusao;
     if (!c.achado) { validada = "Verificar"; conclusao = "Contrato não encontrado no Integra (título não localizado)"; }
     else if (comissao && aberta) { validada = "Verificar"; conclusao = "Valor igual à comissão do CV e à " + nomeP(aberta) + " em aberto"; }
+    else if (comissao && wParc && !alvo.some((a) => perto(a, v))) {
+      validada = "Sim";
+      conclusao = "Comissão parcelada: parcela " + (wParc.parcela || "?") + " da comissão na Webro" + (wParc.vencimento ? " (venc. " + dBr(wParc.vencimento) + (wParc.pagamento ? ", paga em " + dBr(wParc.pagamento) : "") + ")" : "")
+        + (cv ? " · " + wb.length + " parcela(s) somam " + br(somaW) + " de " + br(cv.mouraValor) + " no CV" + (Math.abs(somaW - r2(cv.mouraValor)) <= 1 ? " (confere)" : "") : "");
+    }
     else if (comissao) { validada = "Sim"; conclusao = "Comissão: bate com a comissão da Moura Leite no CV" + (cv && cv.cancelada ? " (contrato cancelado no CV)" : ""); }
     else if (aberta) { validada = "Não"; conclusao = "Parcela do cliente a baixar: " + nomeP(aberta) + " em aberto no contas a receber"; }
     else if (baixada) { validada = "Não"; conclusao = "Parcela do cliente já baixada: " + nomeP(baixada); }
@@ -88,7 +98,7 @@
     let aviso = "";
     if (validada === "Não" && tipo === "COM") aviso = "A Webro marcou como comissão (COM), mas é parcela do cliente";
     else if (validada === "Sim" && tipo !== "COM") aviso = "A Webro não marcou como comissão, mas o valor é a comissão";
-    return { validada, conclusao, aviso, comissaoCv: cv ? r2(cv.mouraValor) : null, parcela: aberta || baixada || null };
+    return { validada, conclusao, aviso, comissaoCv: cv ? r2(cv.mouraValor) : null, parcela: aberta || baixada || null, parcelaComissao: wParc || null };
   }
 
   const api = { classificarBaixa, parcelaSienge, mesmoNome, mesmaUnidade, isoData, numero, TOL };
