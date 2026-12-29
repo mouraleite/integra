@@ -85,9 +85,12 @@
     if (!c.achado) { validada = "Verificar"; conclusao = "Contrato não encontrado no Integra (título não localizado)"; }
     else if (comissao && aberta) { validada = "Verificar"; conclusao = "Valor igual à comissão do CV e à " + nomeP(aberta) + " em aberto"; }
     else if (comissao && wParc && !alvo.some((a) => perto(a, v))) {
-      validada = "Sim";
-      conclusao = "Comissão parcelada: parcela " + (wParc.parcela || "?") + " da comissão na Webro" + (wParc.vencimento ? " (venc. " + dBr(wParc.vencimento) + (wParc.pagamento ? ", paga em " + dBr(wParc.pagamento) : "") + ")" : "")
-        + (cv ? " · " + wb.length + " parcela(s) somam " + br(somaW) + " de " + br(cv.mouraValor) + " no CV" + (Math.abs(somaW - r2(cv.mouraValor)) <= 1 ? " (confere)" : "") : "");
+      // 29/12/2026 (Israel, título 18440): só afirma quando a soma das parcelas da Webro confere com a comissão do CV;
+      // senão é inconclusivo: "Provável comissão, conferir".
+      const confere = !!cv && Math.abs(somaW - r2(cv.mouraValor)) <= 1;
+      validada = confere ? "Sim" : "Verificar";
+      conclusao = (confere ? "" : "Provável comissão, conferir: ") + "Comissão parcelada: parcela " + (wParc.parcela || "?") + " da comissão na Webro" + (wParc.vencimento ? " (venc. " + dBr(wParc.vencimento) + (wParc.pagamento ? ", paga em " + dBr(wParc.pagamento) : "") + ")" : "")
+        + (cv ? " · " + wb.length + " parcela(s) somam " + br(somaW) + " de " + br(cv.mouraValor) + " no CV" + (confere ? " (confere)" : " (não confere)") : " · sem comissão da Moura Leite no CV para comparar");
     }
     else if (comissao) { validada = "Sim"; conclusao = "Comissão: bate com a comissão da Moura Leite no CV" + (cv && cv.cancelada ? " (contrato cancelado no CV)" : ""); }
     else if (aberta) { validada = "Não"; conclusao = "Parcela do cliente a baixar: " + nomeP(aberta) + " em aberto no contas a receber"; }
@@ -98,6 +101,7 @@
     let aviso = "";
     if (validada === "Não" && tipo === "COM") aviso = "A Webro marcou como comissão (COM), mas é parcela do cliente";
     else if (validada === "Sim" && tipo !== "COM") aviso = "A Webro não marcou como comissão, mas o valor é a comissão";
+    else if (validada === "Verificar" && wParc && tipo !== "COM") aviso = "A Webro não marcou como comissão; o valor coincide com uma parcela da comissão, mas não dá para afirmar";
     // 29/12/2026 (Israel, título 18440): parcela vencida no Sienge com outro valor: a baixa não quita parcela do cliente.
     const ref = String((baixa && baixa.data) || "") || new Date().toISOString().slice(0, 10);
     const venc = parcelas.filter((p) => p.aberta && p.vencimento && p.vencimento < ref && !bate(p)).sort((a, b) => a.vencimento.localeCompare(b.vencimento));

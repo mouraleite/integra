@@ -66,3 +66,13 @@ test("avisa parcela vencida no Sienge de outro valor sem mudar a validação", (
   assert.strictEqual(r.validada, "Sim");
   assert.match(r.aviso, /2 parcela\(s\) vencida\(s\) no Sienge \(mais antiga em 20\/11\/2026\)/);
 });
+
+test("comissão parcelada inconclusiva: soma da Webro não confere com o CV vira Verificar", () => {
+  const r = classificarBaixa({ valor: 200, data: "2026-12-22", tipo: "" }, {
+    achado: true, cv: { mouraValor: 150, programacao: [] }, parcelas: [],
+    webro: [{ parcela: 1, comissao: 220 }, { parcela: 2, comissao: 200 }],
+  });
+  assert.strictEqual(r.validada, "Verificar");
+  assert.match(r.conclusao, /^Provável comissão, conferir/);
+  assert.match(r.conclusao, /não confere/);
+});
