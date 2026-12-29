@@ -290,7 +290,11 @@
   .fn-at:hover .fn-at-n{background:#fff;color:var(--c);border-color:var(--c);}
   .fn-at:focus-visible{outline:2px solid var(--c);outline-offset:1px;}
   .fn-at.g-ve{--c:#1b8253;--f:#e8f5ee;} .fn-at.g-az{--c:#2563eb;--f:#eaf1fe;} .fn-at.g-la{--c:#ea6a12;--f:#fff1e6;} .fn-at.g-rd{--c:#c0392b;--f:#fdecea;}
-  .fn-at .fn-at-c{display:none;}
+  .fn-at .fn-at-c{display:inline;} .fn-at .fn-at-l{display:none;}
+  /* 29/12/2026 (Israel): barra numa linha só: rótulos curtos, ações de estado só com ícone (nome no title). */
+  .fn-bar{flex-wrap:nowrap;}
+  .fn-ac.is-sj span,.fn-ac.is-on span,.fn-ac.is-off span,.fn-ac.is-pa span{display:none;}
+  .fn-ac.is-sj,.fn-ac.is-on,.fn-ac.is-off,.fn-ac.is-pa{padding:7px 9px;}
   .fn-bar-esp{flex:1;min-width:8px;}
   .fn-ac{display:inline-flex;align-items:center;gap:6px;flex:none;border-radius:9px;padding:7px 11px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;border:1px solid transparent;}
   .fn-ac svg{width:14px;height:14px;}
@@ -304,7 +308,7 @@
   .fn-grade3.is-ajuste .fn-col .fn-ext{min-height:120px;}
   .fn-wrap:has(.fn-grade3.is-ajuste){padding-bottom:0;}
   @media (max-width:1366px){.fn-at .fn-at-l{display:none;}.fn-at .fn-at-c{display:inline;}}
-  @media (max-width:1100px){.fn-at .fn-at-c{display:none;}.fn-at{padding:4px;}}
+  @media (max-width:1440px){.fn-at .fn-at-c{display:none;}.fn-at{padding:4px;}}
   /* Pendências (no lugar do vazio das ocorrências). */
   .fn-pend{display:flex;flex-direction:column;gap:6px;}
   .fn-pend button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid #f1d4cf;background:#fff8f6;color:var(--fn-tx);border-radius:8px;padding:7px 10px;font-size:12px;cursor:pointer;}
@@ -940,7 +944,7 @@
         ficam no fim da barra inferior; cada um clica no botão original, que continua com as mesmas regras e permissões. */
     htmlAcoesTopo() {
       const vis = (id) => { const el = document.getElementById(id); return el && el.style.display !== "none" ? el : null; };
-      const b = (id, icone, rot, cls) => vis(id) ? `<button type="button" class="fn-ac ${cls}" data-fn-ac="${id}" onclick="FichaNova.acaoTopo('${id}')">${ic(icone)}<span>${esc(rot)}</span></button>` : "";
+      const b = (id, icone, rot, cls) => vis(id) ? `<button type="button" class="fn-ac ${cls}" data-fn-ac="${id}" title="${esc(rot)}" aria-label="${esc(rot)}" onclick="FichaNova.acaoTopo('${id}')">${ic(icone)}<span>${esc(rot)}</span></button>` : "";
       const wTxt = (document.getElementById("text-whatsapp-alert") || {}).textContent || "Alerta WhatsApp";
       const sj = vis("btn-toggle-subjudice-integra") ? ((document.getElementById("text-subjudice-integra") || {}).textContent || "Sub judice no Integra") : "";
       const html = b("btn-toggle-subjudice-integra", "scale", sj, "is-sj") + b("btn-toggle-whatsapp-alert", /ON/.test(wTxt) ? "bell-ring" : "bell-off", wTxt.trim(), /ON/.test(wTxt) ? "is-on" : "is-off")
