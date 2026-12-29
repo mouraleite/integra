@@ -5489,7 +5489,7 @@ window.exportAuditExcel = function() {
 };
 
 // ----------------------------------------------------
-// 3. FLUXO DE LOGIN E RENDER DO USUÃRIO
+// 3. FLUXO DE LOGIN E RENDER DO USUÁRIO
 function ensureMockLoginEmailInput() {
   const wrap = document.getElementById("mock-login-fields");
   if (!wrap) return null;
@@ -7848,7 +7848,7 @@ window.applyPermissions = function(profileName) {
     return;
   }
 
-  // --- SOBREPOSIÇÃ•ES POR TIPO DE OPERADOR (Advogado, Externo, etc) ---
+  // --- SOBREPOSIÇÕES POR TIPO DE OPERADOR (Advogado, Externo, etc) ---
   const acesso = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || AppState.currentUser;
   const opType = acesso
     ? ((typeof window.crmOperatorType === "function" && window.crmOperatorType(acesso)) || acesso.operator_type || "")
@@ -17375,12 +17375,12 @@ function formatCpfCnpj(val) {
     
     const criticalTags = [];
     if (lowerSubtypes.some(s => s.includes("falecido"))) {
-      criticalTags.push("FALECIDO / CÃ”NJUGE FALECIDO");
+      criticalTags.push("FALECIDO / CÔNJUGE FALECIDO");
     }
     if (lowerSubtypes.some(s => s.includes("negativar"))) {
       criticalTags.push("PARA NÃO NEGATIVAR");
     }
-    if (customer.isDeceased) criticalTags.push("FALECIDO / CÃ”NJUGE FALECIDO");
+    if (customer.isDeceased) criticalTags.push("FALECIDO / CÔNJUGE FALECIDO");
     if (customer.doNotNegative) criticalTags.push("PARA NÃO NEGATIVAR");
     
     const uniqueTags = [...new Set(criticalTags)];
@@ -17477,7 +17477,7 @@ function formatCpfCnpj(val) {
               <span id="spatial-badge-${i}"></span>
             </div>
             <div id="lot-address-${i}" style="display:none; margin-left: 24px; font-size:0.85rem; color:#444; background: #f5f5f5; padding: 4px 8px; border-radius: 4px; border-left: 3px solid #105436; width: fit-content;">
-              ðŸ“ <span id="lot-address-text-${i}"></span>
+              📍 <span id="lot-address-text-${i}"></span>
             </div>
           </div>
         `;
@@ -18957,7 +18957,7 @@ function formatCpfCnpj(val) {
                "Ofereça soluções de flexibilização como repactuação sem juros abusivos, ou carência temporária.",
                "NÃO utilize réguas de cobrança agressivas ou ameaça de negativação precipitada para este perfil."
            ];
-           newSaleRisk = `<span style="color: #f59e0b; font-weight: 800;">RISCO TEMPORÃRIO (ANOMALIA)</span>: O cliente tem excelente potencial futuro, mas o momento atual exige cuidado. Aguarde a resolução do problema pontual antes de propor novas vendas.`;
+           newSaleRisk = `<span style="color: #f59e0b; font-weight: 800;">RISCO TEMPORÁRIO (ANOMALIA)</span>: O cliente tem excelente potencial futuro, mas o momento atual exige cuidado. Aguarde a resolução do problema pontual antes de propor novas vendas.`;
        } else if (scoreRes.faixa === "Risco alto") {
            profileTitle = "Risco Alto (Contumaz / Distratos / Inadimplência Crônica)";
            profileDesc = `O comportamento financeiro deste cliente sinaliza um padrão crítico. Com um score de ${score} pontos (de 0 a 1000), o histórico apresenta distratos ou inadimplência crônica. A ausência de pontualidade e o alto número de dias em atraso (PMP Global: ${mediaPMPGlobal} dias) refletem severa dificuldade em honrar compromissos no curto e médio prazo.`;
@@ -22076,10 +22076,10 @@ Detalhes da ocorrência:
 ${occurrence.text}
 
 Para responder, clique em uma das opções abaixo:
-âœ… De Acordo: 
+✅ De Acordo: 
 ${approveLink}
 
-ðŸ’¬ Solicitar mais informações: 
+💬 Solicitar mais informações: 
 ${reqInfoLink}`
       );
       const teamsLink = `https://teams.microsoft.com/l/chat/0/0?users=${managerEmail}&message=${body}`;
@@ -36281,7 +36281,7 @@ window.generateDemonstrativoDistratoPDF = function(opcoes) {
       <p style="margin: 0 0 4px;"><strong>Taxa de Fruição (0,75% a.m.):</strong> Aplicada sobre o valor atualizado do contrato, exigível a partir da transmissão da posse (Art. 32-A, inciso I).</p>
       <p style="margin: 0 0 4px;"><strong>Débitos de IPTU, Taxas Associativas e Consumo:</strong> Serão descontados os valores devidos e não pagos pelo comprador (Art. 32-A, inciso IV).</p>
       <p style="margin: 0 0 4px;"><strong>Comissão de Corretagem:</strong> Desconto de valores referentes à corretagem, se houver (Art. 32-A, inciso V).</p>
-      <p style="margin: 0 0 4px;"><strong>Prazo de Pagamento:</strong> A restituição ocorrerá em até 12 (doze) parcelas mensais, respeitando os prazos de carência definidos em lei, como 180 dias após o prazo previsto para conclusão das obras ou 12 meses após formalização para obras concluídas (Art. 32-A, Â§ 1º).</p>
+      <p style="margin: 0 0 4px;"><strong>Prazo de Pagamento:</strong> A restituição ocorrerá em até 12 (doze) parcelas mensais, respeitando os prazos de carência definidos em lei, como 180 dias após o prazo previsto para conclusão das obras ou 12 meses após formalização para obras concluídas (Art. 32-A, § 1º).</p>
     </div>
     
     <p style="text-align: center; margin-top: 0.8rem; font-size: 9pt; color: #666; font-style: italic;">
@@ -40179,11 +40179,11 @@ window.renderAgendaPersonalNotes = function() {
                     </button>
                     <button style="width:100%; padding:7px 12px; text-align:left; background:none; border:none; font-size:0.8rem; color:#1e293b; cursor:pointer; display:flex; align-items:center; gap:7px; transition:background 0.15s;" onmouseenter="this.style.background='#eff6ff'" onmouseleave="this.style.background='none'" onclick="closeAllNoteMenus(); openAgendaAlarmModal('${dateStr}', ${noteObj.originalIndex}, '${srcKey}', 'recorrencia')">
                         <i data-lucide="repeat" style="width:13px; color:${hasRec ? '#3b82f6' : '#94a3b8'};"></i>
-                        <span>Recorrência${hasRec ? ' âœ“' : ''}</span>
+                        <span>Recorrência${hasRec ? ' ✓' : ''}</span>
                     </button>
                     <button style="width:100%; padding:7px 12px; text-align:left; background:none; border:none; font-size:0.8rem; color:#1e293b; cursor:pointer; display:flex; align-items:center; gap:7px; transition:background 0.15s;" onmouseenter="this.style.background='#fffbeb'" onmouseleave="this.style.background='none'" onclick="closeAllNoteMenus(); openAgendaAlarmModal('${dateStr}', ${noteObj.originalIndex}, '${srcKey}', 'nota')">
                         <i data-lucide="file-text" style="width:13px; color:${hasNote ? '#f59e0b' : '#94a3b8'};"></i>
-                        <span>Nota${hasNote ? ' âœ“' : ''}</span>
+                        <span>Nota${hasNote ? ' ✓' : ''}</span>
                     </button>
                 </div>
                 <button class="btn btn-sm" style="padding: 0; background: none; color: #ef4444; height: 24px; width: 24px; display: flex; align-items: center; justify-content: center; opacity: 0.5; transition: opacity 0.2s; border-radius:4px;" onclick="deleteAgendaPersonalNote(${noteObj.originalIndex}, '${srcKey}')" onmouseenter="this.style.opacity='1'; this.style.background='#fef2f2'" onmouseleave="this.style.opacity='0.5'; this.style.background='none'" title="Excluir">
@@ -40318,16 +40318,16 @@ window.showDeleteRecurrenceChoice = function(index, sourceKey, noteText, dateStr
                 </div>
                 <div>
                     <h4 style="margin:0; font-size:0.95rem; color:#1e293b;">Lembrete Recorrente</h4>
-                    <p style="margin:2px 0 0; font-size:0.75rem; color:#64748b; font-family:'Comic Sans MS',cursive; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:270px;">â€œ${noteText}â€</p>
+                    <p style="margin:2px 0 0; font-size:0.75rem; color:#64748b; font-family:'Comic Sans MS',cursive; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:270px;">“${noteText}”</p>
                 </div>
             </div>
             <p style="font-size:0.82rem; color:#475569; margin-bottom:14px;">O que você deseja fazer com este lembrete?</p>
             <div style="display:flex; flex-direction:column; gap:8px;">
                 <button onclick="deleteRecurrenceToday('${sourceKey}', ${index}, '${dateStr}')" style="padding:10px 14px; border-radius:7px; border:1px solid #fde68a; background:#fffbeb; color:#92400e; font-size:0.82rem; cursor:pointer; font-weight:600; text-align:left; transition:background 0.15s;" onmouseover="this.style.background='#fef9c3'" onmouseout="this.style.background='#fffbeb'">
-                    <strong>ðŸ“… Excluir só hoje</strong><br><span style="font-weight:400; font-size:0.75rem; color:#78350f;">Continua aparecendo nos outros dias normalmente</span>
+                    <strong>📅 Excluir só hoje</strong><br><span style="font-weight:400; font-size:0.75rem; color:#78350f;">Continua aparecendo nos outros dias normalmente</span>
                 </button>
                 <button onclick="deleteRecurrenceAll('${sourceKey}', ${index})" style="padding:10px 14px; border-radius:7px; border:1px solid #fecaca; background:#fef2f2; color:#991b1b; font-size:0.82rem; cursor:pointer; font-weight:600; text-align:left; transition:background 0.15s;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='#fef2f2'">
-                    <strong>ðŸ—‘ï¸ Excluir toda a recorrência</strong><br><span style="font-weight:400; font-size:0.75rem; color:#7f1d1d;">Remove o lembrete de todos os dias futuros</span>
+                    <strong>🗑️ Excluir toda a recorrência</strong><br><span style="font-weight:400; font-size:0.75rem; color:#7f1d1d;">Remove o lembrete de todos os dias futuros</span>
                 </button>
                 <button class="btn btn-cancel" onclick="document.getElementById('delete-rec-overlay').style.display='none'">Cancelar</button>
             </div>
@@ -48176,7 +48176,7 @@ window.triggerCorreiosNotification = function(customerId, saleId, value) {
 };
 
 // ----------------------------------------------------
-// 11. PREÃ‚MBULOS & CONFIGURAÇÃO AZURE: AÇÃ•ES REDESENHADAS
+// 11. PREÂMBULOS & CONFIGURAÇÃO AZURE: AÇÕES REDESENHADAS
 // ----------------------------------------------------
 window.ajustarAbasContrato = function() {
   const bar = document.querySelector(".ficha-contrato-tabs");
@@ -48224,16 +48224,16 @@ function loadPreamblesConfigTab() {
     try { saved = JSON.parse(localStorage.getItem('crm_moura_preambles_list')); } catch (e) { saved = []; }
     if (!saved || saved.length === 0) {
       saved = [
-        { id: 1, text: "EMPREENDIMENTOS IMOBILIÃRIOS CHÃCARA MOURA LEITE, inscrita no CNPJ sob o nº 01.610.787/0001-76, com endereço na Rua J. J. Esteves, 172, na cidade e comarca de Cerqueira César, Estado de São Paulo, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 287 a 289, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÃVEL 1: EMPREENDIMENTOS IMOBILIÃRIOS CHÃCARA MOURA LEITE", status: "Ativo" },
-        { id: 2, text: "MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA, inscrita no CGC-MF sob o nº 01.066.134/0001-78, com endereço na Rua Campos Sales, 2175, Vila Sonia, na cidade e comarca de Botucatu, Estado de São Paulo, neste ato representados pelo sócio PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP.", responsibles: "RESPONSÃVEL 1: MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA", status: "Ativo" },
-        { id: 4, text: "T.L.M. PARTICIPAÇÃ•ES E EMPREENDIMENTOS, inscrita no CGC-MF sob n.º 02.983.678/0001-67, com endereço na Praça da Matriz, 104 Sala 01, na cidade de Araçariguama comarca de São Roque, Estado de São Paulo, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 242, pag. 173 à 175, em 12/06/2024, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP, de ora em diante chamada simplesmente de PROMITENTE VENDEDORA, e do outro lado:", responsibles: "RESPONSÃVEL 1: T.L.M. PARTICIPAÇÃ•ES E EMPREENDIMENTOS", status: "Ativo" },
-        { id: 5, text: "MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA, inscrita no CGC-MF sob o nº 01.066.134/0001-78, com endereço na Av. Dr. Vital Brasil, 1190, na cidade e comarca de Botucatu, Estado de São Paulo, neste ato representados pelo seu sócio PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP e TADEU LEMOS DE MOURA LEITE, brasileiro, empresário, portador da cédula de identidade RG nº4.180.086-2 inscrito no CPF-MF nº386.497.728-20, casado no regime comunhão parcial de bens com CAROLINA AP. DE ALMEIDA MOURA LEITE, brasileira, advogada, portadora da cédula de identidade RG nº 28.177.033-5, inscrita no CPF-MF nº 170.324.868-60. Residentes e Domiciliados na Rua Almirante Giachetta, 180 AP 61 Pq Campolim, na cidade de Sorocaba-SP, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 242, pag. 173 à 175, em 12/06/2024, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÃVEL 1: MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA\nRESPONSÃVEL 2: TADEU LEMOS DE MOURA LEITE\nRESPONSÃVEL 3: CAROLINA AP. DE ALMEIDA MOURA LEITE", status: "Ativo" },
-        { id: 6, text: "ALEXANDRE GHELARDI, brasileiro, administrador de empresa, portador da Cédula de Identidade RG n.º 8.427.046 SSP-SP, inscrito no CPF-MF sob o n.º 850.924.368-91, casado no regime de comunhão parcial de bens na vigência da Lei n.º 6.515/77, com LIVIA TAVARES PADOVAN GHELARDI, brasileira, do lar, portadora da Cédula de Identidade RG n.º 10.505.462-8 SSP-SP, inscrita no CPF-MF sob o n.º 198.215.568-09, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 283 a 286, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÃVEL 1: ALEXANDRE GHELARDI\nRESPONSÃVEL 2: LIVIA TAVARES PADOVAN GHELARDI", status: "Ativo" },
-        { id: 7, text: "ALEXANDRE GHELARDI, brasileiro, administrador de empresa, portador da Cédula de Identidade RG n.º 8.427.046 SSP-SP, inscrito no CPF-MF sob o n.º 850.924.368-91, casado no regime de comunhão parcial de bens na vigência da Lei n.º 6.515/77, com LIVIA TAVARES PADOVAN GHELARDI, brasileira, do lar, portadora da Cédula de Identidade RG n.º 10.505.462-8 SSP-SP, inscrita no CPF-MF sob o n.º 198.215.568-09, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 283 a 286, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP, e MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA, inscrita no CGC-MF sob o nº 01.066.134/0001-78, com endereço na Av. Dr. Vital Brasil, 1190, na cidade e comarca de Botucatu, Estado de São Paulo, neste ato representados pelo seu sócio PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP.", responsibles: "RESPONSÃVEL 1: ALEXANDRE GHELARDI\nRESPONSÃVEL 2: LIVIA TAVARES PADOVAN GHELARDI\nRESPONSÃVEL 3: MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA", status: "Ativo" },
-        { id: 8, text: "GAP EMPRRENDIMENTOS IMOBILIÃRIOS SPE LTDA, inscrita no CNPJ sob o nº 22.800.509/0001-51, com endereço na Rua Caldas Novas, 50, conjunto 125, bairro Bethaville I, na cidade e comarca de Barueri, Estado de São Paulo, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 290 a 292, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÃVEL 1: GAP EMPREENDIMENTOS IMOBILIÃRIOS SPE LTDA", status: "Ativo" },
-        { id: 10, text: "VERCELLINO EMPREENDIMENTOS IMOBILIÃRIOS SPE LTDA, pessoa jurídica de direito privado, inscrita no CNPJ/MF sob nº 23.524.776/0001-06, com sede nesta cidade de Boituva-SP, na Rua Antenor Dias da Silva, nº 103, Jardim Maria Paulina, com seus atos constitutivos arquivados na Junta Comercial do Estado de São Paulo-JUCESP, sob NIRE 35229459624, representada por seu administrador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP.", responsibles: "RESPONSAVEL 1: VERCELLINO EMPREENDIMENTOS IMOBILIÃRIOS SPE LTDA", status: "Ativo" },
-        { id: 11, text: "TERRA DO ARAÇARI EMPREENDIMENTOS IMOBILIÃRIOS LTDA, C.N.P.J 04.843.859/0001-13, sediada na Av. Dr. Vital Brasil, nº 1.190 Sala 02, Vila São Lúcio, na Cidade e Comarca de Botucatu, Cep nº 18603-193, no Estado de São Paulo, devidamente representada neste ato por seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 226, fls. 079 a 082, em 04/06/2020, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas Araçariguama SP, comarca de São Roque-SP.", responsibles: "RESPONSAVEL 1: TERRA DO ARAÇARI EMPREENDIMENTOS IMOBILIÃRIOS LTDA", status: "Ativo" },
-        { id: 13, text: "LALIM PARTICIPAÇÃ•ES LTDA., inscrita no CNPJ sob o n.º 42.361.370/0001-02, com sede e foro na cidade e comarca de Avaré, estado de São Paulo, na Rua Goiás n.º 1.548, centro, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 469, pag. 031/032, em 21/09/2021, no 2ª Tabelião de Notas e de Protesto de Letras e Títulos Avaré-SP, e ÃGUA DO BURRINHO EMPREENDIMENTOS IMOBILIÃRIOS LTDA, inscrita no CNPJ sob o n.º 41.209.367/0001-05, com sede e foro na cidade e comarca de São Paulo, Estado de São Paulo, na Rua Professor Atílio Innocenti n.º 474, Conjunto 508, Vila Nova Conceição, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 11.281, pag. 055 â€“ C.L - Primeiro Traslado, em 03/09/2021, no 9ª Tabelião de Notas São Paulo-SP.", responsibles: "RESPONSAVEL 1: LALIM PARTICIPAÇÃ•ES LTDA\nRESPONSAVEL 2:  ÃGUA DO BURRINHO EMPREENDIMENTOS IMOBILIÃRIOS LTDA", status: "Ativo" },
+        { id: 1, text: "EMPREENDIMENTOS IMOBILIÁRIOS CHÁCARA MOURA LEITE, inscrita no CNPJ sob o nº 01.610.787/0001-76, com endereço na Rua J. J. Esteves, 172, na cidade e comarca de Cerqueira César, Estado de São Paulo, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 287 a 289, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÁVEL 1: EMPREENDIMENTOS IMOBILIÁRIOS CHÁCARA MOURA LEITE", status: "Ativo" },
+        { id: 2, text: "MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA, inscrita no CGC-MF sob o nº 01.066.134/0001-78, com endereço na Rua Campos Sales, 2175, Vila Sonia, na cidade e comarca de Botucatu, Estado de São Paulo, neste ato representados pelo sócio PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP.", responsibles: "RESPONSÁVEL 1: MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA", status: "Ativo" },
+        { id: 4, text: "T.L.M. PARTICIPAÇÕES E EMPREENDIMENTOS, inscrita no CGC-MF sob n.º 02.983.678/0001-67, com endereço na Praça da Matriz, 104 Sala 01, na cidade de Araçariguama comarca de São Roque, Estado de São Paulo, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 242, pag. 173 à 175, em 12/06/2024, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP, de ora em diante chamada simplesmente de PROMITENTE VENDEDORA, e do outro lado:", responsibles: "RESPONSÁVEL 1: T.L.M. PARTICIPAÇÕES E EMPREENDIMENTOS", status: "Ativo" },
+        { id: 5, text: "MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA, inscrita no CGC-MF sob o nº 01.066.134/0001-78, com endereço na Av. Dr. Vital Brasil, 1190, na cidade e comarca de Botucatu, Estado de São Paulo, neste ato representados pelo seu sócio PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP e TADEU LEMOS DE MOURA LEITE, brasileiro, empresário, portador da cédula de identidade RG nº4.180.086-2 inscrito no CPF-MF nº386.497.728-20, casado no regime comunhão parcial de bens com CAROLINA AP. DE ALMEIDA MOURA LEITE, brasileira, advogada, portadora da cédula de identidade RG nº 28.177.033-5, inscrita no CPF-MF nº 170.324.868-60. Residentes e Domiciliados na Rua Almirante Giachetta, 180 AP 61 Pq Campolim, na cidade de Sorocaba-SP, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 242, pag. 173 à 175, em 12/06/2024, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÁVEL 1: MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA\nRESPONSÁVEL 2: TADEU LEMOS DE MOURA LEITE\nRESPONSÁVEL 3: CAROLINA AP. DE ALMEIDA MOURA LEITE", status: "Ativo" },
+        { id: 6, text: "ALEXANDRE GHELARDI, brasileiro, administrador de empresa, portador da Cédula de Identidade RG n.º 8.427.046 SSP-SP, inscrito no CPF-MF sob o n.º 850.924.368-91, casado no regime de comunhão parcial de bens na vigência da Lei n.º 6.515/77, com LIVIA TAVARES PADOVAN GHELARDI, brasileira, do lar, portadora da Cédula de Identidade RG n.º 10.505.462-8 SSP-SP, inscrita no CPF-MF sob o n.º 198.215.568-09, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 283 a 286, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÁVEL 1: ALEXANDRE GHELARDI\nRESPONSÁVEL 2: LIVIA TAVARES PADOVAN GHELARDI", status: "Ativo" },
+        { id: 7, text: "ALEXANDRE GHELARDI, brasileiro, administrador de empresa, portador da Cédula de Identidade RG n.º 8.427.046 SSP-SP, inscrito no CPF-MF sob o n.º 850.924.368-91, casado no regime de comunhão parcial de bens na vigência da Lei n.º 6.515/77, com LIVIA TAVARES PADOVAN GHELARDI, brasileira, do lar, portadora da Cédula de Identidade RG n.º 10.505.462-8 SSP-SP, inscrita no CPF-MF sob o n.º 198.215.568-09, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 283 a 286, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP, e MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA, inscrita no CGC-MF sob o nº 01.066.134/0001-78, com endereço na Av. Dr. Vital Brasil, 1190, na cidade e comarca de Botucatu, Estado de São Paulo, neste ato representados pelo seu sócio PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP.", responsibles: "RESPONSÁVEL 1: ALEXANDRE GHELARDI\nRESPONSÁVEL 2: LIVIA TAVARES PADOVAN GHELARDI\nRESPONSÁVEL 3: MOURA LEITE DESENVOLVIMENTO & URBANIZAÇÃO LTDA", status: "Ativo" },
+        { id: 8, text: "GAP EMPRRENDIMENTOS IMOBILIÁRIOS SPE LTDA, inscrita no CNPJ sob o nº 22.800.509/0001-51, com endereço na Rua Caldas Novas, 50, conjunto 125, bairro Bethaville I, na cidade e comarca de Barueri, Estado de São Paulo, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 208, fls. 290 a 292, em 25/03/2021, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas do Distrito de Rubião Junior, Botucatu-SP.", responsibles: "RESPONSÁVEL 1: GAP EMPREENDIMENTOS IMOBILIÁRIOS SPE LTDA", status: "Ativo" },
+        { id: 10, text: "VERCELLINO EMPREENDIMENTOS IMOBILIÁRIOS SPE LTDA, pessoa jurídica de direito privado, inscrita no CNPJ/MF sob nº 23.524.776/0001-06, com sede nesta cidade de Boituva-SP, na Rua Antenor Dias da Silva, nº 103, Jardim Maria Paulina, com seus atos constitutivos arquivados na Junta Comercial do Estado de São Paulo-JUCESP, sob NIRE 35229459624, representada por seu administrador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP.", responsibles: "RESPONSAVEL 1: VERCELLINO EMPREENDIMENTOS IMOBILIÁRIOS SPE LTDA", status: "Ativo" },
+        { id: 11, text: "TERRA DO ARAÇARI EMPREENDIMENTOS IMOBILIÁRIOS LTDA, C.N.P.J 04.843.859/0001-13, sediada na Av. Dr. Vital Brasil, nº 1.190 Sala 02, Vila São Lúcio, na Cidade e Comarca de Botucatu, Cep nº 18603-193, no Estado de São Paulo, devidamente representada neste ato por seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Salim Kahil, nº 470, Bloco 1, Apto 301, Vila Nogueira, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 226, fls. 079 a 082, em 04/06/2020, no Oficial de Registro Civil das Pessoas Naturais e Tabelião de Notas Araçariguama SP, comarca de São Roque-SP.", responsibles: "RESPONSAVEL 1: TERRA DO ARAÇARI EMPREENDIMENTOS IMOBILIÁRIOS LTDA", status: "Ativo" },
+        { id: 13, text: "LALIM PARTICIPAÇÕES LTDA., inscrita no CNPJ sob o n.º 42.361.370/0001-02, com sede e foro na cidade e comarca de Avaré, estado de São Paulo, na Rua Goiás n.º 1.548, centro, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 469, pag. 031/032, em 21/09/2021, no 2ª Tabelião de Notas e de Protesto de Letras e Títulos Avaré-SP, e ÁGUA DO BURRINHO EMPREENDIMENTOS IMOBILIÁRIOS LTDA, inscrita no CNPJ sob o n.º 41.209.367/0001-05, com sede e foro na cidade e comarca de São Paulo, Estado de São Paulo, na Rua Professor Atílio Innocenti n.º 474, Conjunto 508, Vila Nova Conceição, neste ato representados pelo seu bastante procurador PAULO JOSÉ FONSECA DE MOURA LEITE, brasileiro, casado,  administrador de empresa, portador da Cédula de Identidade, R.G. sob o nº 26.577.836-0 SSP/SP, inscrito no C.P.F/MF sob o nº 163.085.288-03, residente e domiciliado na Rua Campos Salles, nº 2.175, Vila Sonia, na cidade e comarca de BOTUCATU/SP, nos termos da PROCURAÇÃO PÚBLICA lavrada no Livro 11.281, pag. 055 – C.L - Primeiro Traslado, em 03/09/2021, no 9ª Tabelião de Notas São Paulo-SP.", responsibles: "RESPONSAVEL 1: LALIM PARTICIPAÇÕES LTDA\nRESPONSAVEL 2:  ÁGUA DO BURRINHO EMPREENDIMENTOS IMOBILIÁRIOS LTDA", status: "Ativo" },
         { id: 14, text: "RESERVA DOS RAMOS SPE LTDA., pessoa jurídica de direito privado, inscrita no CNPJ/MF sob nº 57.600.844/0001-90, com sede nesta cidade de Tatuí-SP, a Rua Capitão Lisboa, 715, 4º andar, conj. 44, sala 16, com seus atos constitutivos arquivados na Junta Comercial do Estado de São Paulo-JUCESP, sob NIRE 35265136678, por seu representante legal abaixo assinado.", responsibles: "RESPONSAVEL 1: RESERVA DOS RAMOS SPE LTDA", status: "Ativo" }
       ];
     }
@@ -49898,7 +49898,7 @@ window.addNegotiationRule = function(profile, rule = {}) {
     row.style.cssText = `display: flex; gap: 15px; align-items: flex-end; background: #ffffff; padding: 10px 15px; border-radius: 8px; border: 1px solid ${borderColor};`;
 
     row.innerHTML = `
-        <!-- CONDIÇÃ•ES -->
+        <!-- CONDIÇÕES -->
         <div style="display: flex; gap: 15px; flex: 2; padding-right: 15px; border-right: 1px dashed #cbd5e1;">
             <div style="flex: 1; min-width: 110px;">
                 <label style="display: block; font-size: 0.65rem; font-weight: 700; color: #64748b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Condições</label>
@@ -49924,7 +49924,7 @@ window.addNegotiationRule = function(profile, rule = {}) {
             </div>
         </div>
         
-        <!-- PERMISSÃ•ES -->
+        <!-- PERMISSÕES -->
         <div style="display: flex; gap: 15px; flex: 3; align-items: flex-end;">
             <div style="flex: 1; min-width: 130px;">
                 <label style="display: block; font-size: 0.65rem; font-weight: 700; color: #64748b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px;">Permissões Liberadas</label>
@@ -52748,7 +52748,7 @@ async function gerarInformeRendimentos() {
 }
 
 // ----------------------------------------------------
-// DOCUMENTOS PADRÃ•ES: Salvar e Visualizar
+// DOCUMENTOS PADRÕES: Salvar e Visualizar
 // ----------------------------------------------------
 window.selectDocTemplate = function(type) {
   document.querySelectorAll('.doc-menu-item').forEach(el => el.classList.remove('active'));
@@ -54486,7 +54486,7 @@ window.uploadEmpreendimentoMapa = async function() {
 
   if (!window.firebaseStorage || !window.firebaseCollections) {
     statusDiv.style.color = "var(--color-danger)";
-    statusDiv.innerHTML = "âŒ Erro: ServiÃ§o de nuvem indisponÃ­vel.";
+    statusDiv.innerHTML = "❌ Erro: Serviço de nuvem indisponível.";
     return;
   }
 
@@ -54495,12 +54495,12 @@ window.uploadEmpreendimentoMapa = async function() {
       await window.firebaseCollections.uploadBytes(storageRef, file);
       
       statusDiv.style.color = "#2e7d32";
-      statusDiv.innerHTML = "âœ… Projeto carregado com sucesso!";
+      statusDiv.innerHTML = "✅ Projeto carregado com sucesso!";
       fileInput.value = "";
       if (window.loadMapaList) window.loadMapaList();
   } catch (err) {
       statusDiv.style.color = "var(--color-danger)";
-      statusDiv.innerHTML = "âŒ Erro: " + (err && err.message ? err.message : 'Falha ao enviar o arquivo.');
+      statusDiv.innerHTML = "❌ Erro: " + (err && err.message ? err.message : 'Falha ao enviar o arquivo.');
   }
 };
 
@@ -55929,11 +55929,11 @@ function abrirLoteGoogleEarth(lotName, coordinatesStr, empId = null) {
           div.style.gap = '5px';
           div.innerHTML = `
             <div style="font-size:11px; font-weight:bold; color:#333; margin-bottom:4px;">Ajuste Fino SkyFi</div>
-            <button onclick="window.calibrateSkyFi(0, 0.00003)" style="cursor:pointer; width:30px; height:30px;">â¬†ï¸</button>
+            <button onclick="window.calibrateSkyFi(0, 0.00003)" style="cursor:pointer; width:30px; height:30px;">⬆️</button>
             <div style="display:flex; gap:5px;">
-              <button onclick="window.calibrateSkyFi(-0.00003, 0)" style="cursor:pointer; width:30px; height:30px;">â¬…ï¸</button>
-              <button onclick="window.calibrateSkyFi(0, -0.00003)" style="cursor:pointer; width:30px; height:30px;">â¬‡ï¸</button>
-              <button onclick="window.calibrateSkyFi(0.00003, 0)" style="cursor:pointer; width:30px; height:30px;">âž¡ï¸</button>
+              <button onclick="window.calibrateSkyFi(-0.00003, 0)" style="cursor:pointer; width:30px; height:30px;">⬅️</button>
+              <button onclick="window.calibrateSkyFi(0, -0.00003)" style="cursor:pointer; width:30px; height:30px;">⬇️</button>
+              <button onclick="window.calibrateSkyFi(0.00003, 0)" style="cursor:pointer; width:30px; height:30px;">➡️</button>
             </div>
             <div style="display:flex; gap:5px; margin-top:4px;">
                <button onclick="window.scaleSkyFi(0.999)" style="cursor:pointer; width:48px; height:25px; font-size:11px; font-weight:bold;">- Zoom</button>
@@ -56839,7 +56839,7 @@ async function loadRenegotiationHistory(customerId, saleId) {
             <!-- Resumo das Operações -->
             <div style="flex: 1; border: 1px solid #ccc; border-radius: 8px; background: white; overflow: hidden; display: flex; flex-direction: column;">
                 <div style="background: #e2e3e5; color: #383d41; padding: 10px 15px; font-weight: bold; font-size: 0.9rem; border-bottom: 1px solid #ccc; display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                    <i data-lucide="list" style="width: 16px; height: 16px;"></i> RESUMO DAS OPERAÇÃ•ES
+                    <i data-lucide="list" style="width: 16px; height: 16px;"></i> RESUMO DAS OPERAÇÕES
                 </div>
                 <div style="overflow-y: auto; flex-grow: 1; padding: 0;">
                     ${resumoHtml}
@@ -59738,7 +59738,7 @@ crmQuandoOcioso(function() {
     }
 }, 10000);
 
-// --- GERENCIAMENTO DE OPÇÃ•ES (CANAL E LEMBRETE) ---
+// --- GERENCIAMENTO DE OPÇÕES (CANAL E LEMBRETE) ---
 function getCanonicalOptionList(type) {
   const isCanal = type === 'canal';
   const storageKey = isCanal ? 'crm_canal_options' : 'crm_lembrete_options';
@@ -61222,7 +61222,7 @@ document.addEventListener('DOMContentLoaded', () => {
              if (action === 'approve_occurrence') {
                 textEl.value = `Referente à ocorrência de ${dateStr}:\nDE ACORDO / APROVADO. `;
              } else if (action === 'request_info_occurrence') {
-                textEl.value = `Referente à ocorrência de ${dateStr}:\nSOLICITO MAIS INFORMAÇÃ•ES: `;
+                textEl.value = `Referente à ocorrência de ${dateStr}:\nSOLICITO MAIS INFORMAÇÕES: `;
              }
              textEl.focus();
              
@@ -64103,7 +64103,7 @@ window.forceUploadLocalConfig = async function(silent = true, opcoes) {
         if (!crmUsersMerged) delete payload.crm_users;
         await window.commitCrmGlobalConfig(payload);
         if (!silent) {
-            alert("âœ”ï¸ SUCESSO!\n\nSuas configurações globais, regras de atribuição, personalização de empresas e acessos foram enviadas para a Nuvem!\n\nAgora o resto da equipe já vai puxar essas configurações.");
+            alert("✔️ SUCESSO!\n\nSuas configurações globais, regras de atribuição, personalização de empresas e acessos foram enviadas para a Nuvem!\n\nAgora o resto da equipe já vai puxar essas configurações.");
         } else {
             console.log("Configurações locais enviadas para nuvem com sucesso.");
         }
@@ -64132,12 +64132,12 @@ window.syncAllNotesToFirebase = async function() {
     
     // Supabase: todas as coleções daqui (notas da cobrança/jurídico e agenda) já estão no Supabase.
     if (!window.DadosCobranca || !window.DadosNucleo) {
-        setStatus('âŒ O banco não está disponível. Tente novamente em alguns instantes.', '#ef4444');
+        setStatus('❌ O banco não está disponível. Tente novamente em alguns instantes.', '#ef4444');
         return;
     }
     
     try {
-        setStatus('ðŸ”„ Sincronizando notas de clientes...', '#1d4ed8');
+        setStatus('🔄 Sincronizando notas de clientes...', '#1d4ed8');
         
         // 1. customer_notes (ocorrências e promessas)
         const notes = window.AppState && window.AppState.notes ? window.AppState.notes : 
@@ -64152,7 +64152,7 @@ window.syncAllNotesToFirebase = async function() {
                 await window.DadosCobranca.salvarNotasCliente(String(custId), notes[custId]);
                 uploadedNotes++;
                 if (uploadedNotes % 10 === 0) {
-                    setStatus(`ðŸ”„ Sincronizando notas... ${uploadedNotes}/${noteKeys.length} clientes`, '#1d4ed8');
+                    setStatus(`🔄 Sincronizando notas... ${uploadedNotes}/${noteKeys.length} clientes`, '#1d4ed8');
                 }
                 // Small delay to avoid rate limiting
                 if (uploadedNotes % 5 === 0) await new Promise(r => setTimeout(r, 200));
@@ -64160,7 +64160,7 @@ window.syncAllNotesToFirebase = async function() {
         }
         
         // 2. jud_notes
-        setStatus('ðŸ”„ Sincronizando notas judiciais...', '#1d4ed8');
+        setStatus('🔄 Sincronizando notas judiciais...', '#1d4ed8');
         const judNotes = window.AppState && window.AppState.judNotes ? window.AppState.judNotes :
                          (JSON.parse(localStorage.getItem('crm_moura_jud_notes') || '{}'));
         let uploadedJud = 0;
@@ -64174,7 +64174,7 @@ window.syncAllNotesToFirebase = async function() {
         }
         
         // 3. agenda_personal_notes
-        setStatus('ðŸ”„ Sincronizando notas pessoais de agenda...', '#1d4ed8');
+        setStatus('🔄 Sincronizando notas pessoais de agenda...', '#1d4ed8');
         const personalNotes = JSON.parse(localStorage.getItem('crm_agenda_personal_notes') || '{}');
         for (const key of Object.keys(personalNotes)) {
             if (personalNotes[key] && personalNotes[key].length > 0) {
@@ -64197,12 +64197,12 @@ window.syncAllNotesToFirebase = async function() {
             }
         }
         
-        const msg = `âœ… Sincronização concluída! ${uploadedNotes} clientes com ocorrências, ${uploadedJud} com notas judiciais enviados para o banco.`;
+        const msg = `✅ Sincronização concluída! ${uploadedNotes} clientes com ocorrências, ${uploadedJud} com notas judiciais enviados para o banco.`;
         setStatus(msg, '#16a34a');
         setTimeout(() => alert(msg + '\n\nAtualize a página na Vercel para ver os dados.'), 100);
         
     } catch(e) {
-        const errMsg = 'âŒ Erro na sincronização: ' + e.message;
+        const errMsg = '❌ Erro na sincronização: ' + e.message;
         setStatus(errMsg, '#ef4444');
         console.error('[SyncNotes] Erro:', e);
     }
