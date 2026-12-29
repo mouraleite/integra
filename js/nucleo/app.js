@@ -511,6 +511,16 @@ window.installmentsOpenBalance = function(installments) {
   return installments.reduce((acc, inst) => acc + (Number(inst && inst.currentBalance) || 0), 0);
 };
 
+/* 29/12/2026 (Israel, título 18880): contrato quitado pelas parcelas do saldo devedor
+   (saldo zero, toda parcela com recebimento e sem baixa de distrato), mesmo quando a lista
+   de títulos do Sienge ainda não traz a data de quitação. */
+window.contratoQuitadoPelasParcelas = function(insts, temDistrato) {
+  if (!Array.isArray(insts) || !insts.length || temDistrato) return false;
+  const aberto = insts.reduce((acc, inst) => acc + (Number(inst && inst.currentBalance) || 0), 0);
+  if (aberto > 0.009) return false;
+  return insts.every((inst) => inst && Array.isArray(inst.receipts) && inst.receipts.length > 0);
+};
+
 window.crmNomeSemTeste = function(name) {
   return String(name || "").replace(/ no usuário .+$/i, "").trim();
 };
@@ -59137,7 +59147,7 @@ window.searchRelacionamento = async function() {
        if (isCanceled) {
            statusText = "Distratado/Cancelado";
            badgeColor = "#64748b";
-       } else if (isAllPaid || cStatus === 'QUIT' || cStatus === 'QUITADO') {
+       } else if (isAllPaid || window.contratoQuitadoPelasParcelas(instList, hasDistratoReceipt) || cStatus === 'QUIT' || cStatus === 'QUITADO') {
            statusText = "Quitado";
            badgeColor = "#059669";
        } else if (isSubjudice) {
