@@ -230,7 +230,19 @@
   const TAXAS_PADRAO = { "a16-20": 0.4096, "a21-25": 0.5353, "a26-30": 0.5477, "b31-60": 0.6787, "c61-90": 0.8445, "d91-120": 0.8696, "e120+": 0.821,
     sj: { "a16-20": 0.6667, "a21-25": 1, "a26-30": 1, "b31-60": 0.9061, "c61-90": 0.7722, "d91-120": 0.8497, "e120+": 0.9254 } };
 
-  const API = { TAXAS_PADRAO, pPagaPmp, pmp, projetar, dataFechamento, faixaHist, etapaConta, CENARIOS, diasEntre, somaDias };
+  /** 29/12/2026: resumo pequeno da prévia do dia (histórico da aba Meta 2026). out: saída de projecaoMetaDoDia. */
+  function resumoPrevia(out, origem) {
+    const o = out || {};
+    const r = { fech: o.fech || "", em: o.em || "", origem: origem || "7h" };
+    ["otimista", "base", "pessimista"].forEach((c) => {
+      const x = o.cenarios && o.cenarios[c];
+      if (!x) return;
+      r[c] = { contratos: x.contratos.pct, valor: x.valor.pct, atraso31: x.valor.atraso31, ativos: x.contratos.ativos, n31: x.contratos.atraso31 };
+    });
+    return r;
+  }
+
+  const API = { TAXAS_PADRAO, pPagaPmp, pmp, projetar, dataFechamento, faixaHist, etapaConta, CENARIOS, diasEntre, somaDias, resumoPrevia };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (raiz && typeof raiz === "object" && raiz.window === raiz) raiz.IntegraMetaProjecao = API;
 })(typeof window !== "undefined" ? window : this);

@@ -45,3 +45,12 @@ test("contrato que termina até o fechamento sai dos ativos ao quitar", () => {
   assert.ok(r.ponteAtivos.quitamUltima >= 1);
   assert.strictEqual(r.contratos.ativos, 4 - r.ponteAtivos.quitamUltima - r.ponteAtivos.quitam);
 });
+
+test("resumo da prévia guarda os três cenários", () => {
+  const out = { fech: "2027-01-05", em: "x", cenarios: {} };
+  ["otimista", "base", "pessimista"].forEach((c) => { out.cenarios[c] = MP.projetar(base({ cenario: c })); });
+  const r = MP.resumoPrevia(out, "manual");
+  assert.strictEqual(r.origem, "manual");
+  assert.ok(r.base && r.otimista && r.pessimista);
+  assert.strictEqual(r.base.ativos, out.cenarios.base.contratos.ativos);
+});

@@ -1512,7 +1512,12 @@ async function salvarSnapshotCobranca(today, bills) {
     const carteira = await carteiraDoDia(today, fech);
     const novo = { carteira };
     try { novo.meta2026 = await metaInadDoDia(today, payload, carteira); } catch (e) { /* sem a meta o snapshot continua valendo */ }
-    try { novo.projecao = await projecaoMetaDoDia(today, fech, lista, carteira, novo.meta2026); } catch (e) { /* sem a projeção o snapshot continua valendo */ }
+    try {
+      novo.projecao = await projecaoMetaDoDia(today, fech, lista, carteira, novo.meta2026);
+      // 29/12/2026: a prévia das 7h fica guardada à parte (o botão "Atualizar prévia agora" só troca projecao).
+      novo.projecao.resumo = MetaProj.resumoPrevia(novo.projecao, "7h");
+      novo.projecao7h = novo.projecao;
+    } catch (e) { /* sem a projeção o snapshot continua valendo */ }
     payload.extra = Object.assign({}, (prev && prev.extra && typeof prev.extra === "object") ? prev.extra : {}, novo);
   } catch (e) { /* sem a carteira o snapshot continua valendo */ }
   await snaps.gravar(today, payload, { merge: true });
@@ -1535,6 +1540,7 @@ async function atualizarPreviaMeta(today) {
   const novo = { carteira };
   novo.meta2026 = await metaInadDoDia(today, { is_month_close: !!prev.is_month_close, data_json: prev.data_json }, carteira);
   novo.projecao = await projecaoMetaDoDia(today, fech, bills, carteira, novo.meta2026);
+  novo.projecao.resumo = MetaProj.resumoPrevia(novo.projecao, "manual");
   const extra = Object.assign({}, (prev.extra && typeof prev.extra === "object") ? prev.extra : {}, novo);
   await snaps.gravar(today, { extra }, { merge: true });
   const B = novo.projecao.cenarios.base;

@@ -270,7 +270,15 @@
       // 29/12/2026: uma coluna por cenário (otimista, base, pessimista).
       proj.cen = { otimista: O, base: B, pessimista: P };
     }
-    return { lidoEm: Date.now(), cfg, pts, proj };
+    // 29/12/2026: histórico das prévias (a das 7h de cada dia; senão a atualizada).
+    let hist = [];
+    try {
+      const fs = ((fechR && fechR.data) || []).map((x) => String(x.date).slice(0, 10)).filter((d) => d < D.hoje);
+      const desde = fs.length ? fs[fs.length - 1] : "2026-12-01";
+      const h = await sb.from("inadimplencia_snapshots").select("date, r7:extra->projecao7h->resumo, rm:extra->projecao->resumo").gt("date", desde).order("date", { ascending: false }).limit(31);
+      hist = ((h && h.data) || []).map((x) => ({ date: String(x.date).slice(0, 10), r: x.r7 && x.r7.base ? x.r7 : x.rm, h7: !!(x.r7 && x.r7.base) })).filter((x) => x.r && x.r.base);
+    } catch (e) { hist = []; }
+    return { lidoEm: Date.now(), cfg, pts, proj, hist };
   }
   const COR_FAIXA = { "120": "#1b8253", "100": "#1b8253", "80": "#f59e0b", fora: "#dc2626", "": "#94a3b8" };
   const pct2 = (v) => (v == null ? "—" : num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%");
@@ -319,6 +327,10 @@
           <b>Contratos 31+</b>: hoje ${int(p31.hoje)} − pagam ${int(p31.curam)} + viram 31+ ${int(p31.viram)} − cancelam ${int(p31.cancelam)} = <b>${int(p31.fech)}</b><br>
           <b>Recebimentos esperados até ${esc(dataBr(Pj.pr.fech))}</b>: ${curto(rc.total)} <small>(parcelas a vencer ${curto(rc.janela)} de ${curto(rc.janelaTotal)}; atraso até 15 dias ${curto(rc.atraso1a15)} de ${curto(rc.atraso1a15Total)}; atraso 16+ que deve ser pago ${curto(rc.curados31)})</small><br>
           <small>Chance de pagar pelo histórico de cada título (prazo médio de pagamento) ${Pj.pr.historico && Pj.pr.historico.taxas ? "dos últimos " + int(Pj.pr.historico.dias) + " dias" : "(histórico indisponível: taxas padrão)"}. Sub judice fica no 31+. Calculado em ${esc(dataBr(Pj.pr.hoje))}.</small>
+          ${(M.hist || []).length ? `<div class="mt-gt" style="margin-top:8px">Prévia base dia a dia</div>
+          <table class="c2-hist-tab"><thead><tr><th>Dia</th><th>Contratos</th><th>Valor</th></tr></thead><tbody>
+          ${M.hist.slice(0, 15).map((x) => `<tr><td>${esc(dataBr(x.date).slice(0, 5))}${x.h7 ? "" : " <small>(atual.)</small>"}</td><td style="color:${COR_FAIXA[MI.faixa(x.r.base.contratos, L.contratos)]}">${pct2(x.r.base.contratos)}</td><td style="color:${COR_FAIXA[MI.faixa(x.r.base.valor, L.valor)]}">${pct2(x.r.base.valor)}</td></tr>`).join("")}
+          </tbody></table>` : ""}
           ${alav.length ? `<div class="mt-gt" style="margin-top:8px">Cobrar primeiro: viram 31+ até ${esc(dataBr(Pj.pr.fech))}</div>
           <table class="c2-hist-tab"><thead><tr><th>Título</th><th>Empreend.</th><th>Vira 31+</th><th>Valor</th><th>Chance de ficar</th></tr></thead><tbody>
           ${alav.map((x) => `<tr><td>${esc(x.bill)}</td><td>${esc(nomeCc(x.cc))}</td><td>${esc(dataBr(x.vira31).slice(0, 5))}</td><td>${curto(num(x.valor) + num(x.janela))}</td><td>${Math.round(num(x.P) * 100)}%</td></tr>`).join("")}

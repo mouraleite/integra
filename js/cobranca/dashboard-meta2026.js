@@ -47,7 +47,15 @@
     });
     const pr = ult && ult.extra && ult.extra.projecao;
     const proj = pr && pr.cenarios && pr.cenarios.base && pr.fech >= hoje ? pr : null;
-    return { cfg, pts, proj, snap: ult ? ult.date : "" };
+    // 29/12/2026: histórico das prévias (uma por dia; a das 7h e, se houve, a atualizada depois).
+    const fechs = ((fechR && fechR.data) || []).map((x) => x.date).filter((d) => d < hoje);
+    const desde = fechs.length ? fechs[fechs.length - 1] : new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
+    let hist = [];
+    try {
+      const h = await sb.from("inadimplencia_snapshots").select("date, r7:extra->projecao7h->resumo, rm:extra->projecao->resumo").gt("date", desde).order("date", { ascending: false });
+      hist = ((h && h.data) || []).filter((x) => (x.r7 && x.r7.base) || (x.rm && x.rm.base));
+    } catch (e) { hist = []; }
+    return { cfg, pts, proj, hist, snap: ult ? ult.date : "" };
   }
 
   function barras(pts, linhas, titulo) {
@@ -79,6 +87,60 @@
       <line x1="${X0}" x2="${X1}" y1="${Y1}" y2="${Y1}" stroke="#cbd5e1"/>${g}${lin}</svg>`;
   }
 
+  // 29/12/2026: linha da prévia base ao longo dos dias (contratos % ou valor %), com as linhas da meta.
+  function linhaDias(pts, lin, titulo) {
+    const W = 520, H = 150, X0 = 34, X1 = 440, Y0 = 14, Y1 = 118;
+    const vals = pts.map((p) => num(p.v)).concat([lin.c80, lin.m100, lin.c120].map(num));
+    const mn = Math.min(...vals) * 0.97, mx = Math.max(...vals) * 1.03;
+    const y = (v) => Y1 - ((num(v) - mn) / Math.max(0.0001, mx - mn)) * (Y1 - Y0);
+    const x = (i) => pts.length < 2 ? (X0 + X1) / 2 : X0 + (i / (pts.length - 1)) * (X1 - X0);
+    const fmt = (v) => num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ref = [[lin.c80, "#f59e0b", "80%", true], [lin.m100, "#1b8253", "100%", false], [lin.c120, "#111827", "120%", true]]
+      .map(([v, c, r, t]) => `<line x1="${X0}" x2="${X1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${c}" stroke-width="1.3"${t ? ' stroke-dasharray="5 3"' : ""}/><text x="${X1 + 6}" y="${(y(v) + 4).toFixed(1)}" font-size="10" fill="${c}" font-weight="700">${r} ${fmt(v)}</text>`).join("");
+    const caminho = pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.v).toFixed(1)).join(" ");
+    const pontos = pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.2" fill="#105436"><title>${esc(dataBr(p.d))}: ${fmt(p.v)}%</title></circle>
+      <text x="${x(i).toFixed(1)}" y="${Y1 + 14}" text-anchor="middle" font-size="9" fill="#64748b">${esc(dataBr(p.d).slice(0, 5))}</text>`).join("");
+    return `<div><div style="font-weight:700;font-size:.85rem;margin-bottom:2px">${esc(titulo)}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(titulo)}">${ref}${pts.length > 1 ? `<path d="${caminho}" fill="none" stroke="#105436" stroke-width="2"/>` : ""}${pontos}</svg></div>`;
+  }
+
+  function htmlHistorico(D, Lc, chip) {
+    const H = D.hist || [];
+    if (!H.length) return `<div class="crm-card" style="padding:16px;margin-top:12px"><b>Histórico das prévias</b><br><small style="color:#64748b">A partir de amanhã, a prévia das 7h fica guardada todo dia aqui.</small></div>`;
+    const res = (x) => x.r7 && x.r7.base ? x.r7 : x.rm;
+    const serie = H.slice().reverse().map((x) => ({ d: x.date, r: res(x) }));
+    const cel = (r, k, lin) => r ? chip(r[k], lin) : "—";
+    const linhas = H.map((x) => {
+      const r = res(x);
+      const quando = x.r7 && x.r7.base ? "7h" : "atualizada " + String((x.rm && x.rm.em) || "").slice(11, 16) + " UTC";
+      const sel = est.diaPrevia && est.diaPrevia.date === x.date;
+      return `<tr data-dm26-dia="${esc(x.date)}" data-dm26-qual="${x.r7 && x.r7.base ? "7h" : "manual"}" style="cursor:pointer${sel ? ";background:#eef2f6" : ""}" title="Abrir a conta deste dia">
+        <td><b>${esc(dataBr(x.date))}</b> <small style="color:#64748b">${esc(quando)}</small></td><td>${esc(dataBr(r.fech))}</td>
+        <td>${cel(r.otimista, "contratos", Lc.contratos)}</td><td>${cel(r.base, "contratos", Lc.contratos)}</td><td>${cel(r.pessimista, "contratos", Lc.contratos)}</td>
+        <td>${cel(r.otimista, "valor", Lc.valor)}</td><td>${cel(r.base, "valor", Lc.valor)}</td><td>${cel(r.pessimista, "valor", Lc.valor)}</td></tr>`;
+    }).join("");
+    return `<div class="crm-card" style="padding:16px;margin-top:12px">
+      <b>Histórico das prévias</b> <small style="color:#64748b">(uma por dia, a das 7h; clique num dia para ver a conta como estava)</small>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;margin-top:8px">
+        ${linhaDias(serie.map((p) => ({ d: p.d, v: p.r.base.contratos })), Lc.contratos, "Base · contratos 31+ ÷ ativos (%)")}
+        ${linhaDias(serie.map((p) => ({ d: p.d, v: p.r.base.valor })), Lc.valor, "Base · valor 31+ ÷ carteira (%)")}
+      </div>
+      <div class="cc-scroll" style="margin-top:8px"><table class="cc-table" style="white-space:nowrap"><thead><tr><th>Dia</th><th>Fechamento</th><th>Contratos otim.</th><th>Contratos base</th><th>Contratos pess.</th><th>Valor otim.</th><th>Valor base</th><th>Valor pess.</th></tr></thead><tbody>${linhas}</tbody></table></div>
+    </div>`;
+  }
+
+  async function abrirDia(date, qual) {
+    if (est.diaPrevia && est.diaPrevia.date === date) { est.diaPrevia = null; pintar(); return; }
+    try {
+      const col = qual === "7h" ? "extra->projecao7h" : "extra->projecao";
+      const r = await window.sb.from("inadimplencia_snapshots").select("p:" + col).eq("date", date).maybeSingle();
+      const prev = r && r.data && r.data.p;
+      if (!prev || !prev.cenarios) throw new Error("sem prévia nesse dia");
+      est.diaPrevia = { date, qual, prev };
+      est.sel = "";
+    } catch (e) { est.msg = "Não consegui abrir a prévia de " + dataBr(date) + "."; est.msgErro = true; }
+    pintar();
+  }
+
   function html() {
     const MI = window.IntegraMetaInad;
     if (est.erro) return `<div class="crm-card" style="padding:20px">Meta indisponível: ${esc(est.erro)}</div>`;
@@ -98,10 +160,13 @@
     const ult = D.pts.filter((p) => p.valor != null).slice(-1)[0];
     const chip = (v, lin) => { const f = MI.faixa(v, lin); return `<b style="color:${COR[f]}">${pct2(v)}</b> <small>${esc(MI.NOME_FAIXA[f] || "")}</small>`; };
     let det = "";
-    if (ehProj && pr) {
+    const dia = est.diaPrevia && est.diaPrevia.prev ? est.diaPrevia : null;
+    if ((ehProj && pr) || dia) {
+      const pr = dia ? dia.prev : D.proj;
       const B = pr.cenarios.base, pa = B.ponteAtivos || {}, p31 = B.ponte31 || {}, rc = B.recebimentos || {};
       det = `<div class="crm-card" style="padding:16px;margin-top:12px">
-        <b>Prévia do fechamento de ${esc(dataBr(pr.fech))}</b> <small>(apura ${esc(rotMes(pr.mes))})</small>
+        <b>Prévia do fechamento de ${esc(dataBr(pr.fech))}</b> <small>(apura ${esc(rotMes(pr.mes))}${dia ? " · como estava em " + esc(dataBr(dia.date)) + (dia.qual === "7h" ? " às 7h" : " (atualizada)") : ""})</small>
+        ${dia ? `<button type="button" class="btn btn-secondary" id="dm26-dia-fechar" style="height:26px;padding:0 10px;font-size:.75rem;margin-left:8px">Voltar para hoje</button>` : ""}
         <table class="cc-table" style="margin-top:8px"><thead><tr><th>Cenário</th><th>Contratos %</th><th>Contratos 31+</th><th>Contratos ativos</th><th>Valor %</th><th>Atraso 31+</th><th>Faltam p/ meta 100%</th></tr></thead><tbody>
         ${CEN.map(([c, nome]) => { const r = pr.cenarios[c]; if (!r) return ""; const g = r.gap || {};
           return `<tr><td><b>${nome}</b></td><td>${chip(r.contratos.pct, Lc.contratos)}</td><td>${int(r.contratos.atraso31)}</td><td>${int(r.contratos.ativos)}</td><td>${chip(r.valor.pct, Lc.valor)}</td><td>${brl(r.valor.atraso31)}</td><td>${g.contratos || g.valor ? int(g.contratos || 0) + " contratos · " + brl(g.valor || 0) : "dentro da meta"}</td></tr>`; }).join("")}
@@ -113,7 +178,7 @@
           <b>Recebimentos esperados</b>: ${brl(rc.total)}<br>
           <small style="color:#64748b">Chance de pagar pelo prazo médio de pagamento (PMP) de cada título. Otimista: mais pagamentos e promessas cumpridas (80%); base: 50% das promessas; pessimista: 20% das promessas, só suspensões já agendadas e metade das reservas.</small>
         </div></div>`;
-    } else if (est.sel) {
+    } else if (est.sel && !String(est.sel).startsWith("proj")) {
       const p = D.pts.find((x) => x.mes === est.sel);
       if (p) {
         const fonte = p.fonte === "oficial" ? "número oficial do e-mail Resultado inadimplência" : p.fonte === "fechamento" ? "fechamento do Integra (2º dia útil)" : p.fonte === "hoje" ? "até hoje (retrato de " + dataBr(p.snap) + ")" : "sem apuração";
@@ -121,6 +186,7 @@
           ${p.det ? `<br>Atraso 31+ <b>${brl(p.det.valor.atraso31)}</b> ÷ base <b>${brl(p.det.valor.base)}</b> · Títulos 31+ <b>${int(p.det.contratos.atraso31)}</b> ÷ contratos ativos <b>${int(p.det.contratos.ativos)}</b>` : ""}</div>`;
       }
     }
+    const histHtml = htmlHistorico(D, Lc, chip);
     return `<div class="crm-card" style="padding:18px">
       <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">
         <h3 style="margin:0;color:#105436">🎯 Meta de inadimplência 2026</h3>
@@ -136,18 +202,21 @@
         <div><div style="font-weight:700;margin-bottom:4px">Contratos com 31+ dias ÷ contratos ativos (%)</div>${graf("contratos", "Contratos 31+")}</div>
       </div>
       <div style="font-size:.82rem;color:#475569;margin-top:6px"><b style="color:#f59e0b">- - Curva 80%</b> (reduzir 5%) · <b style="color:#1b8253">— Meta 100%</b> (reduzir 10%) · <b>- - Curva 120%</b> (reduzir 15%). Sem a empresa 3 (Terra do Araçari). Clique num mês ou numa coluna da prévia para ver a conta.</div>
-    </div>${det}`;
+    </div>${det}${histHtml}`;
   }
 
   function pintar() {
     const root = document.getElementById("inadimplencia-meta2026-root");
     if (!root) return;
     root.innerHTML = html();
+    root.querySelectorAll("[data-dm26-dia]").forEach((tr) => tr.addEventListener("click", () => abrirDia(tr.getAttribute("data-dm26-dia"), tr.getAttribute("data-dm26-qual"))));
+    const fd = document.getElementById("dm26-dia-fechar");
+    if (fd) fd.addEventListener("click", () => { est.diaPrevia = null; pintar(); });
     const bt = document.getElementById("dm26-atualizar");
     if (bt) bt.addEventListener("click", atualizar);
     root.querySelectorAll("[data-dm26]").forEach((g) => {
       g.addEventListener("click", () => { const m = g.getAttribute("data-dm26"); const grupo = (x) => (x.indexOf("proj") === 0 ? "proj" : x);
-        est.sel = grupo(est.sel) === grupo(m) ? "" : m; pintar(); });
+        est.sel = grupo(est.sel) === grupo(m) ? "" : m; est.diaPrevia = null; pintar(); });
     });
   }
 
