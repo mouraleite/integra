@@ -274,7 +274,7 @@
   /* ---------- Lotes em estoque (13/12/2026): disponíveis por empreendimento, os 5 maiores e "Outros" ----------
      Mesma regra do app (vistoria-app/estoque.js): "D" no Sienge sem contrato ativo, sem as unidades de área bruta. */
   const Estoque = {
-    CACHE: "crm_home_estoque_v2",
+    CACHE: "crm_home_estoque_v3",
     async carregar() {
       const box = document.getElementById("hg-est");
       if (!box) return;
@@ -301,6 +301,9 @@
         const n = String(l.enterprise_name || l.enterprise_id || "N/D").replace(/\s+/g, " ").trim();
         const e = por[n] || (por[n] = { V: 0, D: 0, R: 0, C: 0, x: 0 });
         e[t]++;
+        // 29/12/2026 (pedido do Israel): guarda o código do empreendimento para a busca aceitar o id (ex.: 13500).
+        const id = String(l.enterprise_id || "").trim();
+        if (id) { e.ids = e.ids || []; if (e.ids.indexOf(id) < 0) e.ids.push(id); }
         if (l.date && l.date > data) data = l.date;
       });
       const c = { em: Date.now(), por, data };
@@ -336,7 +339,7 @@
       const busca = this._busca || "";
       box.innerHTML = `<div class="hg-est-topo"><b>${fmt(total)}</b><span>lotes disponíveis<small>${lista.length} empreendimentos</small></span></div>
         <p class="hg-est-nota">% = parte de cada empreendimento nos ${fmt(total)} lotes disponíveis. Clique para ver o mapa das quadras.</p>
-        <input type="search" class="hg-est-busca" placeholder="Buscar empreendimento ou cidade…" value="${esc(busca)}" aria-label="Buscar empreendimento">
+        <input type="search" class="hg-est-busca" placeholder="Buscar empreendimento, código ou cidade…" value="${esc(busca)}" aria-label="Buscar empreendimento">
         <div class="hg-est-lista"></div>
         <div class="hg-est-pe"><span>${quando ? "Posição do Sienge em " + quando : ""}</span></div>`;
       const inp = box.querySelector(".hg-est-busca");
@@ -352,7 +355,7 @@
       const q = norm(this._busca).trim();
       // 17/12/2026: clicar em "Outros" recolhe os 5 maiores e abre ali mesmo a lista dos demais (sem pop-up).
       const verOutros = !q && this._verOutros && (this._top || []).some((x) => x[3]);
-      const itens = q ? (this._lista || []).filter(([n]) => norm(n + " " + curtoEmp(n) + " " + (cidadeEmp(n) || "")).includes(q))
+      const itens = q ? (this._lista || []).filter(([n, , x]) => norm(n + " " + curtoEmp(n) + " " + (cidadeEmp(n) || "") + " " + ((x && x.ids) || []).join(" ")).includes(q))
         : verOutros ? (this._lista || []).slice(5) : (this._top || []);
       this._vis = itens;
       const voltar = verOutros ? `<button type="button" class="hg-est-voltar">← Voltar aos maiores empreendimentos</button>` : "";
