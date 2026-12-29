@@ -302,6 +302,14 @@
   .fn-recolher:hover{background:rgba(255,255,255,.45);}
   .fn-recolher svg{width:16px;height:16px;}
   @media (max-width:1100px){.fn-grade3.is-dir-fechado{grid-template-columns:1fr;}.fn-dir-faixa{width:100%;flex-direction:row;justify-content:center;}.fn-dir-tx{writing-mode:horizontal-tb;transform:none;}}
+  /* 29/12/2026: Unidade mais leve, endereço em campos, ocorrências e telas do palco sem faixa lateral. */
+  .fn-campos.is-unidade .fn-campo b{font-size:12px;}
+  .fn-end-acoes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+  .fn-oc-tit{font-size:10px;font-weight:800;color:var(--fn-tm);text-transform:uppercase;letter-spacing:.04em;margin:10px 0 4px;}
+  .fn-oc-vazio{font-size:12px;color:var(--fn-tm);margin:2px 0;}
+  .fn-palco-corpo .crm-card,.fn-palco-corpo .timeline-card{box-shadow:none!important;border:1px solid #e6eeea!important;border-radius:12px!important;}
+  .fn-palco-corpo [style*="inset 4px"],.fn-palco-corpo [style*="inset 3px"]{box-shadow:none!important;border:1px solid #e6eeea!important;border-radius:12px!important;}
+  .fn-palco-corpo [style*="border-left"]:not(td):not(th){border-left-width:1px!important;border-left-color:#e6eeea!important;}
   .fn-at .fn-at-c{display:inline;} .fn-at .fn-at-l{display:none;}
   /* 29/12/2026 (Israel): barra numa linha só: rótulos curtos, ações de estado só com ícone (nome no title). */
   .fn-bar{flex-wrap:nowrap;}
@@ -567,24 +575,38 @@
         return sub + q("Situação", vazio ? "Não cadastrado" : txtVelho, true);
       };
       const copiar = (val, tit) => val ? `<button type="button" class="fn-copiar" title="${tit}" aria-label="${tit}" onclick="window.copyToClipboard ? copyToClipboard('${esc(String(val).replace(/['\\]/g, ""))}', this) : navigator.clipboard.writeText('${esc(String(val).replace(/['\\]/g, ""))}')">${ic("copy")}</button>` : "";
-      const sec = (icone, tit, corpo, id) => `<details class="fn-sec"${this.secAberta(id) ? " open" : ""} ontoggle="FichaNova.secGravar('${id}', this.open)"><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos">${corpo}</div></details>`;
+      const sec = (icone, tit, corpo, id) => `<details class="fn-sec"${this.secAberta(id) ? " open" : ""} ontoggle="FichaNova.secGravar('${id}', this.open)"><summary><span>${ic(icone)} ${tit}</span></summary><div class="fn-campos is-${id}">${corpo}</div></details>`;
       return `<div class="fn-card">
         <div class="fn-card-h is-ve"><span>${ic("file-text")} Dados do cliente</span><button type="button" onclick="FichaNova.ir('cadastro')">editar</button></div>
         ${sec("building-2", "Unidade", `
-          ${c("Empresa", this.nomeEmpresa(d.empresa), true)}
           ${c("Empreendimento", [d.cc, d.empreendimento].filter(Boolean).join(" - "), true)}
           ${c("Unidade", d.unidade)}${c("Área", d.area)}
           ${c("Registro", d.registro)}${c("Matrícula", d.matricula)}
+          ${c("Empresa", this.nomeEmpresa(d.empresa), true)}
           ${/* 28/12/2026: venda, quitação, distrato e último pagamento foram para a barra "Já pago". */""}
           ${this.htmlConta(d)}
           ${c("PMP", d.pmp == null ? "—" : d.pmp.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias", true)}`, "unidade")}
         ${sec("phone", "Contato", `<div class="fn-campo is-larga"><span>Telefone</span>${(k.telefones || []).length ? k.telefones.map((t) => `<div class="fn-lin"><b class="is-q">${esc(t.num)}</b>${t.principal ? `<em class="fn-princ">Principal</em>` : ""}${copiar(t.num.replace(/\D/g, ""), "Copiar telefone")}</div>`).join("") : `<b class="is-q">—</b>`}</div>
           <div class="fn-campo is-larga"><span>E-mail</span>${k.email && k.email !== "N/D" ? `<div class="fn-lin"><b class="is-q">${esc(k.email)}</b>${copiar(k.email, "Copiar e-mail")}</div>` : `<b class="is-q">—</b>`}</div>`, "contato")}
         ${sec("user", "Pessoal", `<div class="fn-campo"><span>CPF/CNPJ</span>${k.cpf ? `<div class="fn-lin"><b class="is-q">${esc(k.cpf)}</b>${copiar(k.cpfDig, "Copiar só os números")}</div>` : `<b class="is-q">—</b>`}</div>${q("Idade", k.idade)}${q("Profissão", k.profissao)}${q("Estado civil", k.civil)}`, "pessoal")}
-        ${sec("home", "Endereço", `<div class="fn-campo is-larga"><b class="is-q">${k.endereco ? esc(k.endereco) : "—"}</b>
-          <div>${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`, "endereco")}
+        ${sec("home", "Endereço", `${this.htmlEndereco(k.endereco, q)}
+          <div class="fn-campo is-larga fn-end-acoes">${(k.avisosEnd || []).map((a) => `<span class="fn-alerta">⚠ ${esc(a)}</span>`).join("")}<button type="button" class="fn-mini" onclick="FichaNova.verResidencia()">${ic("map")} Ver no mapa</button></div></div>`, "endereco")}
         ${sec("users", "Cônjuge e representante legal", pessoa("Cônjuge", k.conjugeCampos, k.conjuge) + pessoa("Representante legal", k.representanteCampos, k.representante), "conjuge")}
       </div>`;
+    },
+
+    /** 29/12/2026 (Israel: "endereço muito amontoado"): separa rua, bairro, cidade e CEP em campos. */
+    htmlEndereco(txt, q) {
+      const t = String(txt || "").trim();
+      if (!t) return q("Endereço", "", true);
+      const mCep = t.match(/[-–]?\s*CEP:?\s*([\d.\-]+)\s*$/i);
+      const cepD = mCep ? mCep[1].replace(/\D/g, "") : "";
+      const sem = mCep ? t.slice(0, mCep.index).trim().replace(/[,\-–\s]+$/, "") : t;
+      const p = sem.split(/\s*,\s*/).filter(Boolean);
+      const cidade = p.length > 1 && /\/[A-Z]{2}$/i.test(p[p.length - 1]) ? p.pop() : "";
+      const bairro = p.length > 2 ? p.pop() : "";
+      const rua = p.join(", ");
+      return q("Logradouro", rua || sem, true) + q("Bairro", bairro) + q("Cidade/UF", cidade) + (cepD ? q("CEP", cepD.length === 8 ? cepD.replace(/(\d{5})(\d{3})/, "$1-$2") : cepD) : "");
     },
 
     htmlResumo(d) {
@@ -648,9 +670,12 @@
       return `<div class="fn-card">
         <div class="fn-card-h is-la"><span>${ic("message-square")} Ocorrências</span><span class="fn-oc-acoes"><button type="button" class="fn-add" onclick="FichaNova.ir('ocorrencias')">+ Ocorrência</button><button type="button" class="fn-recolher" title="Recolher para a lateral (Ocorrências e Score)" aria-label="Recolher" onclick="FichaNova.ladoDir(true)">${ic("chevron-right")}</button></span></div>
         <div class="fn-oc-b">
-          ${ocs.length ? ocs.slice(0, 3).map((o) => `<div class="fn-ev is-oc"><b>${esc(dataOc(o))}${o.canal ? " · " + esc(o.canal) : ""}</b><p>${esc(String(o.text || "").slice(0, 180))}</p></div>`).join("")
-            : this.htmlPendencias(d)}
-          ${resto ? `<button type="button" class="fn-ver" onclick="FichaNova.ir('ocorrencias')">Ver anteriores (${resto})</button>` : ""}
+          ${/* 29/12/2026 (Israel): pendências + as 3 últimas ocorrências e notas do histórico; "Mais" abre a tela de Ocorrências. */""}
+          ${this.htmlPendencias(d)}
+          <div class="fn-oc-tit">Últimas ocorrências</div>
+          ${ocs.length ? ocs.slice(0, 3).map((o) => `<div class="fn-ev is-oc"><b>${esc(dataOc(o))}${o.canal ? " · " + esc(o.canal) : ""}${o.type || o.tipo ? " · " + esc(o.type || o.tipo) : ""}${o.promiseDate || o.dataPromessa ? " · promessa " + esc(String(o.promiseDate || o.dataPromessa).slice(0, 10).split("-").reverse().join("/")) : ""}</b><p>${esc(String(o.text || o.texto || "").slice(0, 180))}</p></div>`).join("")
+            : `<p class="fn-oc-vazio">Nenhuma ocorrência no histórico.</p>`}
+          ${resto ? `<button type="button" class="fn-ver" onclick="FichaNova.ir('ocorrencias')">Mais (${resto}) ›</button>` : ""}
         </div>
       </div>`;
     },
@@ -813,12 +838,13 @@
 
     /** Recolher/abrir seções dos Dados do cliente; a escolha vale para os próximos clientes. */
     secAberta(id) {
-      const pad = { unidade: true, contato: true };
-      try { const m = JSON.parse(localStorage.getItem("fn-secoes") || "{}"); if (id in m) return !!m[id]; } catch (e) {}
+      // 29/12/2026 (Israel): padrão Unidade, Contato e Pessoal abertos; Endereço e Cônjuge fechados (chave nova = vale para todos).
+      const pad = { unidade: true, contato: true, pessoal: true };
+      try { const m = JSON.parse(localStorage.getItem("fn-secoes2") || "{}"); if (id in m) return !!m[id]; } catch (e) {}
       return !!pad[id];
     },
     secGravar(id, aberta) {
-      try { const m = JSON.parse(localStorage.getItem("fn-secoes") || "{}"); m[id] = !!aberta; localStorage.setItem("fn-secoes", JSON.stringify(m)); } catch (e) {}
+      try { const m = JSON.parse(localStorage.getItem("fn-secoes2") || "{}"); m[id] = !!aberta; localStorage.setItem("fn-secoes2", JSON.stringify(m)); } catch (e) {}
     },
 
     /** "Ver no mapa": usa o botão Ver Residência da aba Cadastro. */
