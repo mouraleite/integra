@@ -65,7 +65,9 @@ const DashboardInadimplencia = (function() {
         snapshots = [];
         lista.forEach(data => {
           delete data.id; // o d.data() do Firestore não trazia o id
-          if (data.total_value > 1000) {
+          // 29/12/2026: dia sem o retrato completo (só a carteira parcial da fila, sem data_json) fica fora dos gráficos.
+          const semRetrato = !data.data_json && !data.saved_at && data.sprint_origem !== "relatorio";
+          if (data.total_value > 1000 && !semRetrato) {
             snapshots.push(data);
           }
         });
@@ -270,8 +272,9 @@ const DashboardInadimplencia = (function() {
     const fonte = origem === "relatorio" ? "relatorio" : "fila";
     const dateStr = todayIsoLocal();
     const tabSnap = window.DadosCobranca.tabela("inadimplencia_snapshots");
+    let existing = null;
     try {
-      const existing = await tabSnap.obter(dateStr);
+      existing = await tabSnap.obter(dateStr);
       if (existing) {
         const prev = existing || {};
         const temSprint = prev.sprint_value != null && prev.sprint_titles != null;
@@ -302,12 +305,13 @@ const DashboardInadimplencia = (function() {
       sprint_titles: metrics.titles,
       sprint_avg_delay: metrics.avgDelay || 0,
       sprint_saved_at: new Date().toISOString(),
-      sprint_origem: fonte,
-      total_value: metrics.value,
-      total_customers: metrics.clients,
-      total_count: metrics.titles,
-      source_count: metrics.titles
+      sprint_origem: fonte
     };
+    // 29/12/2026 (pedido do Israel): a fila montada antes do retrato do dia (ex.: domingo 27/12, carga parcial de 347
+    // títulos) não cria mais os totais do dia; eles ficam para o retrato completo ou para o relatório publicado.
+    if (fonte === "relatorio" || (existing && existing.saved_at)) {
+      Object.assign(payload, { total_value: metrics.value, total_customers: metrics.clients, total_count: metrics.titles, source_count: metrics.titles });
+    }
     await tabSnap.gravar(dateStr, payload, { merge: true });
   }
 
