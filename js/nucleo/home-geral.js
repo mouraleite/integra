@@ -423,7 +423,7 @@
         const Q = {}; lotes.forEach((l) => { (Q[l.q] = Q[l.q] || []).push(l); });
         const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
         alvo.innerHTML = `<div class="hg-mp-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
-          <div class="hg-mp-sel">Clique num lote para ver a situação e a área.</div>
+          <div class="hg-mp-sel">Clique num lote para ver a situação, as fotos e o lote no satélite.</div>
           <div class="hg-mp-quadras">${Object.keys(Q).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="hg-mp-q"><div class="hg-mp-qn">${q ? "Quadra " + esc(q) : "Lotes"}<small>${fmt(Q[q].filter((l) => l.t === "D").length)} disp. de ${fmt(Q[q].length)}</small></div>
             <div class="hg-mp-g">${Q[q].map((l) => `<button type="button" class="hg-mp-u ${l.t.toLowerCase()}" data-l="${esc(l.id)}" title="${esc(l.nome)} · ${SIT[l.t]}">${esc(l.n)}</button>`).join("")}</div></div>`).join("")}</div>`;
         const sel = alvo.querySelector(".hg-mp-sel");
@@ -431,8 +431,43 @@
           const l = lotes.find((y) => y.id === b.getAttribute("data-l")); if (!l) return;
           alvo.querySelectorAll(".hg-mp-u.on").forEach((y) => y.classList.remove("on")); b.classList.add("on");
           sel.innerHTML = `Lote <b>${esc(l.nome)}</b> · ${SIT[l.t]}${l.area ? " · " + fmt(Math.round(l.area)) + " m²" : ""}`;
+          this.detalheLote(alvo, ((x && x.ids) || [])[0] || "", l);
         }; });
       } catch (e) { alvo.innerHTML = `<p class="hg-mu">Não consegui carregar o mapa: ${esc(e.message || e)}</p>`; }
+    },
+    // 29/12/2026 (pedido do Israel): ao clicar no lote, mostra as fotos (vistorias e checagens de construção) e o lote no
+    // satélite pelo KMZ do empreendimento (mesmo mapa da janela Construção do Relacionamento).
+    async detalheLote(alvo, cc, l) {
+      let box = alvo.querySelector(".hg-mp-det");
+      if (!box) { box = document.createElement("div"); box.className = "hg-mp-det"; alvo.querySelector(".hg-mp-sel").after(box); }
+      const tok = (box._tok = (box._tok || 0) + 1);
+      box.innerHTML = `<div class="hg-mp-fotos"><span class="hg-mu">Procurando fotos do lote…</span></div>
+        ${cc && typeof window.relConstrucaoMapa === "function" && typeof L !== "undefined" ? `<div id="hg-mp-sat" class="hg-mp-sat"></div><div id="hg-mp-sat-leg" class="hg-mp-sat-leg">Satélite · carregando o lote…</div>` : `<p class="hg-mu">Mapa de satélite indisponível para este empreendimento.</p>`}`;
+      if (cc && typeof window.relConstrucaoMapa === "function" && typeof L !== "undefined") { try { window.relConstrucaoMapa("hg-mp-sat", cc, l.nome); } catch (e) {} }
+      const chave = (u) => String(u || "").toUpperCase().replace(/QUADRA|LOTE|QD|LT/g, " ").split(/[^A-Z0-9]+/).filter(Boolean).map((p) => p.replace(/^0+(?=\d)/, "")).join("-");
+      const k = chave(l.nome), url = (c) => (window.DadosBase && window.DadosBase.urlStorage ? window.DadosBase.urlStorage(c) : c);
+      const fotos = [];
+      try {
+        if (cc && window.sb) {
+          const [v, c] = await Promise.all([
+            window.sb.from("vistorias").select("unidade, foto_frente, foto_meio_fundo, foto_fundo_frente, criado_em").eq("cost_center_id", String(cc)).order("criado_em", { ascending: false }).limit(1000),
+            window.sb.from("construction_checks").select("unidade, foto_frente, foto_meio_fundo, foto_fundo_frente, file_paths, date, criado_em").eq("cost_center_id", String(cc)).order("criado_em", { ascending: false }).limit(1000)
+          ]);
+          const vistos = new Set();
+          const add = (cam, rot, quando) => { if (!cam || vistos.has(cam)) return; vistos.add(cam); fotos.push({ url: url(cam), rot, quando: String(quando || "").slice(0, 10) }); };
+          [...((v && v.data) || []), ...((c && c.data) || [])].filter((r) => chave(r.unidade) === k).forEach((r) => {
+            const q = r.date || r.criado_em;
+            add(r.foto_frente, "Frente", q); add(r.foto_meio_fundo, "Meio / fundo", q); add(r.foto_fundo_frente, "Fundo / frente", q);
+            (r.file_paths || []).forEach((cam, i) => { if (/\.(jpe?g|png|webp|heic)$/i.test(cam)) add(cam, "Foto " + (i + 1), q); });
+          });
+        }
+      } catch (e) {}
+      if (box._tok !== tok) return;
+      const fb = box.querySelector(".hg-mp-fotos");
+      const br = (d) => (d ? d.split("-").reverse().join("/") : "");
+      fb.innerHTML = fotos.length
+        ? `<b>📷 Fotos do lote (${fotos.length})</b><div class="hg-mp-fg">${fotos.slice(0, 12).map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.rot)}${f.quando ? " · " + br(f.quando) : ""}"><img src="${esc(f.url)}" alt="${esc(f.rot)}" loading="lazy"><small>${esc(f.rot)}${f.quando ? " · " + br(f.quando) : ""}</small></a>`).join("")}</div>`
+        : `<span class="hg-mu">Sem fotos deste lote.</span>`;
     }
   };
 
