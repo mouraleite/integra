@@ -416,7 +416,8 @@ const EstoqueComercialApp = {
 
   /** 07/12/2026: o /units do Sienge traz lotes vendidos ainda como Disponível (cadastro comercial não atualizado).
       Com contrato ativo ou quitado, a tela mostra Vendida e avisa da divergência; o dado gravado segue o do Sienge. */
-  LIVRES_CODES: ["", "D", "C", "R"],
+  // 29/12/2026 (pedido do Israel): reserva técnica (R) é marcação manual no Sienge e prevalece, mesmo com contrato quitado.
+  LIVRES_CODES: ["", "D", "C"],
   codigoEfetivo(u, fin) {
     const raw = String((u && u.commercialStock) || "").trim().toUpperCase();
     if (!this.LIVRES_CODES.includes(raw)) return raw;

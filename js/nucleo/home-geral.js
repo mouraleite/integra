@@ -274,7 +274,7 @@
   /* ---------- Lotes em estoque (13/12/2026): disponíveis por empreendimento, os 5 maiores e "Outros" ----------
      Mesma regra do app (vistoria-app/estoque.js): "D" no Sienge sem contrato ativo, sem as unidades de área bruta. */
   const Estoque = {
-    CACHE: "crm_home_estoque_v3",
+    CACHE: "crm_home_estoque_v4",
     async carregar() {
       const box = document.getElementById("hg-est");
       if (!box) return;
@@ -296,7 +296,7 @@
         if ((Number(l.area) || 0) >= 20000) return;
         const raw = String(l.commercial_stock || "").trim().toUpperCase();
         const rel = String(l.rel_fin || "").toLowerCase();
-        let t = (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente" || raw === "T" || raw === "O") ? "V" : raw;
+        let t = raw === "R" ? "R" : (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente" || raw === "T" || raw === "O") ? "V" : raw;
         if (!["V", "D", "R", "C"].includes(t)) t = "x";
         const n = String(l.enterprise_name || l.enterprise_id || "N/D").replace(/\s+/g, " ").trim();
         const e = por[n] || (por[n] = { V: 0, D: 0, R: 0, C: 0, x: 0 });
@@ -414,7 +414,7 @@
         const SIT = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado", x: "Outra situação" };
         const lotes = L.filter((l) => (Number(l.area) || 0) < 20000).map((l) => {
           const raw = String(l.commercial_stock || "").trim().toUpperCase(), rel = String(l.rel_fin || "").toLowerCase();
-          let t = (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente" || raw === "T" || raw === "O") ? "V" : raw;
+          let t = raw === "R" ? "R" : (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente" || raw === "T" || raw === "O") ? "V" : raw;
           if (!["V", "D", "R", "C"].includes(t)) t = "x";
           const nm = String(l.name || ""); const i = nm.lastIndexOf("-");
           return { id: String(l.id), nome: nm, q: i > 0 ? nm.slice(0, i) : "", n: i > 0 ? nm.slice(i + 1) : nm, t, area: Number(l.area) || 0 };

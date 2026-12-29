@@ -32,6 +32,8 @@
     const rel = String(l.rel_fin || "").toLowerCase();
     // 28/12/2026: contrato cancelado (distrato) deixa a marca de quitado antiga; o lote voltou ao estoque.
     const cancelado = /^cancelad/i.test(String(l.situation || "").trim());
+    // 29/12/2026 (pedido do Israel): reserva técnica no Sienge prevalece, mesmo com contrato quitado.
+    if (raw === "R") return "R";
     if (!cancelado && (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente")) return "V";
     if (raw === "T" || raw === "O") return "V";
     return raw || "?";
