@@ -1483,6 +1483,19 @@ const ProcessoContraApp = {
       ids.forEach((id) => { this.titulosCli[id] = []; });
       (r.data || []).forEach((x) => { const k = String(x.customer_id); if (this.titulosCli[k] && x.receivable_bill_id) this.titulosCli[k].push({ t: String(x.receivable_bill_id), u: x.name || "" }); });
       this.pintarLista();
+      // 29/12/2026: cliente sem lote no estoque (título distratado ou cancelado): busca os títulos de venda no Sienge,
+      // para o processo continuar ligado ao título antigo.
+      const sem = ids.filter((id) => !this.titulosCli[id].length);
+      if (sem.length && typeof window.relSiengeGet === "function") {
+        for (const id of sem.slice(0, 30)) {
+          try {
+            const rb = await window.relSiengeGet("/accounts-receivable/receivable-bills?customerId=" + encodeURIComponent(id) + "&limit=200");
+            const L = ((rb && rb.results) || (Array.isArray(rb) ? rb : [])).filter((b) => ["CT", "CTCV"].includes(String(b.documentId || "").trim().toUpperCase()));
+            this.titulosCli[id] = L.map((b) => ({ t: String(b.id || b.receivableBillId || ""), u: String(b.unityName || b.unitName || "").trim(), distratado: true })).filter((x) => x.t);
+          } catch (e) { /* sem Sienge: fica sem título */ }
+        }
+        this.pintarLista();
+      }
     } catch (e) { console.warn("[Processos] títulos", e); }
   },
   /** 15/12/2026: títulos do cliente (o do processo primeiro) com a unidade de cada um, para as colunas Título e Unidade. */
@@ -1562,7 +1575,7 @@ const ProcessoContraApp = {
       return `<tr class="pc-linha${info.vencida && !fim ? " is-venc" : ""}" data-pc-abrir="${this.esc(item.id)}" title="Abrir o processo">
         <td><div class="pc-1lf"><strong class="pc-1l" title="${this.esc(lados.autor)}">${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? `<span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</div>${divHtml}</td>
         <td><span class="pc-1l" title="${this.esc(lados.reu)}">${this.esc(lados.reu)}</span></td>
-        <td>${tVis.length ? tVis.map((x) => `<div class="pc-tit">${this.esc(x.t)}</div>`).join("") + mais : `<span style="color:#94a3b8">—</span>`}</td>
+        <td>${tVis.length ? tVis.map((x) => `<div class="pc-tit"${x.distratado ? ' title="Título fora do estoque (distratado ou cancelado no Sienge)"' : ""}>${this.esc(x.t)}${x.distratado ? ' <small style="color:#b45309">distr.</small>' : ""}</div>`).join("") + mais : `<span style="color:#94a3b8">—</span>`}</td>
         <td>${tVis.length ? tVis.map((x) => `<div>${this.esc(x.u || "—")}</div>`).join("") : `<span style="color:#94a3b8">—</span>`}</td>
         <td class="pc-num">${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
         <td><span class="pc-1l" title="${this.esc(this.nomeMotivoItem(item))}">${this.esc(this.nomeMotivoItem(item))}</span></td>
@@ -2671,7 +2684,8 @@ const ProcessoContraApp = {
         reuNome: empresaAutora ? (this.parte.rotulo || this.parte.nome || "") : (empresa + (this.nomeEmpresa(empresa) ? " - " + this.nomeEmpresa(empresa) : "")),
         valorCausa: valor,
         // 12/12/2026: título a receber do cliente (quando o processo foi aberto pelo título).
-        titulo: porTitulo ? String(this.fTitulo || "").replace(/\D/g, "") : "",
+        // 29/12/2026: grava o título buscado mesmo sem empresa no título (ex.: distratado).
+        titulo: String(this.fTitulo || "").replace(/\D/g, ""),
         processo: processo,
         motivo: escolhido.nome,
         motivoId: escolhido.id,
