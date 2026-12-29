@@ -206,6 +206,20 @@
     return t.slice(Math.max(0, fim - 11), fim + 1);
   }
   const vdFrase = (a, b) => (vdVgv() ? `vendas ${vdSemR(a)} · distratos ${vdSemR(b)}` : `${int(a)} ${a === 1 ? "venda" : "vendas"} · ${int(b)} ${b === 1 ? "distrato" : "distratos"}`);
+
+  // 29/12/2026 (pedido do Israel): um placar só (vendas, distratos e saldo × período e ano) no lugar dos 3 cartões altos.
+  function vdPlacar(linhas, per, rotAno, fmt, temAnt, ant) {
+    const chip = (a, b, inv) => {
+      if (!temAnt) return "";
+      const x = a - b;
+      if (!b) return x ? `<i class="vp-chip ${(inv ? x < 0 : x > 0) ? "sobe" : "desce"}" title="ano anterior: ${fmt(b)}">${x > 0 ? "+" : ""}${fmt(x)}</i>` : `<i class="vp-chip neutro">=</i>`;
+      const p = Math.round(x / b * 100), bom = inv ? x < 0 : x > 0;
+      return `<i class="vp-chip ${x === 0 ? "neutro" : bom ? "sobe" : "desce"}" title="ano anterior: ${fmt(b)}">${x === 0 ? "=" : (x > 0 ? "▲ " : "▼ ") + Math.abs(p) + "%"}</i>`;
+    };
+    return `<div class="card vd-placar"><table><thead><tr><th></th><th>${per}</th><th>No ano · ${rotAno}</th></tr></thead><tbody>
+      ${linhas.map((l) => `<tr class="${l.dest ? "dest" : ""}"><th>${l.t}</th><td><b class="${l.cls || ""}">${fmt(l.p)}</b>${chip(l.p, l.pa, l.inv)}</td><td><b class="${l.cls || ""}">${fmt(l.a)}</b>${chip(l.a, l.aa, l.inv)}</td></tr>`).join("")}
+      </tbody></table>${temAnt ? `<small class="vp-nota">▲▼ comparado com o mesmo período de ${ant}</small>` : ""}</div>`;
+  }
   const htmlVendas = (v) => `<div class="pc-vendas" id="pc-vendas">${corpoVendas(v)}</div>`;
   function corpoVendas(v) {
     const P = vdPeriodo(v), porMes = {};
@@ -240,10 +254,9 @@
       <div class="vd-filtros"><select id="pcv-ano" aria-label="Ano">${[P.h.ano, P.h.ano - 1].map((y) => `<option ${y === VD.ano ? "selected" : ""}>${y}</option>`).join("")}</select>
         <button type="button" class="vd-link" id="pcv-todos">Ano todo</button><button type="button" class="vd-link" id="pcv-atual">Mês atual</button><div class="vd-modo" role="group" aria-label="Mostrar em"><button type="button" class="${vdVgv() ? "" : "on"}" data-pcv-modo="un">Lotes</button><button type="button" class="${vdVgv() ? "on" : ""}" data-pcv-modo="vgv">VGV</button></div></div>
       <div class="vd-meses">${MESES.map((n, i) => `<button type="button" class="vd-mes${VD.meses.indexOf(i + 1) >= 0 ? " on" : ""}" aria-pressed="${VD.meses.indexOf(i + 1) >= 0}" data-pcv-mes="${i + 1}" ${i + 1 > P.max ? "disabled" : ""}>${n}</button>`).join("")}</div>
-      <div class="vd-kpis">${cartao("Vendas", N.v, N.v0, N.va, N.va0, "", false)}${cartao("Distratos", N.d, N.d0, N.da, N.da0, "neg", true)}${cartao("Saldo (vendas − distratos)", sl, N.v0 - N.d0, sa, N.va0 - N.da0, "", false, true)}</div>
+      ${vdPlacar([{ t: "Vendas", p: N.v, pa: N.v0, a: N.va, aa: N.va0 }, { t: "Distratos", p: N.d, pa: N.d0, a: N.da, aa: N.da0, cls: "neg", inv: true }, { t: "Saldo", p: sl, pa: N.v0 - N.d0, a: sa, aa: N.va0 - N.da0, dest: true }], esc(per), vdRotulo(ytd), vdF, temAnt, ant)}
       <div class="card vd-graf"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
         <div class="vd-nav"><button type="button" class="vd-nav-b" data-pcv-passo="-1" aria-label="Mês anterior" ${porMes[vdYm(P.ref > 1 ? VD.ano : ant, P.ref > 1 ? P.ref - 1 : 12)] && (P.ref > 1 || VD.ano === P.h.ano) ? "" : "disabled"}>‹</button><div class="vd-sel" id="pcv-sel"><b>${esc(per)}</b><span>${vdFrase(N.v, N.d)} · saldo ${sl > 0 ? "+" : ""}${vdSemR(sl)}</span></div><button type="button" class="vd-nav-b" data-pcv-passo="1" aria-label="Próximo mês" ${VD.ano === P.h.ano && P.ref === P.h.mes ? "disabled" : ""}>›</button></div>
-        <small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo.</small>
         <div class="vd-graf-box"><canvas id="pc-g-vendas"></canvas></div></div>
       ${emps.length && ((v.empMeses || []).length > 1) ? `<div class="card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(per)}${vdVgv() ? " · R$" : ""}</span>${ehAtual ? "" : `<button type="button" class="vd-link" data-pcv-atual>Ver mês atual</button>`}</div>
         <table class="vd-tab pcv-tab"><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead>

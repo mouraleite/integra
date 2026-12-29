@@ -2804,3 +2804,21 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-ob-custo-g .bom em { color: #15803d; font-weight: 600; } .pc-ob-custo-g .ruim em { color: #b91c1c; font-weight: 600; }
 .pc-ob-custo-l span { display: grid; } .pc-ob-custo-l .dir { text-align: right; } .pc-ob-custo-l b { font-size: .8rem; }
 .pc-ob-custo-bar { position: relative; }
+
+/* 29/12/2026 (pedido do Israel): placar de vendas (vendas, distratos e saldo × período e ano) */
+.vd-placar { padding: 12px 14px 10px; }
+.vd-placar table { width: 100%; border-collapse: collapse; }
+.vd-placar thead th { font-size: .7rem; font-weight: 700; color: #64748b; text-align: right; padding: 0 0 6px; text-transform: none; }
+.vd-placar thead th:first-child { text-align: left; }
+.vd-placar tbody th { text-align: left; font-size: .86rem; font-weight: 600; color: #334155; padding: 9px 0; }
+.vd-placar td { text-align: right; padding: 9px 0; white-space: nowrap; }
+.vd-placar tbody tr + tr > * { border-top: 1px solid #f1f5f9; }
+.vd-placar td b { font-size: 1.25rem; font-weight: 800; color: #0f172a; }
+.vd-placar td b.neg { color: #b91c1c; }
+.vd-placar tr.dest > * { background: #f0fdf4; }
+.vd-placar tr.dest th { color: #105436; font-weight: 800; padding-left: 8px; border-radius: 10px 0 0 10px; }
+.vd-placar tr.dest td:last-child { padding-right: 8px; border-radius: 0 10px 10px 0; }
+.vd-placar tr.dest b { color: #105436; font-size: 1.4rem; }
+.vp-chip { display: inline-block; margin-left: 6px; min-width: 44px; padding: 2px 6px; border-radius: 999px; font-style: normal; font-size: .66rem; font-weight: 700; text-align: center; vertical-align: 3px; }
+.vp-chip.sobe { background: #dcfce7; color: #166534; } .vp-chip.desce { background: #fee2e2; color: #991b1b; } .vp-chip.neutro { background: #f1f5f9; color: #64748b; }
+.vp-nota { display: block; margin-top: 6px; font-size: .66rem; color: #94a3b8; }

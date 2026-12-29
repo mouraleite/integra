@@ -67,6 +67,19 @@
   }
 
   // inverter: para distratos, subir é ruim (vermelho).
+  // 29/12/2026 (pedido do Israel): um placar só (vendas, distratos e saldo × período e ano) no lugar dos 3 cartões altos.
+  function vdPlacar(linhas, per, rotAno, fmt, temAnt, ant) {
+    const chip = (a, b, inv) => {
+      if (!temAnt) return "";
+      const x = a - b;
+      if (!b) return x ? `<i class="vp-chip ${(inv ? x < 0 : x > 0) ? "sobe" : "desce"}" title="ano anterior: ${fmt(b)}">${x > 0 ? "+" : ""}${fmt(x)}</i>` : `<i class="vp-chip neutro">=</i>`;
+      const p = Math.round(x / b * 100), bom = inv ? x < 0 : x > 0;
+      return `<i class="vp-chip ${x === 0 ? "neutro" : bom ? "sobe" : "desce"}" title="ano anterior: ${fmt(b)}">${x === 0 ? "=" : (x > 0 ? "▲ " : "▼ ") + Math.abs(p) + "%"}</i>`;
+    };
+    return `<div class="card vd-placar"><table><thead><tr><th></th><th>${per}</th><th>No ano · ${rotAno}</th></tr></thead><tbody>
+      ${linhas.map((l) => `<tr class="${l.dest ? "dest" : ""}"><th>${l.t}</th><td><b class="${l.cls || ""}">${fmt(l.p)}</b>${chip(l.p, l.pa, l.inv)}</td><td><b class="${l.cls || ""}">${fmt(l.a)}</b>${chip(l.a, l.aa, l.inv)}</td></tr>`).join("")}
+      </tbody></table>${temAnt ? `<small class="vp-nota">▲▼ comparado com o mesmo período de ${ant}</small>` : ""}</div>`;
+  }
   function variacao(atual, anterior, inverter) {
     const dif = atual - anterior;
     const pct = anterior > 0 ? ((dif / anterior) * 100).toFixed(1).replace(".", ",") : (dif > 0 ? "100,0" : "0,0");
@@ -274,20 +287,11 @@
       <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><div class="vd-modo" role="group" aria-label="Mostrar em"><button type="button" class="${ehVgv() ? "" : "on"}" data-vd-modo="un">Unidades</button><button type="button" class="${ehVgv() ? "on" : ""}" data-vd-modo="vgv">VGV</button></div><button type="button" id="vd-atualizar">Atualizar</button></div>
       ${filtrosHtml()}
       ${est.aviso ? `<p class="cp-erro">${esc(est.aviso)}</p>` : ""}
-      <div class="vd-kpis">
-        ${[
-          /* 09/12/2026: 3 cartões (vendas, distratos e saldo), cada um com o período escolhido e o ano. */
-          { t: "Vendas", p: g.vendasPeriodo, pa: g.vendasPeriodoAnt, a: g.vendasAno, aa: g.vendasAnoAnt, cls: "" },
-          { t: "Distratos", p: g.distratosPeriodo, pa: g.distratosPeriodoAnt, a: g.distratosAno, aa: g.distratosAnoAnt, cls: "neg", inv: true },
-          { t: "Saldo (vendas − distratos)", p: liq, pa: liqAnt, a: liqAno, aa: liqAnoAnt, cls: "", destaque: true }
-        ].map((k) => `<div class="vd-kpi vd-kpi2${k.destaque ? " destaque" : ""}"><small>${k.t}</small>
-          <div class="vd-kpi-lados">
-            <div><em>${esc(periodo)}</em><b class="${k.cls}">${fv(k.p)}</b><span>${variacao(k.p, k.pa, k.inv)}</span></div>
-            <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${fv(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
-          </div></div>`).join("")}
-      </div>
+      ${vdPlacar([{ t: "Vendas", p: g.vendasPeriodo, pa: g.vendasPeriodoAnt, a: g.vendasAno, aa: g.vendasAnoAnt },
+        { t: "Distratos", p: g.distratosPeriodo, pa: g.distratosPeriodoAnt, a: g.distratosAno, aa: g.distratosAnoAnt, cls: "neg", inv: true },
+        { t: "Saldo", p: liq, pa: liqAnt, a: liqAno, aa: liqAnoAnt, dest: true }], esc(periodo), esc(ytd), fv, true, g.year - 1)}
       <div class="card vd-graf"><div class="vd-graf-cab"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
-        </div><div class="vd-nav"><button type="button" class="vd-nav-b" id="vd-mes-ant" aria-label="Mês anterior">‹</button><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${fv(g.vendasPeriodo)} ${ehVgv() ? "em vendas" : "vendas"} · ${fv(g.distratosPeriodo)} ${ehVgv() ? "em distratos" : "distratos"} · saldo ${liq > 0 ? "+" : ""}${fv(liq)}</span></div><button type="button" class="vd-nav-b" id="vd-mes-prox" aria-label="Próximo mês"${ehAtual ? " disabled" : ""}>›</button></div><small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+        </div><div class="vd-nav"><button type="button" class="vd-nav-b" id="vd-mes-ant" aria-label="Mês anterior">‹</button><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${fv(g.vendasPeriodo)} ${ehVgv() ? "em vendas" : "vendas"} · ${fv(g.distratosPeriodo)} ${ehVgv() ? "em distratos" : "distratos"} · saldo ${liq > 0 ? "+" : ""}${fv(liq)}</span></div><button type="button" class="vd-nav-b" id="vd-mes-prox" aria-label="Próximo mês"${ehAtual ? " disabled" : ""}>›</button></div><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">${ehVgv() ? "Valores em VGV. " : ""}Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab${ehVgv() ? " vd-tab-vgv" : ""}"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${fv(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${fv(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${fv(p.vendas - p.distratos)}</b></td></tr>`).join("")}
