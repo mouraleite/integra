@@ -2628,6 +2628,26 @@ window.billNeedsQuitacaoTipoEnrich = function(bill) {
   const insts = (bill && bill.defaulterInstallments) || [];
   if (!insts.length) return false;
   if (insts.some((inst) => window.installmentIsSinalSI(inst))) return false;
+  // 29/12/2026: título já conferido no Sienge hoje, com o tipo de todas as parcelas vencidas, não é consultado de novo
+  // (antes, reabrir a tela refazia a conferência dos títulos cujas vencidas não são sinal).
+  try {
+    const cache = window.readParcelaTipoCache();
+    const ids = [bill.id, bill.saleId, bill.receivableBillId].map(window.normalizeTituloId).filter(Boolean);
+    let map = null;
+    ids.forEach((id) => { if (!map && cache[id]) map = cache[id]; });
+    if (map && map.at) {
+      const d = new Date(map.at);
+      const dia = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const hoje = typeof window.todayIsoLocal === "function" ? window.todayIsoLocal() : new Date().toISOString().slice(0, 10);
+      const cobre = insts.every((inst) => {
+        if (!inst) return true;
+        const due = String(inst.dueDate || inst.due || "").slice(0, 10);
+        const num = inst.installmentNumber != null ? inst.installmentNumber : (inst.number != null ? inst.number : inst.installmentId);
+        return (due && map.byDue && map.byDue[due]) || (num != null && map.byNum && map.byNum[String(num)]);
+      });
+      if (dia === hoje && cobre) return false;
+    }
+  } catch (e) {}
   return true;
 };
 
