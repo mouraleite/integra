@@ -264,6 +264,8 @@ async function montarResumo(parceria, hoje, filtro) {
   let obras = [];
   try { obras = await lerObras(centros.map((c) => c.id), hoje); } catch (e) { console.warn("[parceiro] obras: " + (e && e.message)); }
   if (sel) obras = obras.filter((o) => sel.some((id) => String(o.id) === id || String(o.id).slice(0, 3) === id.slice(0, 3)));
+  // 29/12/2026: quantos lotes a obra atende (para o custo por lote).
+  obras.forEach((o) => { const id = String(o.id); const n = todosLotes.filter((l) => String(l.enterprise_id) === id).length || todosLotes.filter((l) => String(l.enterprise_id).slice(0, 3) === id.slice(0, 3)).length; o.lotes = n || null; });
   let verbas = { mkt: null, comercial: null };
   const demo = DEMO.ehDemo(parceria.id);
   if (demo) verbas = core.verbasParceria(DEMO.verbaMkt(hoje, parceria.id), DEMO.verbaCom(hoje, parceria.id), emps);

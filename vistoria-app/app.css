@@ -2779,3 +2779,28 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 
 /* 29/12/2026 (pedido do Israel): bolinha da etapa em andamento preenchida no percentual da etapa */
 .pc-ets li.and i { background: conic-gradient(#1b8253 0 var(--p, 50%), #e7f0eb var(--p, 50%) 100%); }
+
+/* 29/12/2026 (pedido do Israel): obra com realizado × planejado × desvio e custo da obra por lote */
+.pc-ob-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 10px; }
+.pc-ob-3 > div { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 10px; text-align: center; }
+.pc-ob-3 small { display: block; font-size: .68rem; color: #64748b; font-weight: 600; }
+.pc-ob-3 b { display: block; font-size: 1.05rem; color: #0f172a; }
+.pc-ob-3 em { display: block; font-style: normal; font-size: .62rem; font-weight: 600; }
+.pc-ob-3 .bom { background: #f0fdf4; border-color: #bbf7d0; } .pc-ob-3 .bom b, .pc-ob-3 .bom em { color: #15803d; }
+.pc-ob-3 .aten { background: #fffbeb; border-color: #fde68a; } .pc-ob-3 .aten b, .pc-ob-3 .aten em { color: #b45309; }
+.pc-ob-3 .ruim { background: #fef2f2; border-color: #fecaca; } .pc-ob-3 .ruim b, .pc-ob-3 .ruim em { color: #b91c1c; }
+.pc-ob-custo { border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.pc-ob-custo-cab { display: flex; justify-content: space-between; align-items: baseline; }
+.pc-ob-custo-cab b { font-size: .9rem; color: #105436; } .pc-ob-custo-cab span { font-size: 1.05rem; font-weight: 800; color: #0f172a; }
+.pc-ob-custo-bar { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
+.pc-ob-custo-bar i { display: block; height: 100%; background: linear-gradient(90deg, #16a34a, #105436); border-radius: 999px; }
+.pc-ob-custo-l { display: flex; justify-content: space-between; gap: 8px; font-size: .72rem; color: #64748b; }
+.pc-ob-custo-l b { color: #0f172a; }
+.pc-ob-custo-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 10px; }
+.pc-ob-custo-g > div { background: #f8fafc; border-radius: 10px; padding: 8px 10px; }
+.pc-ob-custo-g small { display: block; font-size: .68rem; color: #64748b; font-weight: 600; }
+.pc-ob-custo-g b { display: block; font-size: .98rem; color: #0f172a; }
+.pc-ob-custo-g em { display: block; font-style: normal; font-size: .66rem; color: #64748b; }
+.pc-ob-custo-g .bom em { color: #15803d; font-weight: 600; } .pc-ob-custo-g .ruim em { color: #b91c1c; font-weight: 600; }
+.pc-ob-custo-l span { display: grid; } .pc-ob-custo-l .dir { text-align: right; } .pc-ob-custo-l b { font-size: .8rem; }
+.pc-ob-custo-bar { position: relative; }

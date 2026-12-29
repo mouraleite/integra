@@ -1081,11 +1081,24 @@
     </section>`;
   }
 
-  /* 12/12/2026: obra para o parceiro, simples: avanço físico (real × planejado), marcos e dias para a entrega. Sem custos. */
+  /* 12/12/2026: obra para o parceiro: avanço físico (real × planejado), dias para a entrega e (29/12/2026) custo da obra. */
   const mesAno = (d) => (d ? MESES[Number(d.slice(5, 7)) - 1] + "/" + d.slice(0, 4) : "—");
   /* 13/12/2026: uma aba por obra (quando tem mais de uma); só a data de entrega ao cliente (sem os outros marcos);
      etapas da obra pelo contratado de cada etapa no Sienge (só %); empreendimento sem obra em andamento = concluída. */
   const nomeCurtoObra = (n) => String(n || "").replace(/^[A-ZÇÃÁÉÍÓÚÂÊÔÕ ]+ - /, "");
+  function htmlCustoObra(o) {
+    const c = o.custo;
+    const brl = (v) => "R$ " + Math.round(Number(v) || 0).toLocaleString("pt-BR");
+    if (!c || !c.orcado) return "";
+    const previsto = (c.realizado || 0) + (c.aRealizar || 0);
+    const dif = previsto - c.orcado, pr = Math.min(100, Math.round((c.realizado || 0) / c.orcado * 100));
+    const n = Number(o.lotes) || 0;
+    return `<div class="pc-ob-custo"><div class="pc-ob-custo-cab"><b>Custo da obra</b><span>${brl(c.orcado)}</span></div>
+      <div class="pc-ob-custo-bar"><i style="width:${pr}%"></i></div>
+      <div class="pc-ob-custo-l"><span>Realizado<b>${brl(c.realizado)}</b></span><span class="dir">A realizar<b>${brl(c.aRealizar)}</b></span></div>
+      <div class="pc-ob-custo-g">${n ? `<div><small>Por lote</small><b>${brl(c.orcado / n)}</b><em>${int(n)} lotes</em></div>` : ""}
+        <div class="${dif > c.orcado * 0.01 ? "ruim" : "bom"}"><small>Previsão final</small><b>${brl(previsto)}</b><em>${dif > c.orcado * 0.01 ? brl(dif) + " acima do orçado" : dif < -c.orcado * 0.01 ? brl(-dif) + " abaixo do orçado" : "dentro do orçado"}</em></div></div></div>`;
+  }
   function htmlObraUma(o) {
     const G = window.IntegraCelularGraf;
     if (o.concluida) {
@@ -1093,8 +1106,12 @@
       return `<section class="card pc-card"><h3>${esc(o.nome)}</h3>${vel}<span class="pc-ob-st ok">Obra concluída</span><p class="pc-ob-fim">✓ Todas as etapas concluídas.</p></section>`;
     }
     const tem = o.fisReal != null;
-    const st = !tem ? "" : o.atrasoPP == null ? "" : o.atrasoPP > 2 ? `<span class="pc-ob-st atr">Abaixo do planejado · ${String(o.atrasoPP).replace(".", ",")} p.p.</span>` : `<span class="pc-ob-st ok">No ritmo planejado</span>`;
-    const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada" + (o.fisPlan != null ? " · planejado " + String(o.fisPlan).replace(".", ",") + "%" : ""), cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+    // 29/12/2026 (pedido do Israel): real × planejado × desvio numa linha clara, prazo de entrega e custo da obra com valor por lote.
+    const pctT = (v) => String(Math.round(Number(v) * 10) / 10).replace(".", ",") + "%";
+    const desv = tem && o.fisPlan != null ? Math.round((o.fisReal - o.fisPlan) * 10) / 10 : null;
+    const st = !tem ? "" : `<div class="pc-ob-3"><div><small>Realizado</small><b>${pctT(o.fisReal)}</b></div><div><small>Planejado</small><b>${o.fisPlan != null ? pctT(o.fisPlan) : "—"}</b></div>
+      <div class="${desv == null ? "" : desv < -2 ? "ruim" : desv < 0 ? "aten" : "bom"}"><small>Desvio</small><b>${desv == null ? "—" : (desv > 0 ? "+" : desv < 0 ? "−" : "") + String(Math.abs(desv)).replace(".", ",") + " p.p."}</b><em>${desv == null ? "" : desv < -2 ? "abaixo do planejado" : desv < 0 ? "levemente abaixo" : "no ritmo"}</em></div></div>`;
+    const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada", cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
     const dias = o.diasEntrega;
     const et = o.etapas || [];
     const feitas = et.filter((e) => e.sit === "ok").length;
@@ -1106,6 +1123,7 @@
     return `<section class="card pc-card">
         <h3>${esc(o.nome)}${o.ref ? ` <small>medição de ${esc(mesRot(o.ref))}</small>` : ""}</h3>
         ${vel}${st}
+        ${htmlCustoObra(o)}
         ${o.entrega ? `<div class="pc-ob-ent ${dias != null && dias < 0 ? "atr" : ""}"><b>${dias == null ? "—" : int(Math.abs(dias))}</b><span>${dias != null && dias < 0 ? "dias após a data de entrega" : "dias para a entrega ao cliente"}</span><small>${dataBr(o.entrega)}</small></div>` : ""}
         ${etapas}
       </section>`;
