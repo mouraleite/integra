@@ -350,10 +350,7 @@
     t.id = "trava-digital"; t.className = "trava-digital";
     t.innerHTML = `<div class="trava-box">
         <img src="/vistoria-app/logo-ml.png?v=1" alt="Moura Leite">
-        <b>App travado</b>
-        <p>Ficou ${inativoMin} min sem uso. Confirme que é você para continuar.</p>
-        <span class="trava-email">${esc(emailConta())}</span>
-        <button type="button" class="btn grande" id="trava-dig">👆 Destravar com a digital</button>
+        <button type="button" class="btn grande" id="trava-dig">👆 Entrar com a digital</button>
         <div class="trava-erro" id="trava-erro" hidden></div>
         <button type="button" class="trava-outra" id="trava-outra">Entrar com outra conta</button>
       </div>`;
