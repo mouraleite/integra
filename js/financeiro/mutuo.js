@@ -1223,10 +1223,8 @@ window.MutuoApp = {
           item.msgs.push("Atenção: os arquivos não foram guardados no Integra (" + e.message + "). Baixe-os abaixo.");
         }
         item._aaaamm = comp.aaaamm;
-        item._arquivos = [
-          { nome: nd.nomePdf, bytes: nd.pdf, tipo: "application/pdf" },
-          { nome: nd.nomeXlsx, bytes: nd.xlsx, tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
-        ];
+        // Na pasta da rede vai só o PDF; o Excel continua no Integra (resultado e Histórico).
+        item._arquivos = [{ nome: nd.nomePdf, bytes: nd.pdf, tipo: "application/pdf" }];
         if (this.pastaHandle) {
           try {
             if (!(await acessoPasta)) throw new Error("o Chrome não deu acesso à pasta");
@@ -1267,7 +1265,7 @@ window.MutuoApp = {
     this.render();
   },
 
-  // ---------- pasta da rede (o Chrome grava o PDF e o Excel numa pasta escolhida pela pessoa) ----------
+  // ---------- pasta da rede (o Chrome grava o PDF da ND numa pasta escolhida pela pessoa) ----------
   // O "atalho" da pasta fica guardado neste navegador (IndexedDB). O Chrome pode pedir para confirmar o acesso.
   pastaHandle: undefined,
   pastaNome: "",
@@ -1400,7 +1398,7 @@ window.MutuoApp = {
     return `<div class="mtd-pasta">
       <i data-lucide="folder-down"></i>
       ${this.pastaHandle
-        ? `<span>Ao executar, o PDF e o Excel são salvos na pasta <b>${this.esc(this.pastaNome)}</b>${this.pastaSubMes ? " (em subpasta do mês)" : ""}.</span>
+        ? `<span>Ao executar, o PDF de cada ND é salvo na pasta <b>${this.esc(this.pastaNome)}</b>${this.pastaSubMes ? " (em subpasta do mês)" : ""}.</span>
            <button type="button" class="mtd-link" id="mtd-pasta-trocar">Trocar pasta</button>
            <button type="button" class="mtd-link" id="mtd-pasta-esquecer">Não salvar em pasta</button>`
         : `<span>As NDs não estão sendo salvas em pasta.</span>
@@ -1594,7 +1592,7 @@ window.MutuoApp = {
         ${i.billId ? `<span>Título Sienge: <b>${this.esc(i.billId)}</b></span>` : ""}
         ${this.htmlArquivo(i.pdf, "pdf")}${this.htmlArquivo(i.xlsx, "xlsx")}
         ${i.erro ? `<div class="mtd-msg ruim">${this.esc(i.erro)}</div>` : ""}
-        ${i.naPasta ? `<div class="mtd-msg bom">PDF e Excel salvos na pasta ${this.esc(i.naPasta)}.</div>` : ""}
+        ${i.naPasta ? `<div class="mtd-msg bom">PDF salvo na pasta ${this.esc(i.naPasta)}.</div>` : ""}
         ${i.erroPasta ? `<div class="mtd-msg ruim">${this.esc(i.erroPasta)}</div>` : ""}
         ${(i.msgs || []).length ? `<div class="mtd-msg">${(i.msgs || []).map((m) => this.esc(m)).join(" • ")}</div>` : ""}
         ${i.mensagem ? `<div class="mtd-msg">${this.esc(i.mensagem)}</div>` : ""}
