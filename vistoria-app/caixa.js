@@ -250,7 +250,17 @@
       ${dias.map((d) => {
         const ab = !!abertos[d.d];
         const temEst = (d.it || []).some((x) => x[3] === "est");
-        const itens = ab ? `<div class="cx2-dia-it">${(d.it || []).map((x) => `<div class="cx2-it ${x[0] === "e" ? "ent" : "sai"}"><span>${esc(x[1])}${x[3] === "est" ? ` <em class="cx2-est">Estimativa</em>` : ""}</span><b>${x[0] === "e" ? "+" : "−"} ${curto(x[2])}</b></div>`).join("") || `<p class="cx2-dias-vazio">Sem movimento.</p>`}</div>` : "";
+        // 29/12/2026 (pedido do Israel): como no fluxo de caixa diário do Integra: primeiro as entradas detalhadas, depois as saídas.
+        const linhaIt = (x) => `<div class="cx2-it ${x[0] === "e" ? "ent" : "sai"}"><span>${esc(x[1])}${x[3] === "est" ? ` <em class="cx2-est">Estimativa</em>` : ""}</span><b>${x[0] === "e" ? "+" : "−"} ${curto(x[2])}</b></div>`;
+        const grupoIt = (tp, nome) => {
+          const L = (d.it || []).filter((x) => x[0] === tp);
+          if (!L.length) return "";
+          const outros = (x) => /^Outros \(/.test(String(x[1] || ""));
+          L.sort((a, b) => (outros(a) - outros(b)) || (num(b[2]) - num(a[2])));
+          const tot = L.reduce((t, x) => t + num(x[2]), 0);
+          return `<div class="cx2-it-cab ${tp === "e" ? "ent" : "sai"}"><span>${nome}</span><b>${curto(tot)}</b></div>${L.map(linhaIt).join("")}`;
+        };
+        const itens = ab ? `<div class="cx2-dia-it">${(grupoIt("e", "Entradas") + grupoIt("s", "Saídas")) || `<p class="cx2-dias-vazio">Sem movimento.</p>`}</div>` : "";
         return `<div class="cx2-dia${ab ? " aberto" : ""}${num(d.saldo) < 0 ? " neg" : ""}"><button type="button" class="cx2-dia-b" data-cx2-dia="${esc(f.companyId)}|${esc(d.d)}">
           <span class="cx2-dia-d">${esc(sd(d.d))}${temEst ? ` <em class="cx2-est" title="Estimativa de repasse ou distribuição">E</em>` : ""}</span>
           <span class="ent">${num(d.e) ? curto(d.e) : "—"}</span><span class="sai">${num(d.s) ? curto(d.s) : "—"}</span><span class="${num(d.saldo) < 0 ? "neg" : ""}">${curto(d.saldo)}</span></button>${itens}</div>`;

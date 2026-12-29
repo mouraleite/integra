@@ -2744,3 +2744,10 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-rel-mais2 button i { font-style: normal; color: #94a3b8; font-size: 1.3rem; }
 .pc-rel-mais2 button.on { border-color: #105436; background: #eef6f1; }
 .pc-rel-mais2 button:disabled { opacity: .55; }
+
+/* 29/12/2026: Saldo caixa: dia aberto com entradas e depois saídas, cada grupo com título e total */
+.cx2-it-cab { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 4px; padding: 4px 0; border-bottom: 1px solid #e2e8f0; font-size: .74rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.cx2-it-cab:first-child { margin-top: 2px; }
+.cx2-it-cab.ent { color: #15803d; }
+.cx2-it-cab.sai { color: #b91c1c; }
+.cx2-it-cab b { font-size: .82rem; }
