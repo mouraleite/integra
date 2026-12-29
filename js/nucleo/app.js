@@ -46254,7 +46254,9 @@ window.openRelConstrucaoAlbum = function(el, opts) {
 /* 13/12/2026 (pedido com print): a janela Construção mostra o lote no satélite do Google, como o "Abrir Lote" do
    Relacionamento: quadras do KMZ, os lotes vizinhos com o nome e o lote do cliente em destaque (contorno/ponto
    vermelho, rótulo grande e o círculo de 5 m que a análise do satélite usa). */
-window.relConstrucaoMapa = async function(boxId, cc, unit) {
+window.relConstrucaoMapa = async function(boxId, cc, unit, opts) {
+  // 29/12/2026 (Israel): opts.soAlvo = só o lote escolhido leva nome (home: sem os rótulos dos vizinhos).
+  const soAlvo = !!(opts && opts.soAlvo);
   const box = document.getElementById(boxId), leg = document.getElementById(boxId + "-leg");
   const aviso = (t) => { if (leg) leg.textContent = t; };
   if (!box || typeof L === "undefined") return;
@@ -46280,7 +46282,7 @@ window.relConstrucaoMapa = async function(boxId, cc, unit) {
     const q = ptsDe(p); if (!q.length || !perto(q[0])) return;
     if (q.length > 2) L.polygon(q.map((x) => [x.lat, x.lng]), { color: "#ffffff", weight: 1, opacity: .7, fillOpacity: 0 }).addTo(map);
     const c = q.length > 2 ? { lat: q.reduce((a, x) => a + x.lat, 0) / q.length, lng: q.reduce((a, x) => a + x.lng, 0) / q.length } : q[0];
-    L.marker([c.lat, c.lng], { interactive: false, icon: L.divIcon({ className: "", html: `<span style="transform:translate(-50%,-50%);display:inline-block;font-size:10px;font-weight:700;color:#fff;background:rgba(15,23,42,.55);border-radius:3px;padding:0 3px;white-space:nowrap;">${esc(nomeDe(p))}</span>` }) }).addTo(map);
+    if (!soAlvo) L.marker([c.lat, c.lng], { interactive: false, icon: L.divIcon({ className: "", html: `<span style="transform:translate(-50%,-50%);display:inline-block;font-size:10px;font-weight:700;color:#fff;background:rgba(15,23,42,.55);border-radius:3px;padding:0 3px;white-space:nowrap;">${esc(nomeDe(p))}</span>` }) }).addTo(map);
   });
   if (pa.length > 2) {
     const pol = L.polygon(pa.map((x) => [x.lat, x.lng]), { color: "#dc2626", weight: 3, fillColor: "#dc2626", fillOpacity: .12 }).addTo(map);

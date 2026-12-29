@@ -451,7 +451,7 @@
       const tok = (box._tok = (box._tok || 0) + 1);
       box.innerHTML = `<div class="hg-mp-fotos"><span class="hg-mu">Procurando fotos do lote…</span></div>
         ${cc && typeof window.relConstrucaoMapa === "function" && typeof L !== "undefined" ? `<div id="hg-mp-sat" class="hg-mp-sat"></div><div id="hg-mp-sat-leg" class="hg-mp-sat-leg">Satélite · carregando o lote…</div>` : `<p class="hg-mu">Mapa de satélite indisponível para este empreendimento.</p>`}`;
-      if (cc && typeof window.relConstrucaoMapa === "function" && typeof L !== "undefined") { try { window.relConstrucaoMapa("hg-mp-sat", cc, l.nome); } catch (e) {} }
+      if (cc && typeof window.relConstrucaoMapa === "function" && typeof L !== "undefined") { try { window.relConstrucaoMapa("hg-mp-sat", cc, l.nome, { soAlvo: true }); } catch (e) {} }
       const chave = (u) => String(u || "").toUpperCase().replace(/QUADRA|LOTE|QD|LT/g, " ").split(/[^A-Z0-9]+/).filter(Boolean).map((p) => p.replace(/^0+(?=\d)/, "")).join("-");
       const k = chave(l.nome), url = (c) => (window.DadosBase && window.DadosBase.urlStorage ? window.DadosBase.urlStorage(c) : c);
       const fotos = [];
