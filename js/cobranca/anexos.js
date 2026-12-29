@@ -5668,12 +5668,13 @@ const AnexosApp = {
                  custName = 'Cliente';
                  const matchedCust = anexosContractPeople().find(c => String(c.id) === String(targetCustId));
                  if (matchedCust) custName = matchedCust.name;
-                 const summaryMsg = `✅ Enviado p/ Cliente: <strong>${custName} (ID: ${targetCustId})</strong>`;
+                 // 29/12/2026: diz qual documento foi enviado (antes só o destino, igual para todos).
+                 const summaryMsg = `✅ <strong>${anexosEscDoc(multipart.fileName)}</strong> enviado p/ Cliente: ${custName} (ID: ${targetCustId})`;
                  if (summaryEl) summaryEl.innerHTML += `<div style="color: var(--color-success); margin-bottom: 4px; font-weight: 500;">${summaryMsg}</div>`;
                  console.log(`[SUCESSO] Anexo '${multipart.fileName}' enviado para o Cliente ID: ${targetCustId}`);
                  AnexosState.lastUploadedCustomerId = targetCustId;
               } else {
-                 const summaryMsg = `✓ Enviado p/ Unidade: <strong>${unitName.trim()}</strong>`;
+                 const summaryMsg = `✓ <strong>${anexosEscDoc(multipart.fileName)}</strong> enviado p/ Unidade ${unitName.trim()}`;
                  if (summaryEl) summaryEl.innerHTML += `<div style="color: var(--color-success); margin-bottom: 4px; font-weight: 500;">${summaryMsg}</div>`;
               }
               if (typeof window.logCrmAudit === 'function') {
@@ -6473,3 +6474,8 @@ window.addEventListener('beforeunload', (e) => {
     e.returnValue = 'Você tem anexos não enviados. Se sair, eles serão perdidos. Deseja continuar?';
   }
 });
+
+// 29/12/2026: nome do documento no resumo do envio (texto seguro em HTML).
+function anexosEscDoc(t) {
+  return String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
