@@ -2751,3 +2751,10 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .cx2-it-cab.ent { color: #15803d; }
 .cx2-it-cab.sai { color: #b91c1c; }
 .cx2-it-cab b { font-size: .82rem; }
+
+/* 29/12/2026: barrinha verde de progresso (Saldo caixa › Aplicações) */
+.cx2-prog { padding: 28px 8px; text-align: center; color: #64748b; font-size: .9rem; }
+.cx2-prog p { margin: 0 0 12px; }
+.cx2-prog-bar { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.cx2-prog-bar i { display: block; height: 100%; background: linear-gradient(90deg, #16a34a, #105436); border-radius: 999px; transition: width .35s ease; }
+.cx2-prog small { display: block; margin-top: 6px; font-weight: 700; color: #105436; }

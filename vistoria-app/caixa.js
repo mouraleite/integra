@@ -150,6 +150,14 @@
     } catch (e) { return {}; }
   }
 
+  function atualizarPasso() {
+    const A = est.apl, r = est.raiz;
+    if (!r) return;
+    const p = r.querySelector("#cx2-passo"), i = r.querySelector("#cx2-prog-i"), n = r.querySelector("#cx2-prog-n");
+    if (p) p.textContent = A.passo || "";
+    if (i) i.style.width = (A.pct || 0) + "%";
+    if (n) n.textContent = (A.pct || 0) + "%";
+  }
   async function carregarAplicacoes(forcar) {
     const A = est.apl;
     if (A.carregando || !est.fotos) return;
@@ -162,6 +170,7 @@
     if (!forcar && A.dados) return;
     A.carregando = true;
     A.erro = "";
+    A.pct = 0;
     pintar();
     try {
       const hoje = hojeIso();
@@ -177,14 +186,27 @@
       }));
       let feitos = 0;
       const porEmp = {};
-      const [cdi] = await Promise.all([cdiDe(meses), emLotes(pedidos, 3, async (p) => {
-        const r = await get("/bulk-data/v1/bank-movement?startDate=" + p.ini + "&endDate=" + p.fim + "&selectionType=M&companyId=" + encodeURIComponent(p.id));
+      // 29/12/2026: o Sienge limita pedidos por minuto (429). Menos pedidos ao mesmo tempo e, se ele pedir calma,
+      // espera e tenta de novo (até 4 vezes, cada vez esperando mais) em vez de parar a tela com o erro.
+      const getCalmo = async (ep) => {
+        for (let t = 0; ; t++) {
+          try { return await get(ep); }
+          catch (e) {
+            if (t >= 4 || !/429|rate limit/i.test(String(e && e.message || e))) throw e;
+            A.passo = "O Sienge pediu uma pausa, continuando em instantes…";
+            atualizarPasso();
+            await new Promise((ok) => setTimeout(ok, 4000 * Math.pow(2, t)));
+          }
+        }
+      };
+      const [cdi] = await Promise.all([cdiDe(meses), emLotes(pedidos, 2, async (p) => {
+        const r = await getCalmo("/bulk-data/v1/bank-movement?startDate=" + p.ini + "&endDate=" + p.fim + "&selectionType=M&companyId=" + encodeURIComponent(p.id));
         const lista = (r && Array.isArray(r.data)) ? r.data : (Array.isArray(r) ? r : []);
         (porEmp[p.id] = porEmp[p.id] || []).push.apply(porEmp[p.id], lista);
         feitos++;
-        A.passo = "Lendo o extrato das aplicações… " + Math.round(feitos / pedidos.length * 100) + "%";
-        const el = est.raiz && est.raiz.querySelector("#cx2-passo");
-        if (el) el.textContent = A.passo;
+        A.pct = Math.round(feitos / pedidos.length * 100);
+        A.passo = "Lendo o extrato das aplicações…";
+        atualizarPasso();
       })]);
       // % do CDI só com meses fechados: o mês em curso ainda não tem o rendimento todo.
       const cdiFechado = Object.assign({}, cdi);
@@ -200,7 +222,8 @@
       try { localStorage.setItem(CHAVE_APL, JSON.stringify(A.dados)); } catch (e) {}
     } catch (e) {
       console.error("[Saldo caixa] aplicações", e);
-      A.erro = e && e.message ? e.message : "Não consegui ler o extrato das aplicações.";
+      const m = e && e.message ? e.message : "";
+      A.erro = /429|rate limit/i.test(m) ? "O Sienge está recebendo muitos pedidos agora. Espere um minuto e toque em Tentar de novo." : (m || "Não consegui ler o extrato das aplicações.");
     } finally {
       A.carregando = false;
       A.passo = "";
@@ -326,8 +349,11 @@
   function aplicacoesHtml() {
     const A = est.apl;
     if (!A.dados) {
-      if (A.carregando) return `<p class="u-vazio" id="cx2-passo">${esc(A.passo || "Lendo o extrato das aplicações…")}</p>`;
-      return `<p class="u-vazio">${esc(A.erro || (est.fotos ? "" : "Lendo o caixa…"))}</p>`;
+      // 29/12/2026 (pedido do Israel): barrinha verde mostrando o progresso.
+      if (A.carregando) return `<div class="cx2-prog"><p id="cx2-passo">${esc(A.passo || "Lendo o extrato das aplicações…")}</p>
+        <div class="cx2-prog-bar"><i id="cx2-prog-i" style="width:${A.pct || 0}%"></i></div><small id="cx2-prog-n">${A.pct || 0}%</small></div>`;
+      if (A.erro) return `<div class="u-vazio">${esc(A.erro)}<br><br><button type="button" class="btn" id="cx2-apl-tentar">Tentar de novo</button></div>`;
+      return `<p class="u-vazio">${esc(est.fotos ? "" : "Lendo o caixa…")}</p>`;
     }
     const D = A.dados;
     // 18/12/2026: o fundo Terracotta fica à parte, no topo, e não soma nos totais das aplicações convencionais.
@@ -406,6 +432,7 @@
     raiz.querySelectorAll("[data-cx2-apl]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-cx2-apl"); est.aplAberta = est.aplAberta === k ? "" : k; pintar(); }; });
     const at = raiz.querySelector("#cx2-apl-atualizar");
     if (at) at.onclick = () => carregarAplicacoes(true);
+    const tn = raiz.querySelector("#cx2-apl-tentar"); if (tn) tn.onclick = () => carregarAplicacoes(true);
   }
 
   async function abrir(raiz) {
