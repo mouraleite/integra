@@ -638,11 +638,11 @@
   /* 13/12/2026: Relatórios do parceiro. Arquivos gerados no servidor (planilha e PDF; cliente e documento mascarados);
      baixar, compartilhar no WhatsApp, mandar por e-mail ou agendar todo mês. Respeita o filtro de empreendimentos. */
   const REL_CARTOES = [
-    { tipo: "unidades", ic: "🏘️", curto: "Unidades", tit: "A receber por unidade", formatos: ["xlsx", "pdf"], usa: "Lote a lote: quanto já pagou e quanto falta.", cols: ["Unidade e empreendimento", "Cliente e CPF/CNPJ mascarados", "Data da compra e plano", "Valor, recebido e a receber", "Situação: em dia, atrasado, quitado ou disponível"] },
-    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", formatos: ["xlsx", "pdf"], usa: "Quanto deve entrar em cada mês e a sua parte.", cols: ["Valor a receber em cada mês", "Vencido até hoje", "Divisão: carteira toda, terrenista, empreendedor ou um sócio", "Totais por ano"] },
-    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", formatos: ["pdf"], usa: "A situação de cada lote, quadra por quadra.", cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] },
+    { tipo: "unidades", ic: "🏘️", curto: "Unidades", tit: "A receber por unidade", formatos: ["xlsx", "pdf"], usa: "Para conferir lote a lote quem comprou, quanto já pagou e quanto falta.", cols: ["Unidade e empreendimento", "Cliente e CPF/CNPJ mascarados", "Data da compra e plano", "Valor, recebido e a receber", "Situação: em dia, atrasado, quitado ou disponível"] },
+    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", formatos: ["xlsx", "pdf"], usa: "Para saber quanto deve entrar de dinheiro em cada mês e qual é a sua parte.", cols: ["Valor a receber em cada mês", "Vencido até hoje", "Divisão: carteira toda, terrenista, empreendedor ou um sócio", "Totais por ano"] },
+    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", formatos: ["pdf"], usa: "Para ver de relance como está cada quadra do empreendimento.", cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] },
     // 15/12/2026: despesas pagas nos centros de custo da parceria, em período fechado (até o fim do mês anterior).
-    { tipo: "despesas", ic: "💸", curto: "Despesas", tit: "Despesas pagas", formatos: ["xlsx", "pdf"], usa: "O que foi pago no período, nota a nota.", cols: ["Grupo da visão e plano financeiro", "Data, credor e nº da nota", "Valor pago, juros e acréscimos", "Data do pagamento", "Período até o fim do mês anterior"] }
+    { tipo: "despesas", ic: "💸", curto: "Despesas", tit: "Despesas pagas", formatos: ["xlsx", "pdf"], usa: "Para consultar o que foi gasto na parceria num período, pagamento a pagamento.", cols: ["Grupo da visão e plano financeiro", "Data, credor e nº da nota", "Valor pago, juros e acréscimos", "Data do pagamento", "Período até o fim do mês anterior"] }
   ];
   // Período das despesas: sempre fechado no último dia do mês anterior (o mês corrente ainda está em apuração).
   const DESP_AT = [["mes_anterior", "Mês passado"], ["ult3", "3 meses"], ["ano", "Ano"]];
@@ -725,7 +725,12 @@
     const abas = `<nav class="pc-abas" aria-label="Relatórios">${REL_CARTOES.map((x) => `<button type="button" class="pc-aba${x.tipo === ts ? " on" : ""}" title="${esc(x.tit)}" data-rel-tipo="${x.tipo}">${esc(x.curto)}</button>`).join("")}</nav>`;
     const c = REL_CARTOES.find((x) => x.tipo === ts);
     const t = c.tipo, pn = R.painel[t] || "", fmt = relPedido(t).formato, oc = R.ocupado[t] || "";
-    const fmts = `<div class="pc-rel-op"><span>Formato</span>${c.formatos.length > 1 ? `<div class="pc-rel-fmt" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}">${FMT_NOME[f]}</button>`).join("")}</div>` : `<b>${FMT_NOME[c.formatos[0]]}</b>`}</div>`;
+    // 29/12/2026 (pedido do Israel): tela do relatório mais amigável: formato em dois cartões grandes (com para que serve),
+    // um botão de baixar e as outras formas de receber em linhas com explicação.
+    const FMT_DICA = { xlsx: ["📊", "Planilha para conferir e filtrar"], pdf: ["📄", "Para ler, imprimir ou guardar"] };
+    const fmts = c.formatos.length > 1
+      ? `<p class="pc-rel-passo">1. Como você quer o arquivo?</p><div class="pc-rel-fmt2" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}"><span>${FMT_DICA[f][0]}</span><b>${FMT_NOME[f]}</b><small>${FMT_DICA[f][1]}</small></button>`).join("")}</div>`
+      : `<p class="pc-rel-passo">Arquivo em ${FMT_NOME[c.formatos[0]]}: ${FMT_DICA[c.formatos[0]][1].toLowerCase()}.</p>`;
     const painel = pn === "email" ? `<div class="pc-rel-pn"><label>Enviar para<input type="email" id="pc-rel-para-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail (até 5, separados por vírgula)" autocomplete="off"></label>
         <button type="button" class="btn" data-rel-ok="email:${t}" ${oc ? "disabled" : ""}>${oc === "email" ? "Enviando…" : "Enviar por e-mail"}</button></div>`
       : pn === "agendar" ? `<div class="pc-rel-pn"><div class="pc-rel-2"><label>Todo dia<select id="pc-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
@@ -736,18 +741,18 @@
     const msg = R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : "";
     const cartao = `<section class="card pc-card pc-rel" data-rel-card="${t}">
         <div class="pc-rel-cab"><span class="pc-rel-ic">${c.ic}</span><div><h3>${esc(c.tit)}</h3><small>${esc(c.usa)}</small></div></div>
-        <details class="pc-rel-tem"><summary>O que vem no arquivo</summary><ul>${c.cols.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
+        <div class="pc-rel-tem2"><small>O que vem no arquivo</small><div>${c.cols.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>
         ${t === "mensal" ? `<div class="pc-rel-previa">${htmlRelPrevia(R)}</div>` : ""}
         ${t === "despesas" ? htmlDespFiltros() : ""}
         ${fmts}
         ${R.pronto && R.pronto[t] ? `<button type="button" class="btn pc-rel-enviar" data-rel-acao="enviar:${t}">💬 Enviar agora pelo WhatsApp</button>` : ""}
         <button type="button" class="btn pc-rel-baixar" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>Baixar ${FMT_NOME[fmt]}`}</button>
         ${msg}
-        <div class="pc-rel-ou"><span>enviar ou agendar</span></div>
-        <div class="pc-rel-mais">
-          <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}>${oc === "whats" ? "…" : "💬"} WhatsApp</button>
-          <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}">✉️ E-mail</button>
-          <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}">🗓️ Agendar</button>
+        <p class="pc-rel-passo">${c.formatos.length > 1 ? "2. " : ""}Ou receba de outro jeito</p>
+        <div class="pc-rel-mais2">
+          <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}><span>💬</span><span><b>${oc === "whats" ? "Preparando…" : "Mandar no WhatsApp"}</b><small>Abre o WhatsApp com o arquivo</small></span><i>›</i></button>
+          <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}"><span>✉️</span><span><b>Mandar por e-mail</b><small>Para você ou para quem quiser</small></span><i>›</i></button>
+          <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}"><span>🗓️</span><span><b>Receber todo mês</b><small>Chega por e-mail no dia escolhido</small></span><i>›</i></button>
         </div>
         ${painel}
       </section>`;
@@ -766,9 +771,11 @@
     // configuração daquele relatório.
     if (!R.aberto) {
       const lista = `<div class="pc-rel-lista">${REL_CARTOES.map((x) => `<button type="button" class="pc-rel-item" data-rel-abrir="${x.tipo}">
-          <span class="pc-rel-ic">${x.ic}</span><span class="pc-rel-item-tx"><b>${esc(x.tit)}<span class="pc-rel-tags">${x.formatos.map((f) => `<i>${FMT_NOME[f]}</i>`).join("")}</span></b><small>${esc(x.usa)}</small></span>
-          <span class="pc-topico-seta">›</span></button>`).join("")}</div>`;
-      return `${lista}${agH}
+          <span class="pc-rel-ic">${x.ic}</span><span class="pc-rel-item-tx"><b>${esc(x.tit)}</b><small>${esc(x.usa)}</small>
+          <ul>${x.cols.map((cc) => `<li>${esc(cc)}</li>`).join("")}</ul>
+          <em>${x.formatos.map((f) => FMT_NOME[f]).join(" ou ")} · baixar, WhatsApp, e-mail ou agendar</em></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`;
+      // 29/12/2026 (pedido do Israel): a lista volta a ser como era (com o que cada relatório traz).
+      return `<p class="pc-rel-intro">Escolha o relatório. Depois você escolhe o formato e como quer receber.</p>${lista}${agH}
       <p class="pc-nota">Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados.</p>`;
     }
     return `${abas}${cartao}

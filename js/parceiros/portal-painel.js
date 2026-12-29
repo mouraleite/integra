@@ -82,7 +82,7 @@
   }
   function prontoApp() {
     if (!S.pronto) {
-      S.pronto = Promise.all([estiloApp(), script("/vistoria-app/padrao.js").then(() => script("/vistoria-app/graficos.js")).then(() => script("/vistoria-app/parceiros.js?v=b311963fd8"))])
+      S.pronto = Promise.all([estiloApp(), script("/vistoria-app/padrao.js").then(() => script("/vistoria-app/graficos.js")).then(() => script("/vistoria-app/parceiros.js?v=1d424149b1"))])
         .catch((e) => { S.pronto = null; throw e; });
     }
     return S.pronto;
