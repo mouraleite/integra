@@ -40577,12 +40577,17 @@ window.saveAgendaAlarm = function(dateStr, index, datetimeValue, sourceKey = '',
         }
     }
 
+    // 29/12/2026 (Israel): o dono da nota é o prefixo da chave dela. Antes usava o operador do filtro da
+    // agenda ("Todos"), e o lembrete movido para o dia do alarme ia para "Todos_<dia>": perdia o dono e o
+    // botão de compartilhar.
+    const _sep = currentStorageKey.indexOf('_');
+    const donoNota = _sep > 0 ? currentStorageKey.slice(0, _sep) : op;
     if (recTipo !== 'nenhuma') {
         // Com recorrência: marcar a data de início como a data do alarme
-        targetNote.originalDateStr = alarmDateStr || (sourceKey ? sourceKey.replace(op + '_', '') : dateStr);
+        targetNote.originalDateStr = alarmDateStr || (sourceKey ? sourceKey.slice(_sep + 1) : dateStr);
     } else if (!removeAlarm && alarmDateStr) {
         // Sem recorrência e alarme em OUTRO dia: MOVER a nota para o dia do alarme
-        const alarmStorageKey = op + "_" + alarmDateStr;
+        const alarmStorageKey = donoNota + "_" + alarmDateStr;
         if (alarmStorageKey !== currentStorageKey) {
             // Remove da chave atual
             notesList.splice(index, 1);
@@ -44596,6 +44601,7 @@ window.renderNexHistory = async function() {
             if (entregue && !it.deliveredAt) prazoTxt = "Informe a entrega";
             else if (moraIso && left !== null && left > 0) prazoTxt = "Faltam " + left + " dia" + (left === 1 ? "" : "s");
             else if (moraIso && left !== null && left <= 0) prazoTxt = "Mora em " + window.nexFmtBr(moraIso);
+            if (it.testeWesend) prazoTxt = "Teste: não conta prazo";
             const trackingVal = String(it.tracking || "").trim().toUpperCase() === "AA123456789BR" ? "" : (it.tracking || "");
             const lostPay = window.nexLostValidityByPayment(it);
             if (typeof window.nexScheduleArDate === "function") window.nexScheduleArDate(it);
@@ -44621,7 +44627,7 @@ window.renderNexHistory = async function() {
             return `<tr>
               <td style="white-space:nowrap;font-weight:500;">${window.nexFmtBr(it.date || it.createdAt)}</td>
               <td>${author.replace(/</g, "&lt;")}</td>
-              <td>${(it.letterType || "Notificação Extrajudicial").replace(/</g, "&lt;")}</td>
+              <td>${(it.letterType || "Notificação Extrajudicial").replace(/</g, "&lt;")}${/* 29/12/2026 (Israel, título 18421): o teste do template também vai ao cliente; marca para não parecer envio em dobro. */ it.testeWesend ? ` <span title="Envio de teste do template da régua (Central de e-mail): chegou ao cliente, mas não conta como notificação." style="display:inline-block;margin-left:4px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:0.7rem;font-weight:700;white-space:nowrap;">Teste</span>` : ""}</td>
               <td style="text-align:center;">
                 <button type="button" title="Visualizar e imprimir esta NEX" onclick="window.viewNexPdf('${it.id}')"
                   style="border:none;background:#fef2f2;color:#dc2626;border-radius:6px;padding:4px 8px;cursor:pointer;">
