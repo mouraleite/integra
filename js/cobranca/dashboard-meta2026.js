@@ -107,7 +107,7 @@
           return `<tr><td><b>${nome}</b></td><td>${chip(r.contratos.pct, Lc.contratos)}</td><td>${int(r.contratos.atraso31)}</td><td>${int(r.contratos.ativos)}</td><td>${chip(r.valor.pct, Lc.valor)}</td><td>${brl(r.valor.atraso31)}</td><td>${g.contratos || g.valor ? int(g.contratos || 0) + " contratos · " + brl(g.valor || 0) : "dentro da meta"}</td></tr>`; }).join("")}
         </tbody></table>
         <div style="margin-top:10px;line-height:1.7;font-size:.9rem">
-          <b>Contratos ativos (base)</b>: hoje ${int(pa.hoje)} + reservas em finalização ${int(pa.reservas)} − cancelamentos ${int(pa.cancelam)}${pa.suspensoes != null ? ` (${int(pa.suspensoes)} por suspensão)` : ""} − quitações ${int(pa.quitam)} = <b>${int(pa.fech)}</b><br>
+          <b>Contratos ativos (base)</b>: hoje ${int(pa.hoje)} + reservas em finalização ${int(pa.reservas)} − cancelamentos ${int(pa.cancelam)}${pa.suspensoes != null ? ` (${int(pa.suspensoes)} por suspensão)` : ""} − quitações no ritmo do mês ${int(pa.quitam)}${pa.quitamUltima != null ? ` − quitações pela última parcela ${int(pa.quitamUltima)} <small>(${int(pa.contratosUltima)} contratos terminam até ${esc(dataBr(pr.fech))})</small>` : ""} = <b>${int(pa.fech)}</b><br>
           <b>Contratos 31+ (base)</b>: hoje ${int(p31.hoje)} − pagam ${int(p31.curam)} + viram 31+ ${int(p31.viram)} − cancelam ${int(p31.cancelam)} = <b>${int(p31.fech)}</b><br>
           ${B.previstos ? `<b>Pagamentos previstos</b> (promessas e sinais de acordo até ${esc(dataBr(pr.fech))}): ${int(B.previstos.titulos)} títulos, ${brl(B.previstos.valor)}; tiram ${int(B.previstos.saem31)} do 31+ no base<br>` : ""}
           <b>Recebimentos esperados</b>: ${brl(rc.total)}<br>

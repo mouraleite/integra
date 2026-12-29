@@ -162,10 +162,16 @@
     // Ativos no fechamento.
     let ativosHoje = 0, recebido = 0, janelaEmDia = 0;
     const inad31 = new Set(lista.map((x) => x.bill));
+    // 29/12/2026: contrato cuja última parcela em aberto vence até o fechamento quita se pagar tudo: sai dos ativos
+    // com a chance de pagar (1 − P no 31+; nas parcelas em dia, 1 − chance de não pagar a janela).
+    const Pde = new Map(lista.map((x) => [x.bill, x.P]));
+    const quitUlt = { n: 0, contratos: 0 };
     (e.ativos || []).forEach((a) => {
       if (!a || exCc.has(String(a.cc))) return;
       ativosHoje++;
       recebido += num(a.recebido);
+      const terminaAte = !!a.ult && a.ult <= e.fech && !cancela.has(String(a.bill));
+      if (terminaAte && Pde.has(String(a.bill))) { quitUlt.contratos++; quitUlt.n += 1 - Pde.get(String(a.bill)); }
       if (inad31.has(String(a.bill)) || !num(a.janela)) return;
       // Parcelas que vencem até o fechamento, pelo PMP: atrasa com (atrasos ÷ meses do histórico) e, atrasando, só
       // fica sem pagar se costuma pagar depois de ~metade da janela.
@@ -177,6 +183,7 @@
       recebe.janelaTotal += num(a.janela);
       recebe.janela += num(a.janela) * (1 - naoPaga);
       recebe.janelaNao += num(a.janela) * naoPaga;
+      if (terminaAte) { quitUlt.contratos++; quitUlt.n += 1 - naoPaga; }
     });
     const reservas = (e.reservas || []).filter((r) => r && etapaConta(r.etapa) && !exCc.has(String(r.cc)));
     const nReservas = Math.round(reservas.length * C.reservas);
@@ -186,7 +193,8 @@
     const fimMes = e.hoje.slice(0, 7) + "-31" < e.fech ? somaDias(e.fech.slice(0, 7) + "-01", -1) : e.fech;
     const quitAteFimMes = Math.round(ritmo * Math.max(0, diasEntre(e.hoje, fimMes)));
     const quitAteFech = Math.round(ritmo * d);
-    const ativosFech = ativosHoje + nReservas - nCancel - quitAteFech;
+    const nQuitUlt = Math.round(quitUlt.n);
+    const ativosFech = ativosHoje + nReservas - nCancel - quitAteFech - nQuitUlt;
 
     // Recebido até o fechamento: parcelas da janela dos contratos fora do 31+ (taxa de pagamento = 1 − fatia que
     // costuma estar com 1 a 15 dias de atraso) + o vencido curado.
@@ -203,7 +211,7 @@
       cenario: e.cenario || "base", nome: C.nome, hoje: e.hoje, fech: e.fech, dias: d,
       contratos: { ativos: ativosFech, atraso31: r2(n31), pct: pctC == null ? null : Math.round(pctC * 100) / 100 },
       valor: { atraso31: r2(v31), base: r2(base), recebido: r2(recebidoFech), quitMes: r2(quitMesV), distMes: r2(distMesV), pct: pctV == null ? null : Math.round(pctV * 100) / 100 },
-      ponteAtivos: { hoje: ativosHoje, reservas: nReservas, cancelam: nCancel, suspensoes: Array.from(cancela.values()).filter(ehSuspensao).length, quitam: quitAteFech, fech: ativosFech },
+      ponteAtivos: { hoje: ativosHoje, reservas: nReservas, cancelam: nCancel, suspensoes: Array.from(cancela.values()).filter(ehSuspensao).length, quitam: quitAteFech, quitamUltima: nQuitUlt, contratosUltima: quitUlt.contratos, fech: ativosFech },
       previstos: { titulos: ponte.prev, valor: r2(ponte.prevv), saem31: r2(ponte.prevSaem) },
       suspensoes31: { titulos: ponte.susp, valor: r2(ponte.suspv) },
       ponte31: { hoje: ponte.hoje31, hojeV: r2(ponte.hoje31v), curam: r2(ponte.curam), curamV: r2(ponte.curamv), viram: r2(ponte.viram), viramV: r2(ponte.viramv), cancelam: ponte.cancelam, cancelamV: r2(ponte.cancelamv), fech: r2(n31), fechV: r2(v31) },

@@ -1242,12 +1242,13 @@ async function carteiraDoDia(today, fech) {
     t.ativos++; e.a++;
     t.recebido += n(r.received_amount); e.r += n(r.received_amount);
     if (fech) {
-      let janela = 0;
+      let janela = 0, ult = "";
       (Array.isArray(r.open_parcelas) ? r.open_parcelas : []).forEach((o) => {
         const due = String((o && (o.due || o.dueDate)) || "").slice(0, 10);
         if (due && due >= today && due <= fech) janela += n(o.val);
+        if (due && due > ult) ult = due; // 29/12/2026: última parcela em aberto (quita ao pagar tudo até o fechamento)
       });
-      porBill.push({ bill: String(r.receivable_bill_id || k), cc: String(r.enterprise_id || ""), recebido: n(r.received_amount), janela });
+      porBill.push({ bill: String(r.receivable_bill_id || k), cc: String(r.enterprise_id || ""), recebido: n(r.received_amount), janela, ult });
     }
     if (r.rel_fin !== "inadimplente") return;
     const v = n(r.kpi_vencidas);

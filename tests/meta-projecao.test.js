@@ -35,3 +35,13 @@ test("suspensão sai do 31+ e dos ativos; estimada não conta no pessimista", ()
   assert.strictEqual(b.ponteAtivos.suspensoes, 1);
   assert.strictEqual(p.suspensoes31.titulos, 0);
 });
+
+test("contrato que termina até o fechamento sai dos ativos ao quitar", () => {
+  const e = base({ cenario: "base" });
+  e.ativos = e.ativos.map((a) => (a.bill === "1" ? Object.assign({}, a, { ult: "2026-11-10" }) : a));
+  e.ativos.push({ bill: "4", cc: "100", recebido: 1000, janela: 300, ult: "2027-01-02" });
+  const r = MP.projetar(e);
+  assert.ok(r.ponteAtivos.contratosUltima === 2);
+  assert.ok(r.ponteAtivos.quitamUltima >= 1);
+  assert.strictEqual(r.contratos.ativos, 4 - r.ponteAtivos.quitamUltima - r.ponteAtivos.quitam);
+});
