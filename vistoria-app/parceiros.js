@@ -209,16 +209,17 @@
 
   // 29/12/2026 (pedido do Israel): um placar só (vendas, distratos e saldo × período e ano) no lugar dos 3 cartões altos.
   function vdPlacar(linhas, per, rotAno, fmt, temAnt, ant) {
-    const chip = (a, b, inv) => {
-      if (!temAnt) return "";
-      const x = a - b;
-      if (!b) return x ? `<i class="vp-chip ${(inv ? x < 0 : x > 0) ? "sobe" : "desce"}" title="ano anterior: ${fmt(b)}">${x > 0 ? "+" : ""}${fmt(x)}</i>` : `<i class="vp-chip neutro">=</i>`;
-      const p = Math.round(x / b * 100), bom = inv ? x < 0 : x > 0;
-      return `<i class="vp-chip ${x === 0 ? "neutro" : bom ? "sobe" : "desce"}" title="ano anterior: ${fmt(b)}">${x === 0 ? "=" : (x > 0 ? "▲ " : "▼ ") + Math.abs(p) + "%"}</i>`;
-    };
-    return `<div class="card vd-placar"><table><thead><tr><th></th><th>${per}</th><th>No ano · ${rotAno}</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr class="${l.dest ? "dest" : ""}"><th>${l.t}</th><td><b class="${l.cls || ""}">${fmt(l.p)}</b>${chip(l.p, l.pa, l.inv)}</td><td><b class="${l.cls || ""}">${fmt(l.a)}</b>${chip(l.a, l.aa, l.inv)}</td></tr>`).join("")}
-      </tbody></table>${temAnt ? `<small class="vp-nota">▲▼ comparado com o mesmo período de ${ant}</small>` : ""}</div>`;
+    // 29/12/2026 (pedido do Israel): três números grandes e coloridos do período, comparação discreta (sem %), e o ano numa faixa.
+    const [V, D, S] = linhas;
+    const sn = (n) => (n > 0 ? "+" : "") + fmt(n);
+    const perAnt = String(per).replace(/(\d{4}|\d{2})$/, (m) => (m.length === 4 ? String(ant) : String(ant).slice(2)));
+    const cmp = (v, f) => (temAnt ? `<em>${perAnt}: ${f(v)}</em>` : "");
+    const ic = { v: '<svg viewBox="0 0 24 24"><path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/></svg>', d: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>', s: '<svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg>' };
+    return `<div class="vt-cab">${per}</div><div class="vd-tiles">
+      <div class="vt vt-v"><span class="vt-ic">${ic.v}</span><b>${fmt(V.p)}</b><small>${V.p === 1 ? "venda" : "vendas"}</small>${cmp(V.pa, fmt)}</div>
+      <div class="vt vt-d"><span class="vt-ic">${ic.d}</span><b>${fmt(D.p)}</b><small>${D.p === 1 ? "distrato" : "distratos"}</small>${cmp(D.pa, fmt)}</div>
+      <div class="vt vt-s"><span class="vt-ic">${ic.s}</span><b>${sn(S.p)}</b><small>saldo</small>${cmp(S.pa, sn)}</div></div>
+      <div class="vd-ano"><span>No ano · ${rotAno}</span><div><b>${fmt(V.a)}</b><small>vendas</small></div><div><b class="neg">${fmt(D.a)}</b><small>distratos</small></div><div><b class="ok">${sn(S.a)}</b><small>saldo</small></div></div>`;
   }
   const htmlVendas = (v) => `<div class="pc-vendas" id="pc-vendas">${corpoVendas(v)}</div>`;
   function corpoVendas(v) {
@@ -1394,12 +1395,24 @@
       marcados().forEach((i) => { const cx = x.getPixelForValue(i), l = cx - w / 2, t = a.top, h = a.bottom - a.top, r = 8;
       c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, t + h, r); c.lineTo(l + w, t + h); c.lineTo(l, t + h); c.arcTo(l, t, l + w, t, r); c.closePath(); c.fill(); });
       c.restore(); } };
-    // 13/12/2026: padrão dos gráficos de vendas: colunas com o número em cima e o saldo em linha cheia.
+    const _vs = s.map((x) => vdV(x)).sort((a, b) => b - a);
+    const _st = Math.pow(10, Math.floor(Math.log10(Math.max(1, _vs[1] * 1.7)))) / 2;
+    const CAP = _vs[1] > 0 && _vs[0] > 3 * _vs[1] ? Math.ceil(_vs[1] * 1.7 / _st) * _st : 0;
+    const MIND = -Math.max(0, ...s.map((x) => vdD(x))) * 1.25;
+    const ESCOLHIDO = (i) => marcados().indexOf(i) >= 0, ROT = (v) => fmt(v);
+    // 29/12/2026: rótulos só no mês escolhido (vendas em cima, distratos embaixo); coluna cortada (mês fora da escala) mostra o número no topo.
     const rotulosBarras = { id: "rotulosBarras", afterDatasetsDraw(ch) {
-      const c = ch.ctx; c.save(); c.font = "700 10px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom";
+      const c = ch.ctx, a = ch.chartArea; c.save(); c.font = "800 11px system-ui, sans-serif"; c.textAlign = "center";
       ch.data.datasets.forEach((d, k) => {
-        if (d.type === "line" || !ch.isDatasetVisible(k)) return;
-        ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v || (vdVgv() && marcados().indexOf(i) < 0)) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(fmt(v), el.x, el.y - 2); });
+        if (!ch.isDatasetVisible(k)) return;
+        ch.getDatasetMeta(k).data.forEach((el, i) => {
+          const v = Number(d.data[i]) || 0, cortada = CAP && v > CAP;
+          if (!v || (!ESCOLHIDO(i) && !cortada)) return;
+          const t = ROT(Math.abs(v));
+          if (cortada) { const tt = "↑ " + t, w = c.measureText(tt).width + 12, x = Math.min(Math.max(el.x, a.left + w / 2), a.right - w / 2); c.fillStyle = "#0f5a37"; c.beginPath(); if (c.roundRect) c.roundRect(x - w / 2, a.top - 14, w, 18, 9); else c.rect(x - w / 2, a.top - 14, w, 18); c.fill(); c.fillStyle = "#fff"; c.textBaseline = "middle"; c.fillText(tt, x, a.top - 5); }
+          else if (v > 0) { c.textBaseline = "bottom"; c.fillStyle = "#0f5a37"; c.fillText(t, el.x, el.y - 3); }
+          else { c.textBaseline = "top"; c.fillStyle = "#be123c"; c.fillText(t, el.x, el.y + 3); }
+        });
       });
       c.restore(); } };
     // 13/12/2026: valor do saldo no ponto do mês escolhido.
@@ -1412,18 +1425,16 @@
       c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y); c.restore(); } };
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 18, minBarLength: 3, order: 1 };
     const ch = new window.Chart(ctx, {
-      type: "bar", plugins: [faixaSel, rotulosBarras, rotuloSaldo],
+      type: "bar", plugins: [faixaSel, rotulosBarras],
       data: {
         labels: s.map((x) => mesRot(x.mes)),
         datasets: [
-          { label: "Saldo", data: s.map((x) => vdV(x) - vdD(x)), type: "line", order: 0, borderColor: "#0f172a", borderWidth: 2.5,
-            tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
           Object.assign({ label: "Vendas", data: s.map((x) => vdV(x) || null), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
-          Object.assign({ label: "Distratos", data: s.map((x) => vdD(x) || null), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
+          Object.assign({ label: "Distratos", data: s.map((x) => -vdD(x) || null), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra, { borderRadius: { bottomLeft: 6, bottomRight: 6 }, borderSkipped: "top", minBarLength: 0 })
         ]
       },
       options: {
-        responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 4 } },
+        responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 18 } },
         interaction: { mode: "index", intersect: false },
         plugins: {
           legend: { position: "top", align: "end", onClick: null, labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
@@ -1436,8 +1447,8 @@
         },
         scales: {
           x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 10 }, color: "#64748b", maxRotation: 0, autoSkip: true } },
-          y: { beginAtZero: true, grace: "8%", grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#cbd5e1" : "#f1f5f9") }, border: { display: false },
-            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => fmt(v) } }
+          y: { beginAtZero: true, grace: "10%", max: CAP || undefined, suggestedMin: MIND, min: MIND || 0, grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#cbd5e1" : "#f1f5f9") }, border: { display: false },
+            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => (v < 0 ? "" : fmt(v)) } }
         }
       }
     });

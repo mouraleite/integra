@@ -2822,3 +2822,24 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .vp-chip { display: inline-block; margin-left: 6px; min-width: 44px; padding: 2px 6px; border-radius: 999px; font-style: normal; font-size: .66rem; font-weight: 700; text-align: center; vertical-align: 3px; }
 .vp-chip.sobe { background: #dcfce7; color: #166534; } .vp-chip.desce { background: #fee2e2; color: #991b1b; } .vp-chip.neutro { background: #f1f5f9; color: #64748b; }
 .vp-nota { display: block; margin-top: 6px; font-size: .66rem; color: #94a3b8; }
+
+/* 29/12/2026 (pedido do Israel): vendas mais visual: três números grandes e faixa do ano */
+.vd-placar { display: none; }
+.vt-cab { margin: 4px 2px 6px; font-size: .78rem; font-weight: 800; color: #105436; text-transform: uppercase; letter-spacing: .05em; }
+.vd-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vt { position: relative; border-radius: 16px; padding: 12px 10px 10px; color: #fff; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, .08); min-width: 0; }
+.vt::after { content: ""; position: absolute; right: -18px; top: -18px; width: 64px; height: 64px; border-radius: 50%; background: rgba(255, 255, 255, .12); }
+.vt-v { background: linear-gradient(140deg, #1f9d62, #0f6b43); }
+.vt-d { background: linear-gradient(140deg, #f43f5e, #be123c); }
+.vt-s { background: linear-gradient(140deg, #134e4a, #0b3b2a); }
+.vt-ic { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9px; background: rgba(255, 255, 255, .18); margin-bottom: 8px; }
+.vt-ic svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.vt b { display: block; font-size: clamp(1.1rem, 7vw, 1.9rem); font-weight: 800; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt small { display: block; font-size: .74rem; font-weight: 600; opacity: .92; }
+.vt em { display: block; margin-top: 6px; font-style: normal; font-size: .64rem; opacity: .75; white-space: nowrap; }
+.vd-ano { display: grid; grid-template-columns: auto repeat(3, 1fr); align-items: center; gap: 6px; margin: 10px 0 12px; padding: 10px 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; }
+.vd-ano > span { font-size: .68rem; font-weight: 700; color: #64748b; line-height: 1.2; max-width: 64px; }
+.vd-ano > div { text-align: center; }
+.vd-ano b { display: block; font-size: 1.02rem; font-weight: 800; color: #0f172a; white-space: nowrap; }
+.vd-ano b.neg { color: #be123c; } .vd-ano b.ok { color: #0f6b43; }
+.vd-ano small { font-size: .64rem; color: #64748b; }
