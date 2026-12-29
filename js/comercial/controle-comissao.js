@@ -525,6 +525,134 @@ const ControleComissaoApp = {
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Comissões");
     XLSX.writeFile(wb, "Comissoes-" + nome.replace(/\s+/g, "-") + "-" + new Date().toISOString().slice(0, 10) + ".xlsx");
   },
+  /* 29/12/2026 (pedido do Israel): valida a planilha de baixas da Webro (Contrato do Sienge · Data · Valor · Tipo).
+     Para cada linha: título pelo contrato (estoque_comercial), cliente (nome, CPF, endereço), parcelas do título no Sienge
+     (só consulta) e a comissão da Moura no CV (mesma leitura da Situação). Gera o Excel no modelo da cobrança com a coluna
+     "Comissão validada". Regra em js/comercial/comissao-baixas.js. Nada é gravado. */
+  async validarBaixas(arquivo) {
+    const s = this.state, CB = window.ComissaoBaixas;
+    if (!arquivo) return;
+    if (typeof XLSX === "undefined" || !CB || !window.sb) { alert("A validação não carregou. Atualize a página."); return; }
+    s.validErro = ""; s.validResumo = ""; s.validando = "Lendo a planilha…"; this.render();
+    const passo = (t) => { s.validando = t; this.render(); };
+    try {
+      const wb = XLSX.read(await arquivo.arrayBuffer(), { type: "array", cellDates: true });
+      const bruto = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: true });
+      const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+      const col = (linha, re) => { const k = Object.keys(linha).find((x) => re.test(fold(x))); return k ? linha[k] : ""; };
+      const baixas = bruto.map((l) => ({
+        contrato: String(col(l, /CONTRATO/)).toUpperCase().replace(/[^A-Z0-9]/g, ""), data: CB.isoData(col(l, /DATA/)), valor: CB.numero(col(l, /VALOR/)),
+        tipo: String(col(l, /TIPO/)).trim(), original: l
+      })).filter((b) => b.contrato && b.valor > 0);
+      if (!baixas.length) throw new Error("A planilha não tem as colunas Contrato do Sienge e Valor da Baixa.");
+      if (!s.sit || !(s.sit.contratos || []).length) { passo("Lendo as comissões no CV…"); await this.carregarSituacao(false); s.validando = "Lendo as comissões no CV…"; }
+      const cvs = (s.sit && s.sit.contratos) || [];
+      passo("Procurando os títulos dos " + baixas.length + " contratos…");
+      const estoque = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const r = await window.sb.from("estoque_comercial").select("contract_number, receivable_bill_id, customer_id, enterprise_name, name").like("contract_number", "CVMOURALEI%").order("contract_number").range(de, de + 999);
+        if (r.error) throw r.error;
+        estoque.push(...(r.data || []));
+        if ((r.data || []).length < 1000) break;
+      }
+      const lote = (c) => estoque.find((e) => String(e.contract_number || "").toUpperCase() === c) || estoque.find((e) => String(e.contract_number || "").toUpperCase().startsWith(c));
+      baixas.forEach((b) => { b.est = lote(b.contrato) || null; });
+      // Contrato aditado: o número muda no Sienge e a Webro fica com o antigo. Acha o título pela unidade do relatório
+      // detalhado da Webro (idExterno = número do contrato sem o prefixo).
+      const faltam = baixas.filter((b) => !b.est);
+      if (faltam.length) {
+        passo("Procurando " + faltam.length + " contrato(s) alterado(s) pela unidade…");
+        const rr = await window.sb.from("configuracoes").select("valor").eq("chave", "config/webro_relatorio_detalhado").maybeSingle();
+        const det = (rr && rr.data && rr.data.valor && rr.data.valor.linhas) || [];
+        const porId = {};
+        det.forEach((l) => { if (l && l.idExterno && !porId[l.idExterno]) porId[l.idExterno] = l; });
+        const porEmp = {};
+        for (const b of faltam) {
+          const w = porId[b.contrato.replace(/^CVMOURALEI/, "")];
+          const emp = w && (String(w.empreendimento || "").match(/(\d+)\s*$/) || [])[1];
+          if (!emp) continue;
+          if (!porEmp[emp]) {
+            const r = await window.sb.from("estoque_comercial").select("contract_number, receivable_bill_id, customer_id, enterprise_name, name").eq("enterprise_id", emp).not("receivable_bill_id", "is", null).limit(3000);
+            porEmp[emp] = (r && r.data) || [];
+          }
+          const partes = String(w.unidade || "").toUpperCase().split(/\s+-\s+/);
+          const nomes = [partes.slice(-1).join(" - "), partes.slice(-2).join(" - "), partes.slice(-3).join(" - ")];
+          const e = nomes.map((n) => porEmp[emp].find((x) => String(x.name || "").toUpperCase() === n)).find(Boolean)
+            || porEmp[emp].find((x) => CB.mesmaUnidade(x.name, w.unidade));
+          if (e) { b.est = e; b.alterado = e.contract_number || ""; }
+        }
+      }
+      const idsCli = [...new Set(baixas.map((b) => b.est && b.est.customer_id).filter(Boolean).map(String))];
+      const clientes = {};
+      for (let i = 0; i < idsCli.length; i += 200) {
+        const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, addresses").in("id", idsCli.slice(i, i + 200));
+        if (r.error) throw r.error;
+        (r.data || []).forEach((c) => { clientes[String(c.id)] = c; });
+      }
+      const titulos = [...new Set(baixas.map((b) => b.est && b.est.receivable_bill_id).filter(Boolean).map(String))];
+      const parcelas = {};
+      let feitos = 0;
+      const fila = titulos.slice();
+      const trabalhador = async () => {
+        while (fila.length) {
+          const t = fila.shift();
+          try { parcelas[t] = ((await SiengeApiService.getBillInstallments(t)) || []).map(CB.parcelaSienge); } catch (e) { parcelas[t] = null; }
+          feitos++; if (feitos % 5 === 0 || feitos === titulos.length) passo("Conferindo as parcelas no Sienge: " + feitos + " de " + titulos.length + " títulos…");
+        }
+      };
+      await Promise.all([1, 2, 3, 4, 5].map(trabalhador));
+      const linhas = baixas.map((b) => {
+        const e = b.est, cli = e ? clientes[String(e.customer_id)] || {} : {};
+        const end = (Array.isArray(cli.addresses) ? cli.addresses[0] : null) || {};
+        const cand = e ? cvs.filter((c) => CB.mesmoNome(c.pagador, cli.name) && CB.mesmaUnidade(c.unidade, e.name)) : [];
+        const cv = cand.find((c) => !c.cancelada) || cand[0] || null;
+        const p = e ? parcelas[String(e.receivable_bill_id)] : null;
+        const r = CB.classificarBaixa(b, { achado: !!e, parcelas: p || [], cv });
+        if (e && p === null) { r.validada = "Verificar"; r.conclusao = "Não consegui ler as parcelas do título no Sienge. " + r.conclusao; }
+        const pc = r.parcela;
+        return {
+          "Contrato do Sienge": b.contrato, "Data da Baixa": b.data ? b.data.split("-").reverse().join("/") : "", "Valor da Baixa": b.valor,
+          "Titulo": e ? Number(e.receivable_bill_id) || e.receivable_bill_id : "", "CPF": cli.cpf || cli.cnpj || "", "Nome": cli.name || "",
+          "Endereço": end.streetName || end.street || "", "Numero": end.number || "", "Bairro": end.neighborhood || "", "Complemento": end.complement || "",
+          "CEP": end.zipCode || "", "Cidade": end.city || end.cityName || "", "UF": end.state || "", "Empreendimento": e ? e.enterprise_name || "" : "",
+          "Lote": e ? e.name || "" : "", "Tipo na Webro": b.tipo || "", "Comissão Moura no CV": r.comissaoCv == null ? "" : r.comissaoCv,
+          "Parcela compatível": pc ? "Parcela " + (pc.numero || "?") + (pc.vencimento ? " · venc. " + pc.vencimento.split("-").reverse().join("/") : "") + (pc.aberta ? " · em aberto" : " · paga") : "",
+          "Comissão validada": r.validada,
+          "Conclusão": (b.alterado ? "Contrato alterado no Sienge (hoje " + b.alterado + "): título achado pela unidade. " : "") + r.conclusao + (r.aviso ? ". " + r.aviso : "")
+        };
+      });
+      const conta = (v) => linhas.filter((l) => l["Comissão validada"] === v);
+      const soma = (L) => Math.round(L.reduce((t, l) => t + (Number(l["Valor da Baixa"]) || 0), 0) * 100) / 100;
+      const resumo = [["Comissão validada (Sim)", conta("Sim")], ["Parcela do cliente (Não)", conta("Não")], ["A verificar", conta("Verificar")]]
+        .map(([n, L]) => ({ Situação: n, Linhas: L.length, Valor: soma(L) }));
+      resumo.push({ Situação: "Total da planilha", Linhas: linhas.length, Valor: soma(linhas) });
+      const avisos = linhas.filter((l) => /A Webro/.test(l["Conclusão"])).length;
+      if (avisos) resumo.push({ Situação: "Marcação da Webro diferente do validado", Linhas: avisos, Valor: "" });
+      const ws = XLSX.utils.json_to_sheet(linhas);
+      ws["!cols"] = [20, 12, 13, 9, 16, 34, 30, 8, 22, 16, 11, 16, 5, 30, 12, 9, 14, 30, 12, 70].map((w) => ({ wch: w }));
+      const cab = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "105436" } }, alignment: { vertical: "center", wrapText: true } };
+      const cor = { Sim: "DCFCE7", "Não": "FEE2E2", Verificar: "FEF3C7" };
+      const rng = XLSX.utils.decode_range(ws["!ref"]);
+      for (let c = rng.s.c; c <= rng.e.c; c++) { const a = XLSX.utils.encode_cell({ r: 0, c }); if (ws[a]) ws[a].s = cab; }
+      linhas.forEach((l, i) => {
+        const a = XLSX.utils.encode_cell({ r: i + 1, c: 18 }); if (ws[a]) ws[a].s = { font: { bold: true }, fill: { fgColor: { rgb: cor[l["Comissão validada"]] || "FFFFFF" } } };
+        ["C", "Q"].forEach((L) => { const x = ws[L + (i + 2)]; if (x && typeof x.v === "number") x.z = "#,##0.00"; });
+      });
+      const wr = XLSX.utils.json_to_sheet(resumo);
+      wr["!cols"] = [{ wch: 42 }, { wch: 10 }, { wch: 16 }];
+      ["A1", "B1", "C1"].forEach((a) => { if (wr[a]) wr[a].s = cab; });
+      resumo.forEach((_, i) => { const x = wr["C" + (i + 2)]; if (x && typeof x.v === "number") x.z = "#,##0.00"; });
+      const out = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(out, ws, "Validação");
+      XLSX.utils.book_append_sheet(out, wr, "Resumo");
+      const nomeArq = String(arquivo.name || "baixas").replace(/\.[^.]+$/, "");
+      XLSX.writeFile(out, "Comissao-validada - " + nomeArq + ".xlsx");
+      s.validResumo = "Planilha validada (" + linhas.length + " linhas): " + resumo.slice(0, 3).map((x) => x.Situação + " " + x.Linhas).join(" · ") + ". O Excel foi baixado.";
+    } catch (e) {
+      s.validErro = "Não consegui validar a planilha: " + ((e && e.message) || e);
+    }
+    s.validando = ""; this.render();
+  },
   render() {
     const root = document.getElementById("controle-comissao-root");
     if (!root) return;
@@ -554,12 +682,17 @@ const ControleComissaoApp = {
     const nomeSit = Object.fromEntries(this.SIT);
     root.innerHTML = `<div class="ccom-page">
       <div class="ccom-topo"><div><h2>Controle de comissão</h2>
-        <p class="ccom-fonte">${w ? `Relatório da Webro de <b>${this.esc(dataBr(w.quando))} ${this.esc(String(w.quando || "").slice(11, 16))}</b>${w.arquivo ? " · " + this.esc(w.arquivo) : ""}${w.por ? " · enviado por " + this.esc(w.por) : ""}` : "Nenhum relatório da Webro enviado ainda."}
+        <p class="ccom-fonte">${w ? `Relatório da Webro de <b>${this.esc(dataBr(w.quando))} ${this.esc(String(w.quando || "").slice(11, 16))}</b>${w.arquivo ? " · " + this.esc(w.arquivo) : ""}${w.por ? " · enviado por " + this.esc(w.por) : ""}` : (s.loading ? "Consultando o CV e o relatório da Webro…" : "Nenhum relatório da Webro enviado ainda.")}
         ${d.cvEm ? ` · CV lido às ${this.esc(new Date(d.cvEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))}` : ""}</p></div>
-        <div class="ccom-acoes"><button type="button" class="btn btn-outline" onclick="ControleComissaoApp.exportarSit()" ${L.length ? "" : "disabled"}>⬇ Exportar Excel</button>
+        <div class="ccom-acoes"><button type="button" class="btn btn-outline" ${s.validando ? "disabled" : ""} title="Sobe a planilha de baixas da Webro e confere cada valor: comissão da Moura Leite no CV ou parcela do cliente a baixar no contas a receber" onclick="document.getElementById('ccom-baixas-arq').click()">${s.validando ? "Validando…" : "✓ Validar baixas da Webro"}</button>
+        <input type="file" id="ccom-baixas-arq" accept=".xlsx,.xls,.csv" hidden onchange="ControleComissaoApp.validarBaixas(this.files && this.files[0]); this.value='';">
+        <button type="button" class="btn btn-outline" onclick="ControleComissaoApp.exportarSit()" ${L.length ? "" : "disabled"}>⬇ Exportar Excel</button>
         <button type="button" class="btn btn-primary" ${s.loading ? "disabled" : ""} onclick="ControleComissaoApp.carregarSituacao(true)">${s.loading ? "Consultando…" : "↻ Atualizar do CV"}</button></div></div>
-      ${!w || velho ? `<div class="ccom-aviso">⚠️ ${w ? "O relatório da Webro tem mais de 1 dia útil." : "Sem relatório da Webro."} Suba o relatório de hoje em <a href="#" onclick="switchTab('recebimentos-webro');return false;">Contas a receber › Recebimentos Webro</a>.</div>` : ""}
+      ${(!w && !s.loading) || velho ? `<div class="ccom-aviso">⚠️ ${w ? "O relatório da Webro tem mais de 1 dia útil." : "Sem relatório da Webro."} Suba o relatório de hoje em <a href="#" onclick="switchTab('recebimentos-webro');return false;">Contas a receber › Recebimentos Webro</a>.</div>` : ""}
       ${d.parcial ? `<div class="ccom-aviso">⚠️ Leitura parcial do CV (${this.esc(String(d.cvLidas || 0))} comissões lidas): o CV demorou. Toque em Atualizar do CV para completar.</div>` : ""}
+      ${s.validando ? `<div class="ccom-aviso ccom-valid">⏳ ${this.esc(s.validando)}</div>` : ""}
+      ${s.validErro ? `<div class="ccom-aviso">⚠️ ${this.esc(s.validErro)}</div>` : ""}
+      ${s.validResumo ? `<div class="ccom-aviso ccom-valid">✓ ${this.esc(s.validResumo)}</div>` : ""}
       ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}</div>` : ""}
       ${s.loading ? `<div class="ml-load"><div class="loading-spinner"></div><div>Cruzando o CV com o relatório da Webro…</div></div>` : ""}
       ${!s.loading && s.sit ? `
