@@ -60,6 +60,11 @@
 #${ROOT} .sp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 #${ROOT} .sp-kpi { text-align: left; border: 1px solid #d1e7dc; background: #f0f9f4; border-radius: 10px; padding: 8px 14px; cursor: pointer; display: flex; flex-direction: row; align-items: baseline; gap: 8px; }
 #${ROOT} .sp-kpi:hover { border-color: #1b8253; }
+#${ROOT} .sp-abas { display: flex; gap: 6px; margin: 4px 0 -1px; padding: 0 4px; }
+#${ROOT} .sp-aba { font-family: inherit; border: 1px solid #e2e8f0; border-bottom: 0; background: #f1f5f9; color: #475569; font-weight: 700; font-size: .88rem; padding: 9px 18px; border-radius: 10px 10px 0 0; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+#${ROOT} .sp-aba em { font-style: normal; font-size: .75rem; background: #e2e8f0; color: #334155; border-radius: 999px; padding: 1px 8px; }
+#${ROOT} .sp-aba.on { background: #fff; color: #105436; box-shadow: inset 0 3px 0 #105436; }
+#${ROOT} .sp-aba.on em { background: #105436; color: #fff; }
 #${ROOT} .sp-kpi b { font-size: 1.5rem; color: #105436; line-height: 1.1; }
 #${ROOT} .sp-kpi span { font-size: .78rem; color: #475569; }
 #${ROOT} .sp-kpi.urg { background: #fff7ed; border-color: #fed7aa; } #${ROOT} .sp-kpi.urg b { color: #c2410c; }
@@ -542,6 +547,7 @@
       const LR = window.SdrLoteReserva;
       const espera = LR ? LR.lista.filter((x) => x.tipo === "interesse" && x.status === "ativo").length : 0;
       const kpi = (id, n, t, cls) => `<button type="button" class="sp-kpi${cls ? " " + cls : ""}" data-spir="${id}"><b>${n == null ? "…" : num(n, 0)}</b><span>${t}</span></button>`;
+      const aba = this.abaSdr || (() => { try { return localStorage.getItem("sdr_aba") || "estoque"; } catch (x) { return "estoque"; } })();
       r.innerHTML = `
         <div class="sp-card sp-topo2">
           <div class="sp-topo"><div><h3>Painel do SDR</h3><p class="sp-sub">Estoque ao vivo, lotes que podem voltar e o cliente com score.</p></div>
@@ -557,7 +563,12 @@
           ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteTxt()}</p>` : ""}
         </div>
         ${this.htmlCliente()}
-        <div class="sp-card" id="sp-sec-estoque"><div class="sp-cab"><h3>Estoque disponível${this.cidF ? " · " + esc(this.cidF) : ""}${this.emps && this.emps.length ? ` <small class="sp-cont">${num(empsV.reduce((t, x) => t + x.lotes.length, 0), 0)} lotes em ${empsV.length} empreendimento${empsV.length === 1 ? "" : "s"}</small>` : ""}</h3>
+        ${/* 29/12/2026 (Israel): duas abas, Estoque disponível e Podem cair. */""}
+        <div class="sp-abas" role="tablist">
+          <button type="button" role="tab" class="sp-aba${aba === "estoque" ? " on" : ""}" data-spaba="estoque">Estoque disponível${this.emps ? `<em>${num(totDisp, 0)}</em>` : ""}</button>
+          <button type="button" role="tab" class="sp-aba${aba === "cair" ? " on" : ""}" data-spaba="cair">Podem cair · 30 dias${C ? `<em>${num(itensCair.length, 0)}</em>` : ""}</button>
+        </div>
+        ${aba === "estoque" ? `<div class="sp-card" id="sp-sec-estoque"><div class="sp-cab"><h3>Estoque disponível${this.cidF ? " · " + esc(this.cidF) : ""}${this.emps && this.emps.length ? ` <small class="sp-cont">${num(empsV.reduce((t, x) => t + x.lotes.length, 0), 0)} lotes em ${empsV.length} empreendimento${empsV.length === 1 ? "" : "s"}</small>` : ""}</h3>
             <span class="sp-dica">Escolha o empreendimento para ver os lotes, o preço e separar para um interessado.</span></div>
           ${this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
             : !this.emps.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível.</p>`
@@ -574,8 +585,7 @@
             <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}${this.kmzDoLote(e, l) ? `<i data-lucide="map-pin" class="sp-lote-geo" title="Tem no mapa (KMZ)"></i>` : ""}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
           </div>
           ${this.htmlLote(e)}
-        </div>` : ""}
-        ${this.htmlLotesCair()}`;
+        </div>` : ""}` : this.htmlLotesCair()}`;
       this.ligar();
     },
 
@@ -600,7 +610,9 @@
       r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => this.abrirLote(b.dataset.lote); });
       r.querySelectorAll("[data-mapa]").forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); this.abrirLoteMapa(b.dataset.mapa); }; });
       // 22/12/2026: resumo do topo rola até a seção; "Ver mais" dos lotes que podem cair; fechar o empreendimento.
-      r.querySelectorAll("[data-spir]").forEach((b) => { b.onclick = () => { const el = document.getElementById(b.dataset.spir); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
+      const irAba = (a) => { this.abaSdr = a; try { localStorage.setItem("sdr_aba", a); } catch (x) {} this.render(); };
+      r.querySelectorAll("[data-spaba]").forEach((b) => { b.onclick = () => irAba(b.dataset.spaba); });
+      r.querySelectorAll("[data-spir]").forEach((b) => { b.onclick = () => irAba(b.dataset.spir === "sp-sec-cair" ? "cair" : "estoque"); });
       r.querySelectorAll("[data-cairmais]").forEach((b) => { b.onclick = () => { const k = b.dataset.cairmais; this._cairAbertos = this._cairAbertos || {}; this._cairAbertos[k] = !this._cairAbertos[k]; this.render(); }; });
       r.querySelectorAll("[data-empfechar]").forEach((b) => { b.onclick = () => { this.empSel = null; this.loteSel = null; this.render(); const el = document.getElementById("sp-sec-estoque"); if (el) el.scrollIntoView({ block: "start" }); }; });
       // 22/12/2026: reserva do lote (js/sdr/lote-reserva.js): fila de espera do lote que pode cair / separar o lote disponível.
