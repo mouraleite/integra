@@ -6,6 +6,22 @@ const { supabaseAdmin } = require("../../lib/supabase-admin");
 const core = require("../../lib/sprint-teams-core");
 
 const LIMITE = 4 * 1024 * 1024;
+const ULT = "cobranca/sprint_teams_ultimo";
+const CFG = "cobranca/sprint_teams_config";
+const cal = require("../../lib/br-calendar");
+async function lerCfg(sb, chave) {
+  const r = await sb.from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+  if (r.error) throw new Error(r.error.message);
+  return (r.data && r.data.valor) || null;
+}
+async function gravarCfg(sb, chave, valor) {
+  const r = await sb.from("configuracoes").upsert({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: "sprint-teams" }, { onConflict: "chave" });
+  if (r.error) throw new Error(r.error.message);
+}
+async function postar(hook, corpo, f) {
+  const r = await (f || fetch)(hook, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
+  return r.ok || r.status === 202 ? null : r.status;
+}
 function responder(res, status, obj) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -30,13 +46,22 @@ module.exports = async function handler(req, res, o) {
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
   const texto = String((corpo && corpo.texto) || "").trim();
   if (!/^📊 \*Sprint Diário/.test(texto) || texto.length > 12000) return responder(res, 400, { error: "Texto do Sprint inválido." });
+  const auto = !!(corpo && corpo.auto);
   try {
+    const sb = o.db || supabaseAdmin();
+    const hoje = cal.todayIsoSP(new Date());
+    if (auto) {
+      // Envio automático (depois do relatório da Webro): pode ser desligado e sai uma vez por dia.
+      const cfg = await lerCfg(sb, CFG);
+      if (cfg && cfg.auto === false) return responder(res, 200, { ok: false, erro: "envio-desligado" });
+      const ult = await lerCfg(sb, ULT);
+      if (ult && ult.dia === hoje) return responder(res, 200, { ok: false, jaEnviado: true });
+    }
     let link = "";
     const pdf = String((corpo && corpo.pdf) || "");
     if (pdf) {
       const buf = Buffer.from(pdf, "base64");
       if (buf.slice(0, 4).toString() !== "%PDF") return responder(res, 400, { error: "PDF inválido." });
-      const sb = o.db || supabaseAdmin();
       const agora = new Date(Date.now() - 3 * 3600e3).toISOString();
       const caminho = "sprint/" + agora.slice(0, 10) + "/sprint-" + agora.slice(11, 19).replace(/:/g, "") + ".pdf";
       const up = await sb.storage.from("arquivos").upload(caminho, buf, { contentType: "application/pdf", upsert: true });
@@ -45,12 +70,36 @@ module.exports = async function handler(req, res, o) {
       if (s.error) throw new Error(s.error.message);
       link = s.data && s.data.signedUrl || "";
     }
-    const r = await (o.fetch || fetch)(hook, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(core.corpoWebhook(texto, link)), signal: AbortSignal.timeout(20000) });
-    if (!r.ok && r.status !== 202) return responder(res, 502, { error: "O Teams recusou a mensagem (" + r.status + ")." });
-    console.log("[sprint-teams] enviado por " + req.integraEmail + (link ? " com PDF" : " sem PDF"));
+    const st = await postar(hook, core.corpoWebhook(texto, link), o.fetch);
+    if (st) return responder(res, 502, { error: "O Teams recusou a mensagem (" + st + ")." });
+    try { await gravarCfg(sb, ULT, { dia: hoje, quando: new Date().toISOString(), por: req.integraEmail, auto, comPdf: !!link }); } catch (e) { console.warn("[sprint-teams] estado", e && e.message); }
+    console.log("[sprint-teams] enviado por " + req.integraEmail + (auto ? " (automático)" : "") + (link ? " com PDF" : " sem PDF"));
     return responder(res, 200, { ok: true, comPdf: !!link });
   } catch (e) {
     console.error("[sprint-teams] " + (e && e.message));
     return responder(res, 500, { error: "Não consegui enviar ao Teams." });
   }
+};
+
+/** Aviso das 9h no chat Cobrança quando o relatório da Webro de hoje ainda não subiu (chamado pela rotina da Webro). */
+module.exports.avisoSemWebro = async function avisoSemWebro(o) {
+  o = o || {};
+  const hook = String(process.env.TEAMS_SPRINT_WEBHOOK || "");
+  if (!/^https:\/\//.test(hook)) return { pulado: "webhook não configurado" };
+  const sb = o.db || supabaseAdmin();
+  const agora = o.agora || new Date();
+  const hoje = cal.todayIsoSP(agora);
+  const horaSP = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false }).format(agora));
+  const cfg = await lerCfg(sb, CFG);
+  if (cfg && cfg.aviso9h === false) return { pulado: "aviso desligado" };
+  const rel = await lerCfg(sb, "config/webro_relatorio_detalhado");
+  const ult = await lerCfg(sb, ULT);
+  const av = await lerCfg(sb, "cobranca/sprint_teams_aviso");
+  const ok = core.deveAvisarWebro({ diaUtil: cal.isBusinessDaySP(agora), horaSP, diaRelatorio: rel && rel.quando ? cal.todayIsoSP(new Date(rel.quando)) : "", hoje,
+    avisadoEm: av && av.dia, sprintEm: ult && ult.dia });
+  if (!ok) return { pulado: "sem aviso agora" };
+  const st = await postar(hook, core.corpoWebhook(core.textoAvisoWebro(hoje.split("-").reverse().join("/")), ""), o.fetch);
+  if (st) throw new Error("Teams recusou o aviso (" + st + ")");
+  await gravarCfg(sb, "cobranca/sprint_teams_aviso", { dia: hoje, quando: new Date().toISOString() });
+  return { avisado: true };
 };

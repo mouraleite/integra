@@ -38,3 +38,25 @@ test("rota: recusa sem login e texto que não é o Sprint", async () => {
   r = res(); await rota(req({ texto: "oi" }, "a@mouraleite.com.br"), r, { fetch: async () => { throw new Error("não devia"); } }); assert.strictEqual(r.statusCode, 400);
   delete process.env.TEAMS_SPRINT_WEBHOOK;
 });
+
+test("aviso das 9h: só em dia útil, depois das 9h, sem relatório nem Sprint e uma vez", () => {
+  const b = { diaUtil: true, horaSP: 9, diaRelatorio: "2026-12-29", hoje: "2026-12-30", avisadoEm: "", sprintEm: "" };
+  assert.strictEqual(core.deveAvisarWebro(b), true);
+  assert.strictEqual(core.deveAvisarWebro({ ...b, horaSP: 8 }), false);
+  assert.strictEqual(core.deveAvisarWebro({ ...b, diaUtil: false }), false);
+  assert.strictEqual(core.deveAvisarWebro({ ...b, diaRelatorio: "2026-12-30" }), false);
+  assert.strictEqual(core.deveAvisarWebro({ ...b, avisadoEm: "2026-12-30" }), false);
+  assert.strictEqual(core.deveAvisarWebro({ ...b, sprintEm: "2026-12-30" }), false);
+});
+
+test("rota: envio automático sai uma vez por dia", async () => {
+  process.env.TEAMS_SPRINT_WEBHOOK = "https://exemplo.invalid/hook";
+  const cal = require("../lib/br-calendar");
+  const hoje = cal.todayIsoSP(new Date());
+  const tab = { "cobranca/sprint_teams_ultimo": { dia: hoje } };
+  const db = { from: () => ({ select: () => ({ eq: (k, chave) => ({ maybeSingle: async () => ({ data: tab[chave] ? { valor: tab[chave] } : null }) }) }), upsert: async () => ({}) }) };
+  const r = res();
+  await rota(req({ texto: TXT, auto: true }, "a@mouraleite.com.br"), r, { db, fetch: async () => { throw new Error("não devia postar"); } });
+  assert.strictEqual(r.body.jaEnviado, true);
+  delete process.env.TEAMS_SPRINT_WEBHOOK;
+});

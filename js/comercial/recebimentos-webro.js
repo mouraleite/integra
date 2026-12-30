@@ -599,6 +599,8 @@ const RecebimentosWebroApp = {
       } catch (e) { console.warn("[Webro] relatório na nuvem", e); }
       // 23/12/2026 (Z30): resumo das comissões Moura Leite cruzadas com o CV, sem segurar o upload.
       setTimeout(() => this.cruzarComissoes(anterior), 0);
+      // 30/12/2026 (Israel): com o relatório da Webro no ar, o Sprint diário sai sozinho no chat Cobrança do Teams.
+      setTimeout(() => { try { const D = window.DashboardInadimplencia; if (D && typeof D.sprintAutomatico === "function") D.sprintAutomatico(); } catch (e) {} }, 1500);
     } catch (e) {
       this.state.repasseErro = (e && e.message) || String(e);
     }

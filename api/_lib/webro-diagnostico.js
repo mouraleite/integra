@@ -125,6 +125,10 @@ async function handler(req, res) {
     const hoje = cal.todayIsoSP(new Date());
     const forcar = u.searchParams.get("forcar") === "1", simular = u.searchParams.get("simular") === "1";
     if (!forcar && !cal.isBusinessDaySP(new Date())) return res.status(200).json({ pulado: "não é dia útil" });
+    // 30/12/2026 (Israel): relatório da Webro não subiu até as 9h → aviso no chat Cobrança (uma vez por dia).
+    let aviso = null;
+    if (!simular) { try { aviso = await require("./sprint-teams").avisoSemWebro(); } catch (e) { console.warn("[webro-diagnostico] aviso Teams", e && e.message); } }
+    if (aviso && aviso.avisado) console.log("[webro-diagnostico] aviso do Sprint postado no Teams");
     const r = await rodar({ hoje, forcar, simular });
     if (r.enviado) console.log("[webro-diagnostico]", JSON.stringify(r));
     return res.status(200).json(r);

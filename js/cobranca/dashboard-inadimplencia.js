@@ -2018,15 +2018,36 @@ const DashboardInadimplencia = (function() {
   }
 
   // opts.janela: aba já aberta no clique (lembrete do Sprint diário). Devolve o texto do Teams quando gera.
+  /* 30/12/2026 (Israel): assim que o relatório da Webro sobe, o Sprint sai sozinho no chat Cobrança.
+     Roda no navegador de quem subiu o relatório (os números são os mesmos do botão). Se a fila do dia ainda não
+     estiver pronta, tenta de novo a cada 2 minutos por até 40 minutos. O servidor só aceita um envio automático por dia. */
+  let _sprintAutoRodando = false;
+  async function sprintAutomatico() {
+    if (_sprintAutoRodando) return;
+    _sprintAutoRodando = true;
+    try {
+      for (let i = 0; i < 20; i++) {
+        let r = null;
+        try { r = await gerarRelatorioDiarioPdf({ auto: true }); } catch (e) { r = { erro: (e && e.message) || String(e) }; }
+        if (r && (r.ok || r.jaEnviado)) { console.log("[Sprint] enviado ao Teams automaticamente", r); return r; }
+        if (r && r.erro === "envio-desligado") return r;
+        console.warn("[Sprint] envio automático, nova tentativa em 2 min", r);
+        await new Promise((ok) => setTimeout(ok, 120000));
+      }
+    } finally { _sprintAutoRodando = false; }
+  }
+
   async function gerarRelatorioDiarioPdf(opts) {
     opts = opts || {};
     let fila = await listaDaFilaParaSprint();
     if (!fila.length) {
+      if (opts.auto) return { erro: "fila-nao-carregada" };
       alert("A fila de cobrança de hoje ainda não está carregada. Abra a Fila de cobrança e espere ela terminar de montar.");
       return;
     }
     const avisoFila = filaCargaIncompleta(fila, await empresasQueResponderam());
     if (avisoFila) {
+      if (opts.auto) return { erro: "fila-incompleta", detalhe: avisoFila };
       alert(avisoFila);
       return;
     }
@@ -2603,15 +2624,19 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
             document.head.appendChild(s);
         });
     }
-    async function baixarPdfSprint() {
+    async function baixarPdfSprint(salvar) {
         if (!window.html2canvas) await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
         if (!window.jspdf) await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
         const barra = document.querySelector('.no-print');
         if (barra) barra.style.display = 'none';
+        // 30/12/2026: largura fixa na captura. Em janela larga o PDF saía achatado (tudo pequeno no meio da folha).
+        const larguraAntes = document.body.style.width;
+        document.body.style.width = '1100px';
         let canvas;
         try {
-            canvas = await window.html2canvas(document.body, { scale: 2, useCORS: true, backgroundColor: '#f1f5f9', windowWidth: document.body.scrollWidth });
+            canvas = await window.html2canvas(document.body, { scale: 2, useCORS: true, backgroundColor: '#f1f5f9', width: 1100, windowWidth: 1100 });
         } finally {
+            document.body.style.width = larguraAntes;
             if (barra) barra.style.display = '';
         }
         const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -2626,13 +2651,13 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
             if (pagina > 0) pdf.addPage();
             pdf.addImage(parte.toDataURL('image/jpeg', 0.92), 'JPEG', margem, margem, largura, h / pxPorMm);
         }
-        pdf.save('Sprint Diário - ${dateStr.split("/").join("-")}.pdf');
+        if (salvar !== false) pdf.save('Sprint Diário - ${dateStr.split("/").join("-")}.pdf');
         return pdf;
     }
     // 30/12/2026: posta direto no chat Cobrança (webhook do Power Automate no servidor). Devolve true se foi.
     async function postarNoTeams(txt, pdf) {
         try {
-            const dono = window.opener && !window.opener.closed ? window.opener : window;
+            const dono = window.opener && !window.opener.closed ? window.opener : (window.parent && window.parent !== window ? window.parent : window);
             const auth = dono.MouraAuth;
             const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
             const headers = { 'Content-Type': 'application/json' };
@@ -2640,12 +2665,22 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
             let b64 = '';
             try { if (pdf) b64 = pdf.output('datauristring').split(',')[1] || ''; } catch (e) {}
             if (b64.length > 3900000) b64 = '';
-            const res = await dono.fetch('/api/sprint-teams', { method: 'POST', headers, body: JSON.stringify({ texto: txt, pdf: b64 }) });
+            const res = await dono.fetch('/api/sprint-teams', { method: 'POST', headers, body: JSON.stringify({ texto: txt, pdf: b64, auto: !!window.__sprintAuto }) });
             const j = await res.json().catch(function () { return {}; });
+            window.__sprintResposta = j;
             if (res.ok && j.ok) return true;
             console.warn('[Sprint] Teams', res.status, j.error);
         } catch (e) { console.warn('[Sprint] Teams', e); }
         return false;
+    }
+    // 30/12/2026: envio automático (depois que o relatório da Webro sobe), sem baixar o PDF nem mostrar aviso.
+    async function enviarAutomatico() {
+        const txt = \`${teamsText.replace(/`/g, "\\`").replace(/\\/g, "\\\\")}\`;
+        window.__sprintAuto = true;
+        let pdf = null;
+        try { pdf = await baixarPdfSprint(false); } catch (e) { console.warn('[Sprint] PDF', e); }
+        const foi = await postarNoTeams(txt, pdf);
+        return Object.assign({ ok: foi, comPdf: !!pdf }, window.__sprintResposta || {});
     }
     async function sendToTeams() {
         const txt = \`${teamsText.replace(/`/g, "\\`").replace(/\\/g, "\\\\")}\`;
@@ -2769,6 +2804,19 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
 <div style="background: #fff7ed; border-bottom: 3px solid #ea580c; padding: 4px 10px; border-radius: 6px; margin-top: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); height: 8px;"></div>
 </body></html>`;
 
+    if (opts.auto) {
+      const fr = document.createElement("iframe");
+      fr.setAttribute("aria-hidden", "true");
+      fr.style.cssText = "position:fixed;left:-12000px;top:0;width:1100px;height:1600px;border:0;visibility:hidden;";
+      document.body.appendChild(fr);
+      try {
+        fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
+        await new Promise((ok) => setTimeout(ok, 2500));
+        return await fr.contentWindow.enviarAutomatico();
+      } finally {
+        setTimeout(() => { try { fr.remove(); } catch (e) {} }, 1000);
+      }
+    }
     const win = opts.janela && !opts.janela.closed ? opts.janela : window.open('', '_blank');
     if (!win) {
       alert("Navegador bloqueou a abertura da nova aba! Por favor, libere os pop-ups.");
@@ -2784,6 +2832,7 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
     render,
     salvarPosicaoHoje,
     gerarRelatorioDiarioPdf,
+    sprintAutomatico,
     persistSprintBaseline,
     paint,
     aplicarFiltros,
