@@ -19,3 +19,13 @@ test("diagnóstico dos anexos: demora até subir e tempo parado", () => {
   assert.match(html, /Diagnóstico dos anexos/);
   assert.match(csv, /C12/);
 });
+
+test("contrato enviado à mão nos anexos da unidade", () => {
+  const { contratoManual } = require("../api/_lib/anexos-diagnostico")._t;
+  assert.strictEqual(contratoManual([{ description: "2026.09.02 - CONTRATO FULANO" }], "2026-09-01"), "2026-09-02");
+  assert.strictEqual(contratoManual([{ description: "2026.09.02 - DISTRATO" }], "2026-09-01"), null);
+  assert.strictEqual(contratoManual([{ description: "2026.09.02 - CESSÃO DE DIREITOS - CONTRATO" }], "2026-09-01"), null);
+  assert.strictEqual(contratoManual([{ description: "2024.03.10 - CONTRATO ANTIGO" }], "2026-09-01"), null);
+  assert.strictEqual(contratoManual([{ description: "CONTRATO ASSINADO" }], "2026-09-01"), "sem data");
+  assert.strictEqual(contratoManual([{ description: "2026.09.02 - AR DIGITAL" }], "2026-09-01"), null);
+});

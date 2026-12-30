@@ -96,6 +96,20 @@ function montarEmail(r, hoje) {
   return { html, csv };
 }
 
+/* 30/12/2026 (Israel): contrato pode ter subido à mão nos anexos da unidade, fora do assistente.
+   Vale descrição com CONTRATO (não distrato, cessão nem aditamento) e data na descrição (AAAA.MM.DD) a partir de 15 dias antes do contrato. */
+function contratoManual(anexos, dataContrato) {
+  const min = dataContrato ? new Date(Date.parse(dataContrato) - 15 * 864e5).toISOString().slice(0, 10) : "";
+  for (const a of anexos || []) {
+    const d = String((a && (a.description || a.descricao || a.name)) || "").toUpperCase();
+    if (!/\bCONTRATO\b/.test(d) || /DISTRATO|CESS[AÃ]O|ADITAMENTO|ADITIVO/.test(d)) continue;
+    const m = d.match(/(\d{4})[.\-/](\d{2})[.\-/](\d{2})/);
+    const dt = m ? m[1] + "-" + m[2] + "-" + m[3] : "";
+    if (!dt || !min || dt >= min) return dt || "sem data";
+  }
+  return null;
+}
+
 async function siengeGet(caminho, f, prazoMs) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
   const r = await (f || fetch)(SIENGE + caminho, { headers: { Authorization: auth, Accept: "application/json" }, signal: AbortSignal.timeout(prazoMs) });
@@ -131,7 +145,7 @@ async function preparar(o) {
       if (c.cancellationDate || /cancel/i.test(String(c.situation || ""))) return;
       const un = (c.salesContractUnits || c.units || [])[0] || {};
       est.contratos.push({ cc, ccNome: String(c.enterpriseName || ""), id: String(c.id), numero: String(c.number || c.contractNumber || ""),
-        unidade: String(un.name || un.unitName || ""), data: dia(c.contractDate || c.issueDate) });
+        unidade: String(un.name || un.unitName || ""), unitId: String(un.id || un.unitId || ""), data: dia(c.contractDate || c.issueDate) });
     });
     if (res.length < 200) est.fila.shift(); else est.fila[0] = [cc, offset + res.length];
     await salvar();
@@ -143,6 +157,26 @@ async function preparar(o) {
     if (r.error) throw new Error(r.error.message);
     env.push(...(r.data || []));
     if (!r.data || r.data.length < 1000) break;
+  }
+  if (pedido.guardar) {
+    // Pendentes recentes: confere os anexos da unidade no Sienge (GET), retomando na rodada seguinte.
+    const comEnvio = new Set(env.map((e) => String(e.contract_id || "")));
+    est.manual = est.manual || {};
+    if (!Array.isArray(est.filaUn)) est.filaUn = est.contratos.filter((c) => c.data >= INICIO_ASSISTENTE && c.unitId && !comEnvio.has(String(c.id))).map((c) => c.id);
+    const porId = {}; est.contratos.forEach((c) => { porId[c.id] = c; });
+    while (est.filaUn.length) {
+      const resta = limite - (Date.now() - inicio);
+      if (resta < 4000) break;
+      const c = porId[est.filaUn[0]];
+      try {
+        const a = await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
+        const m = contratoManual((a && a.results) || a || [], c.data);
+        if (m) est.manual[c.id] = m;
+      } catch (e) { if (e && e.status === 429) break; }
+      est.filaUn.shift();
+      if (est.filaUn.length % 20 === 0) await salvar();
+    }
+    if (est.filaUn.length) { await salvar(); return { faltamUnidades: est.filaUn.length }; }
   }
   const r = calcular(est.contratos, env, hoje);
   if (pedido.guardar) {
@@ -157,7 +191,7 @@ async function preparar(o) {
     const nomes = {};
     est.contratos.forEach((c) => { if (c.ccNome) nomes[c.cc] = c.ccNome; });
     await D.from("configuracoes").upsert({ chave: "diagnosticos/anexos_ultimo", valor: { hoje, nomes, campos: ["cc", "unidade", "contrato", "data", "tags"],
-      linhas: est.contratos.map((c) => [c.cc, c.unidade, c.numero || c.id, c.data, (tags[c.id] || []).join("|")]) }, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" });
+      linhas: est.contratos.map((c) => [c.cc, c.unidade, c.numero || c.id, c.data, (tags[c.id] || []).concat(est.manual && est.manual[c.id] ? ["CONTRATO_MANUAL"] : []).join("|")]) }, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" });
     await gravar(Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), arquivo: caminho, resumo: { contratos: r.total, pendRecentes: r.pendRecentes } }));
     return { guardado: caminho };
   }
@@ -170,4 +204,4 @@ async function preparar(o) {
   return Object.assign({ enviado: true }, resumo);
 }
 
-module.exports = { preparar, _t: { calcular, montarEmail, faixa } };
+module.exports = { preparar, _t: { calcular, montarEmail, faixa, contratoManual } };
