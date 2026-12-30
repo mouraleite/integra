@@ -45901,10 +45901,25 @@ window.nexFindReguaNode = function(kind) {
   });
 };
 
+/* 30/12/2026 (Israel): o ponto "NEX início contrato" (antes "NEX 0% pago") segue o template da Central de Comunicados
+   com a tag "Enviar Nex" (aprovado; ligado tem preferência). Os dias não se editam mais na régua. */
+window.nexInicioContratoTemplateDias = function() {
+  try {
+    let lista = window.CentralEmailApp && window.CentralEmailApp.state && window.CentralEmailApp.state.templates;
+    if (!Array.isArray(lista) || !lista.length) lista = (JSON.parse(localStorage.getItem("crm_central_email") || "{}") || {}).templates;
+    const da = (Array.isArray(lista) ? lista : []).filter((t) => t && Number(t.tag) === 2.25 && t.status === "aprovado" && Number(t.diasVencido) > 0);
+    const t = da.find((x) => x.ativo) || da[0];
+    return t ? Math.round(Number(t.diasVencido)) : null;
+  } catch (e) { return null; }
+};
+window.nexInicioContratoEhNode = function(n) {
+  return !!(n && (n.acao === "nex_zero" || n.id === "n_nex_zero"));
+};
+
 window.nexReguaDays = function() {
   const zeroNode = window.nexFindReguaNode("zero");
   const stdNode = window.nexFindReguaNode("standard");
-  const zero = Number(zeroNode && zeroNode.dias) || 30;
+  const zero = window.nexInicioContratoTemplateDias() || Number(zeroNode && zeroNode.dias) || 30;
   return {
     zero,
     standard: Number(stdNode && stdNode.dias) || 61
@@ -50724,7 +50739,9 @@ window.openTimelineListModal = function() {
             </div>
           </div>
           <div style="display: flex; gap: 8px;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="window.openTimelineNodeModal('${node.id}')" style="padding: 6px 12px; border-color: #cbd5e1; color: #475569;">Editar</button>
+            ${window.nexInicioContratoEhNode(node)
+              ? '<span style="font-size:0.72rem;color:#64748b;align-self:center;white-space:nowrap;" title="Os dias seguem o template de início de contrato da Central de Comunicados">Segue a Central de Comunicados</span>'
+              : `<button type="button" class="btn btn-outline btn-sm" onclick="window.openTimelineNodeModal('${node.id}')" style="padding: 6px 12px; border-color: #cbd5e1; color: #475569;">Editar</button>`}
             ${typeof window.isProtectedNexTimelineNode === "function" && window.isProtectedNexTimelineNode(node)
               ? '<span style="font-size:0.72rem;color:#64748b;align-self:center;">NEX oficial</span>'
               : `<button type="button" class="btn btn-outline btn-sm" onclick="window.excluirTimelineNodeFromList('${node.id}')" style="padding: 6px 12px; color: #ef4444; border-color: #fca5a5; background: #fef2f2;">Excluir</button>`}
@@ -50774,7 +50791,7 @@ window.timelineModalAcaoChanged = function() {
 window.TIMELINE_ACOES_OFICIAIS = [
   { id: 'cob_interna', label: 'Início Cobrança Interna', color: '#3b82f6' },
   { id: 'cob_terceirizada', label: 'Início Terceirizada', color: '#eab308' },
-  { id: 'nex_zero', label: 'NEX 0% pago', color: '#0d9488' },
+  { id: 'nex_zero', label: 'NEX início contrato', color: '#0d9488' },
   { id: 'nex', label: 'NEX', color: '#f97316' },
   { id: 'analise_interna_juridico', label: 'Análise Interna Jurídico', color: '#f37021' },
   { id: 'juridico', label: 'Envio Jurídico', color: '#ef4444' }
@@ -50790,7 +50807,7 @@ window.isProtectedNexTimelineNode = function(node) {
 window.getDefaultTimelineNodes = function() {
   return [
     { id: "n1", dias: 15, acao: "cob_interna", label: "Início Cobrança Interna" },
-    { id: "n_nex_zero", dias: 30, acao: "nex_zero", label: "NEX 0% pago", gatilhos: [], explicacao: "Notificação Extrajudicial para clientes com 0% pago. A lista Elegíveis 0% pago segue este ponto da régua." },
+    { id: "n_nex_zero", dias: 30, acao: "nex_zero", label: "NEX início contrato", gatilhos: [], explicacao: "Notificação Extrajudicial para clientes com 0% pago. A lista Elegíveis 0% pago segue este ponto da régua." },
     { id: "n2", dias: 31, acao: "cob_terceirizada", label: "Início Terceirizada" },
     { id: "n_nex", dias: 61, acao: "nex", label: "NEX", gatilhos: [], explicacao: "Notificação Extrajudicial para demais clientes (já houve algum pagamento). A lista Demais clientes elegíveis segue este ponto da régua." },
     { id: "n_analise", dias: 121, acao: "analise_interna_juridico", label: "Análise Interna Jurídico" },
@@ -50946,7 +50963,7 @@ window.ensureTimelineReguaDefaults = function() {
       ? window.getDefaultTimelineNodes()
       : [
           { id: "n1", dias: 15, acao: "cob_interna", label: "Início Cobrança Interna" },
-          { id: "n_nex_zero", dias: 30, acao: "nex_zero", label: "NEX 0% pago" },
+          { id: "n_nex_zero", dias: 30, acao: "nex_zero", label: "NEX início contrato" },
           { id: "n2", dias: 31, acao: "cob_terceirizada", label: "Início Terceirizada" },
           { id: "n_nex", dias: 61, acao: "nex", label: "NEX" },
           { id: "n_analise", dias: 121, acao: "analise_interna_juridico", label: "Análise Interna Jurídico" },
@@ -51020,8 +51037,13 @@ window.ensureTimelineReguaDefaults = function() {
       zeroHit.acao = "nex_zero";
       changed = true;
     }
-    if (!zeroHit.label) {
-      zeroHit.label = "NEX 0% pago";
+    if (zeroHit.label !== "NEX início contrato") {
+      zeroHit.label = "NEX início contrato";
+      changed = true;
+    }
+    const diasCentral = window.nexInicioContratoTemplateDias();
+    if (diasCentral && Number(zeroHit.dias) !== diasCentral) {
+      zeroHit.dias = diasCentral;
       changed = true;
     }
     if (!Number.isFinite(Number(zeroHit.dias))) {
@@ -51033,7 +51055,7 @@ window.ensureTimelineReguaDefaults = function() {
       id: "n_nex_zero",
       dias: 30,
       acao: "nex_zero",
-      label: "NEX 0% pago",
+      label: "NEX início contrato",
       gatilhos: [],
       explicacao: "Notificação Extrajudicial para clientes com 0% pago. A lista Elegíveis 0% pago segue este ponto da régua."
     });
@@ -51295,6 +51317,10 @@ window.removeTimelineGatilho = function(idx) {
 window.openTimelineNodeModal = function(id) {
   const node = window.TimelineState.find(n => n.id === id);
   if (!node) return;
+  if (window.nexInicioContratoEhNode(node)) {
+    const msg = "O ponto NEX início contrato segue o template da Central de Comunicados (tag Enviar Nex). Para mudar os dias, edite o template em Central de Comunicados › Réguas.";
+    return typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg);
+  }
   
   window.renderTimelineAcoesSelect();
   window.renderTimelineGatilhosSelect();
