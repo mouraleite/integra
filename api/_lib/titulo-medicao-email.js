@@ -240,7 +240,7 @@ async function enviarMedicao(k, opcoes) {
   const linha = (rot, val) => `<tr><td style="padding:4px 16px 4px 0;color:#64748b;vertical-align:top;white-space:nowrap;">${rot}</td><td style="padding:4px 0;">${val}</td></tr>`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;">
     ${teste ? `<p style="background:#fff4e0;border-left:4px solid #b45309;padding:6px 10px;color:#7c2d12;"><b>E-mail de teste</b>: ${pausado ? "o envio ao Fiscal está pausado; este e-mail foi só para você. Quando for ligado, o de verdade vai" : "o de verdade vai"} para ${FISCAL}.</p>` : ""}
-    <p>Prezados, seguem NF para liberação de medição.</p>
+    <p>Prezados, segue NF para liberação de medição.</p>
     <table style="border-collapse:collapse;margin:8px 0;">
       ${linha("Credor", "<b>" + esc(credor) + "</b>")}
       ${linha("Contrato", esc(k.documentId + " " + k.contractNumber) + (contrato && contrato.object ? " · " + esc(contrato.object) : ""))}
