@@ -434,7 +434,7 @@ const UsuariosOnline = {
   },
 
   recorteAcesso(id) {
-    const alvo = id === "nunca" || id === "parado" ? id : "";
+    const alvo = id === "nunca" || id === "parado" || id === "online" ? id : "";
     this.recorte = this.recorte === alvo ? "" : alvo;
     this.acessoEmail = "";
     this.acessoOpen = false;
@@ -641,99 +641,96 @@ const UsuariosOnline = {
     let base = ordenadas;
     if (this.recorte === "nunca") base = ordenadas.filter((u) => !u.ultimo);
     else if (this.recorte === "parado") base = ordenadas.filter((u) => u.ultimo && now - u.ultimo > trinta);
+    else if (this.recorte === "online") base = ordenadas.filter((u) => u.online);
     const visiveis = this.acessoEmail ? base.filter((u) => u.email === this.acessoEmail) : base;
     const th = (campoId, label, right) => `<th onclick="UsuariosOnline.ordenar('${campoId}')" class="${right ? "is-right" : ""}" style="cursor:pointer;user-select:none;">${label} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;color:#fff;"></i></th>`;
     const filtro = window.MlEmpresaFilter ? MlEmpresaFilter.html(this.filtroAcessoOpts()) : "";
-    const card = (id, label, value, color) => {
+    // 30/12/2026 (Israel: "mais amigável"): cartões com ícone, nomes em formato de nome, situação em etiqueta,
+    // perfil como tag e as entradas da pessoa com resumo e barra do tempo na tela.
+    const nomeBonito = (n) => String(n || "").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (x) => x.toLowerCase());
+    const onlineQtd = linhas.filter((u) => u.online).length;
+    const card = (id, label, value, cor, icone, dica) => {
       const on = id ? this.recorte === id : !this.recorte;
-      return `<button type="button" class="crm-card" onclick="UsuariosOnline.recorteAcesso('${id}')" style="padding:14px 16px;text-align:left;cursor:pointer;font:inherit;width:100%;border:${on && id ? "2px solid " + color : "1px solid rgba(16, 84, 54, 0.05)"};box-shadow:${on && id ? "inset 0 0 0 1px " + color : "var(--shadow-sm)"};">
-        <div style="font-size:0.72rem;color:#64748b;font-weight:700;text-transform:uppercase;">${label}</div>
-        <div style="font-size:1.6rem;font-weight:800;color:${color};">${value}</div>
+      return `<button type="button" class="uo-kpi${on ? " is-on" : ""}" style="--uo-cor:${cor}" onclick="UsuariosOnline.recorteAcesso('${id}')" title="${this.esc(dica)}">
+        <span class="uo-kpi-ico"><i data-lucide="${icone}"></i></span>
+        <span class="uo-kpi-txt"><b>${value}</b><small>${label}</small></span>
       </button>`;
     };
     const chips = nuncaLista.map((u) => {
       const on = u.email === this.acessoEmail;
-      return `<button type="button" data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))" style="border:1px solid #fdba74;background:${on ? "#ffedd5" : "#fff"};color:#9a3412;font-weight:800;font-size:0.75rem;border-radius:999px;padding:4px 10px;cursor:pointer;">${this.esc(u.nome)}</button>`;
+      return `<button type="button" class="uo-chip${on ? " is-on" : ""}" data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))">${this.esc(nomeBonito(u.nome))}</button>`;
     }).join("");
     const situacao = (u) => {
-      if (u.online) return { texto: "Online agora", cor: "#105436" };
-      if (!u.ultimo) return { texto: "Nunca acessou", cor: "#b45309" };
-      return { texto: this.ago(now - u.ultimo), cor: now - u.ultimo > trinta ? "#b45309" : "#334155" };
+      if (u.online) return { texto: "Online agora", cls: "on" };
+      if (!u.ultimo) return { texto: "Nunca acessou", cls: "nunca" };
+      return { texto: this.ago(now - u.ultimo), cls: now - u.ultimo > trinta ? "parado" : "" };
     };
+    const avatar = (u) => `<span class="uo-av${u.online ? " is-on" : ""}">${this.esc(this.initials(u.nome))}</span>`;
     const rows = visiveis.map((u) => {
       const sit = situacao(u);
       const sel = u.email === this.acessoEmail;
-      const fundo = sel ? "#f0fdf4" : (!u.ultimo ? "#fffbeb" : "transparent");
-      return `<tr data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))" class="is-clicavel" style="${fundo !== "transparent" ? "background:" + fundo + ";" : ""}">
-        <td>
-          <span style="display:block;font-weight:800;color:#0f172a;">${this.esc(u.nome)}</span>
-          <span style="display:block;font-size:0.66rem;color:#64748b;">${this.esc(u.email)}</span>
-        </td>
-        <td style="color:#334155;">${this.esc(u.perfil)}</td>
-        <td style="text-align:right;white-space:nowrap;color:#334155;">${u.ultimo ? this.when(u.ultimo) : "—"}</td>
-        <td style="text-align:right;font-weight:700;color:#0f172a;">${u.sessoes.length}</td>
-        <td style="text-align:right;white-space:nowrap;font-weight:800;color:${sit.cor};">${this.esc(sit.texto)}</td>
+      return `<tr data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))" class="is-clicavel${sel ? " uo-sel" : ""}">
+        <td><div class="uo-pessoa">${avatar(u)}<span><b>${this.esc(nomeBonito(u.nome))}</b><small>${this.esc(u.email)}</small></span></div></td>
+        <td><span class="uo-perfil">${this.esc(u.perfil || "—")}</span></td>
+        <td class="is-right" style="white-space:nowrap;color:#334155;">${u.ultimo ? this.when(u.ultimo) : "—"}</td>
+        <td class="is-right" style="font-weight:700;color:#0f172a;">${u.sessoes.length}</td>
+        <td class="is-right"><span class="uo-sit ${sit.cls}">${this.esc(sit.texto)}</span></td>
       </tr>`;
     }).join("");
     const escolhido = linhas.find((u) => u.email === this.acessoEmail);
     const sessoes = escolhido ? escolhido.sessoes : [];
-    const sessRows = sessoes.map((s) => {
+    const durs = sessoes.map((s) => {
       const fim = s.end || 0;
       const aberta = !fim && escolhido.online && (now - (s.last || s.since)) <= this.ONLINE_MS;
       const ate = fim || s.last || s.since;
-      return `<tr>
-        <td style="white-space:nowrap;">${this.when(s.since)}</td>
-        <td style="white-space:nowrap;">${this.when(s.last || s.since)}</td>
-        <td style="white-space:nowrap;color:${aberta ? "#105436" : "#334155"};font-weight:${aberta ? 800 : 500};">${aberta ? "Ainda na tela" : (s.saiu ? "Saiu, " + this.when(fim) : this.when(ate))}</td>
-        <td style="text-align:right;white-space:nowrap;">${this.duration((aberta ? now : ate) - s.since)}</td>
+      return { s, aberta, ate, ms: Math.max(0, (aberta ? now : ate) - s.since) };
+    });
+    const maxMs = Math.max(1, ...durs.map((d) => d.ms));
+    const totalMs = durs.reduce((t, d) => t + d.ms, 0);
+    const sessRows = durs.map(({ s, aberta, ate, ms }) => `<tr>
+        <td style="white-space:nowrap;font-weight:700;color:#0f172a;">${this.when(s.since)}</td>
+        <td style="white-space:nowrap;color:${aberta ? "#105436" : "#334155"};font-weight:${aberta ? 800 : 500};">${aberta ? "Ainda na tela" : (s.saiu ? "Saiu " + this.when(s.end) : this.when(ate))}</td>
+        <td><div class="uo-dur"><span class="uo-dur-bar"><i style="width:${Math.max(4, Math.round(ms / maxMs * 100))}%"></i></span><b>${this.duration(ms)}</b></div></td>
         <td style="color:#64748b;white-space:nowrap;">${this.esc(s.agent || "—")}</td>
-      </tr>`;
-    }).join("");
+      </tr>`).join("");
+    const titulo = this.recorte === "online" ? "Online agora" : this.recorte === "nunca" ? "Nunca acessaram" : (this.recorte === "parado" ? "Sem entrar há 30 dias" : "Quem tem acesso");
 
     root.innerHTML = `
-      <div style="padding:16px 18px 28px;">
+      <div class="uo-acessos">
         ${this.abasHtml()}
-        <p style="margin:0 0 14px;font-size:0.82rem;color:#64748b;max-width:760px;">
-          Cadastros ativos e o momento em que cada pessoa entrou no Integra. Quem nunca abriu o sistema desde que o sinal passou a ser gravado aparece como nunca acessou.
-          Cada entrada nova fica na lista da pessoa. O que já existia antes desta aba aparece como o último sinal.
-        </p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px;">
-          ${card("", "Com acesso", linhas.length, "#0f172a")}
-          ${card("nunca", "Nunca acessaram", nuncaLista.length, "#b45309")}
-          ${card("parado", "Sem entrar há 30 dias", paradosLista.length, "#64748b")}
+        <p class="uo-intro">Quem tem cadastro ativo e quando entrou no Integra. Clique numa pessoa para ver as entradas dela.
+          <span title="Quem nunca abriu o sistema desde que o sinal passou a ser gravado aparece como nunca acessou. O que já existia antes desta aba aparece como o último sinal.">Como funciona?</span></p>
+        <div class="uo-kpis">
+          ${card("", "com acesso", linhas.length, "#105436", "users", "Todos os cadastros ativos")}
+          ${card("online", "online agora", onlineQtd, "#1b8253", "wifi", "Com o Integra aberto neste momento")}
+          ${card("nunca", "nunca acessaram", nuncaLista.length, "#c2410c", "user-x", "Clique para ver só quem nunca entrou")}
+          ${card("parado", "sem entrar há 30 dias", paradosLista.length, "#64748b", "moon", "Clique para ver quem está parado")}
         </div>
-        ${nuncaLista.length ? `<div style="margin:-2px 0 14px;">
-          <div style="font-size:0.72rem;font-weight:800;color:#b45309;text-transform:uppercase;letter-spacing:0.03em;margin-bottom:6px;">Quem nunca acessou</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;">${chips}</div>
-        </div>` : ""}
-        <div style="max-width:360px;margin-bottom:14px;">${filtro}</div>
-        <div class="crm-card" style="padding:0;overflow:hidden;margin-bottom:12px;">
-          <div style="padding:10px 14px;font-weight:800;color:#105436;border-bottom:1px solid #e2e8f0;">${this.recorte === "nunca" ? "Nunca acessaram" : (this.recorte === "parado" ? "Sem entrar há 30 dias" : "Quem tem acesso")}</div>
+        ${nuncaLista.length ? `<div class="uo-nunca"><span class="uo-nunca-tit"><i data-lucide="user-x"></i> Ainda não entraram</span>${chips}</div>` : ""}
+        <div class="uo-barra">${filtro}</div>
+        <div class="crm-card uo-bloco">
+          <div class="uo-bloco-tit">${titulo} <small>${visiveis.length} ${visiveis.length === 1 ? "pessoa" : "pessoas"}</small></div>
           <div class="cc-scroll uo-scroll">
             <table class="cc-table uo-cc">
+              <colgroup><col><col style="width:200px"><col style="width:150px"><col style="width:100px"><col style="width:160px"></colgroup>
               <thead><tr>
-                ${th("nome", "Usuário")}${th("perfil", "Perfil")}${th("ultimo", "Último acesso", true)}${th("sessoes", "Entradas", true)}<th class="is-right">Situação</th>
+                ${th("nome", "Pessoa")}${th("perfil", "Perfil")}${th("ultimo", "Último acesso", true)}${th("sessoes", "Entradas", true)}<th class="is-right">Situação</th>
               </tr></thead>
               <tbody>${rows || `<tr><td colspan="5" style="padding:18px;color:#94a3b8;text-align:center;">${!this.cadastro ? "Carregando…" : (this.recorte === "nunca" ? "Todo mundo que tem acesso já entrou." : (this.recorte === "parado" ? "Ninguém está há 30 dias sem entrar." : "Nenhum usuário ativo."))}</td></tr>`}</tbody>
             </table>
           </div>
         </div>
         ${escolhido ? `
-        <div class="crm-card" style="padding:0;overflow:hidden;">
-          <div style="padding:10px 14px;font-weight:800;color:#105436;border-bottom:1px solid #e2e8f0;">Entradas de ${this.esc(escolhido.nome)}</div>
+        <div class="crm-card uo-bloco">
+          <div class="uo-bloco-tit"><span class="uo-pessoa">${avatar(escolhido)}<span><b>Entradas de ${this.esc(nomeBonito(escolhido.nome))}</b><small>${sessoes.length} ${sessoes.length === 1 ? "entrada" : "entradas"} · ${this.duration(totalMs)} na tela no total${escolhido.ultimo ? " · última " + this.when(escolhido.ultimo) : ""}</small></span></span></div>
           <div class="cc-scroll uo-scroll">
             <table class="cc-table uo-cc">
-              <thead><tr>
-                <th>Entrou</th>
-                <th>Último sinal</th>
-                <th>Encerrou</th>
-                <th class="is-right">Tempo na tela</th>
-                <th>Navegador</th>
-              </tr></thead>
-              <tbody>${sessRows || `<tr><td colspan="5" style="padding:18px;color:#94a3b8;text-align:center;">Nenhuma entrada gravada.</td></tr>`}</tbody>
+              <colgroup><col style="width:160px"><col style="width:180px"><col><col style="width:200px"></colgroup>
+              <thead><tr><th>Entrou</th><th>Saiu</th><th>Tempo na tela</th><th>Navegador</th></tr></thead>
+              <tbody>${sessRows || `<tr><td colspan="4" style="padding:18px;color:#94a3b8;text-align:center;">Nenhuma entrada gravada.</td></tr>`}</tbody>
             </table>
           </div>
-        </div>` : ""}
+        </div>` : `<div class="uo-dica"><i data-lucide="mouse-pointer-click"></i> Clique numa pessoa da lista para ver quando ela entrou e quanto tempo ficou.</div>`}
       </div>`;
     this.bindFiltroAcesso();
     try { if (window.lucide) lucide.createIcons(); } catch (e) {}

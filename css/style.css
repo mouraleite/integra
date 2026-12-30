@@ -17680,3 +17680,44 @@ button.rel-travado::after { content: " 🔒"; }
 .susp-status:empty { display: none; }
 .susp-foot { margin-top: 10px; }
 .susp-body { max-height: calc(100vh - 120px); }
+
+/* 30/12/2026 (Israel): Usuários › Acessos mais amigável. */
+.uo-acessos { padding: 16px 18px 28px; }
+.uo-intro { margin: 0 0 12px; font-size: .82rem; color: #64748b; }
+.uo-intro span[title] { color: #105436; text-decoration: underline dotted; cursor: help; margin-left: 4px; }
+.uo-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+@media (max-width: 1100px) { .uo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.uo-kpi { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #e2ece6; background: #fff; cursor: pointer; font: inherit; text-align: left; box-shadow: var(--shadow-sm); }
+.uo-kpi.is-on { border-color: var(--uo-cor); box-shadow: inset 0 0 0 1px var(--uo-cor); }
+.uo-kpi-ico { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--uo-cor) 12%, #fff); color: var(--uo-cor); }
+.uo-kpi-ico svg { width: 19px; height: 19px; }
+.uo-kpi-txt { display: flex; flex-direction: column; min-width: 0; }
+.uo-kpi-txt b { font-size: 1.45rem; line-height: 1.1; color: var(--uo-cor); font-weight: 800; }
+.uo-kpi-txt small { font-size: .76rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uo-nunca { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; padding: 8px 10px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; }
+.uo-nunca-tit { display: inline-flex; align-items: center; gap: 5px; font-size: .76rem; font-weight: 800; color: #c2410c; margin-right: 4px; }
+.uo-nunca-tit svg { width: 14px; height: 14px; }
+.uo-chip { border: 1px solid #fdba74; background: #fff; color: #9a3412; font-weight: 700; font-size: .76rem; border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+.uo-chip.is-on { background: #ffedd5; }
+.uo-barra { max-width: 360px; margin-bottom: 12px; }
+.uo-bloco { padding: 0; overflow: hidden; margin-bottom: 12px; }
+.uo-bloco-tit { padding: 10px 14px; font-weight: 800; color: #105436; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 8px; }
+.uo-bloco-tit > small { font-weight: 600; color: #64748b; font-size: .76rem; }
+.uo-pessoa { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.uo-pessoa > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.uo-pessoa b { color: #0f172a; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uo-pessoa small { font-size: .7rem; color: #64748b; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uo-av { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #e6f2ec; color: #105436; font-size: .72rem; font-weight: 800; position: relative; }
+.uo-av.is-on::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; border: 2px solid #fff; }
+.uo-perfil { display: inline-block; padding: 2px 9px; border-radius: 6px; background: #f3f8f5; border: 1px solid #bfdccb; color: #105436; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.uo-sit { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .74rem; font-weight: 800; background: #f1f5f9; color: #334155; white-space: nowrap; }
+.uo-sit.on { background: #e6f2ec; color: #105436; }
+.uo-sit.nunca { background: #fff1e6; color: #c2410c; }
+.uo-sit.parado { background: #fef3c7; color: #92400e; }
+.uo-cc tr.uo-sel td { background: #f0fdf4; }
+.uo-dur { display: flex; align-items: center; gap: 10px; }
+.uo-dur-bar { flex: 1; max-width: 260px; height: 8px; border-radius: 999px; background: #eef4f0; overflow: hidden; }
+.uo-dur-bar i { display: block; height: 100%; background: #1b8253; border-radius: 999px; }
+.uo-dur b { font-size: .8rem; color: #0f172a; white-space: nowrap; }
+.uo-dica { display: flex; align-items: center; gap: 8px; padding: 14px; border: 1px dashed #bfdccb; border-radius: 12px; color: #64748b; font-size: .84rem; background: #fff; }
+.uo-dica svg { width: 16px; height: 16px; color: #1b8253; }
