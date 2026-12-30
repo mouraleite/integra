@@ -271,3 +271,6 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.run = run;
+// Assinatura dos e-mails da financeiro@ (também usada pelo e-mail "NF para liberação" do Título Via Medição).
+module.exports.anexoAssinatura = anexoAssinatura;
+module.exports.assinaturaHtml = assinaturaHtml;

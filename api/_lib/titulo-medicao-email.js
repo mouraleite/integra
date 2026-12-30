@@ -230,6 +230,13 @@ async function enviarMedicao(k, opcoes) {
   const valorNf = Number(reg.valorNf) || ((Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0)) || Number(m.netValue) || 0;
   const forma = reg.formaPagamento || formaPelosAnexos(anexos) || "Não informada";
   const credor = (credorId != null ? credorId + " - " : "") + (credorNome || "credor");
+  // Assinatura da Tesouraria, a mesma do e-mail do cartão (cartao-lembrete.js).
+  const assinatura = (() => {
+    try {
+      const c = require("./cartao-lembrete");
+      return { anexo: c.anexoAssinatura(), html: c.assinaturaHtml() };
+    } catch (e) { console.warn("[titulo-medicao-email] assinatura", e && e.message); return { anexo: null, html: "" }; }
+  })();
   const linha = (rot, val) => `<tr><td style="padding:4px 16px 4px 0;color:#64748b;vertical-align:top;white-space:nowrap;">${rot}</td><td style="padding:4px 0;">${val}</td></tr>`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;">
     ${teste ? `<p style="background:#fff4e0;border-left:4px solid #b45309;padding:6px 10px;color:#7c2d12;"><b>E-mail de teste</b>: ${pausado ? "o envio ao Fiscal está pausado; este e-mail foi só para você. Quando for ligado, o de verdade vai" : "o de verdade vai"} para ${FISCAL}.</p>` : ""}
@@ -243,15 +250,14 @@ async function enviarMedicao(k, opcoes) {
       ${linha("Vencimento", "<b>" + dataBr(m.dueDate) + "</b>")}
       ${linha("Forma de pagamento", esc(forma))}
     </table>
-    ${retencoesHtml(reg.retencoes)}
-    ${reg.valorBoleto && Number(reg.valorBoleto) < valorNf - 0.009 ? `<p>O boleto é de ${brl(reg.valorBoleto)}: a diferença de ${brl(valorNf - Number(reg.valorBoleto))} é retenção de imposto a lançar na validação.</p>` : ""}
     <p>${anexos.length ? "Documentos em anexo: " + anexos.map((a) => esc(a.name)).join(", ") + "." : "<b>Atenção:</b> a medição não tem documentos anexados no Sienge."}</p>
-    <p style="color:#64748b;font-size:12px;margin-top:16px;">Enviado pelo Integra (Contas a Pagar › Título Via Medição) · Moura Leite.</p></div>`;
+    <p style="margin:16px 0 4px;">Atenciosamente,</p>
+    ${assinatura.html}</div>`;
   const msg = {
     to: teste ? opcoes.para : FISCAL,
     subject: (teste ? "[TESTE] " : "") + "NF para liberação - " + (credorNome || credor),
     html,
-    attachments: anexos.map((a) => ({ name: a.name, contentType: a.contentType, contentBytes: a.contentBytes }))
+    attachments: (assinatura.anexo ? [assinatura.anexo] : []).concat(anexos.map((a) => ({ name: a.name, contentType: a.contentType, contentBytes: a.contentBytes })))
   };
   // Cópia para quem mediu e para quem pediu o envio (ex.: o gestor que autorizou), só e-mails da Moura Leite.
   const copia = teste ? [] : Array.from(new Set([reg.criadoPorEmail, opcoes && opcoes.quem]
@@ -286,15 +292,6 @@ async function enviarMedicao(k, opcoes) {
   return { ok: true, para: msg.to, cc, remetente, anexos: anexos.length, financeiroLiberada: remetente === FINANCEIRO, teste, pausado };
 }
 
-const RET_ROTULOS = [["iss", "ISS"], ["irrf", "IRRF"], ["inss", "INSS"], ["pis", "PIS"], ["cofins", "COFINS"], ["csll", "CSLL"], ["csrf", "PIS/COFINS/CSLL"], ["outras", "Outras"]];
-
-/* Retenções lidas da NF no Medir contrato (o Fiscal confere na aba Consultar Liberações). */
-function retencoesHtml(r) {
-  if (!r || typeof r !== "object") return "";
-  const itens = RET_ROTULOS.filter(([k]) => Number(r[k]) > 0).map(([k, rot]) => rot + " " + brl(r[k]));
-  if (!itens.length) return `<p>Retenções na NF: nenhuma destacada${r.issRetido === false ? " (ISS não retido)" : ""}.</p>`;
-  return `<p>Retenções na NF: ${esc(itens.join(" · "))}.</p>`;
-}
 
 async function rotina() {
   const snap = await dados().DadosNucleo.listarDocs(COLECAO);
