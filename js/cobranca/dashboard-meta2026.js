@@ -88,19 +88,51 @@
   }
 
   // 29/12/2026: linha da prévia base ao longo dos dias (contratos % ou valor %), com as linhas da meta.
+  // 30/12/2026 (Israel): zonas coloridas da meta (menor é melhor), faixa otimista–pessimista, valor em cada dia
+  // e, no cabeçalho, o número do último dia com a variação contra o dia anterior.
   function linhaDias(pts, lin, titulo) {
-    const W = 520, H = 150, X0 = 34, X1 = 440, Y0 = 14, Y1 = 118;
-    const vals = pts.map((p) => num(p.v)).concat([lin.c80, lin.m100, lin.c120].map(num));
-    const mn = Math.min(...vals) * 0.97, mx = Math.max(...vals) * 1.03;
-    const y = (v) => Y1 - ((num(v) - mn) / Math.max(0.0001, mx - mn)) * (Y1 - Y0);
-    const x = (i) => pts.length < 2 ? (X0 + X1) / 2 : X0 + (i / (pts.length - 1)) * (X1 - X0);
+    const W = 560, H = 190, X0 = 16, X1 = 452, Y0 = 16, Y1 = 152;
     const fmt = (v) => num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const ref = [[lin.c80, "#f59e0b", "80%", true], [lin.m100, "#1b8253", "100%", false], [lin.c120, "#111827", "120%", true]]
-      .map(([v, c, r, t]) => `<line x1="${X0}" x2="${X1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${c}" stroke-width="1.3"${t ? ' stroke-dasharray="5 3"' : ""}/><text x="${X1 + 6}" y="${(y(v) + 4).toFixed(1)}" font-size="10" fill="${c}" font-weight="700">${r} ${fmt(v)}</text>`).join("");
+    const metas = [lin.c80, lin.m100, lin.c120].map(num);
+    const vals = pts.flatMap((p) => [p.v, p.lo, p.hi]).filter((v) => v != null).map(num).concat(metas);
+    const folga = Math.max(0.05, (Math.max(...vals) - Math.min(...vals)) * 0.18);
+    const mn = Math.max(0, Math.min(...vals) - folga), mx = Math.max(...vals) + folga;
+    const y = (v) => Y1 - ((num(v) - mn) / Math.max(0.0001, mx - mn)) * (Y1 - Y0);
+    const n = pts.length, pad = n < 2 ? 0 : Math.min(40, (X1 - X0) / (n * 2));
+    const x = (i) => n < 2 ? (X0 + X1) / 2 : X0 + pad + (i / (n - 1)) * (X1 - X0 - 2 * pad);
+    const cl = (v) => Math.min(Y1, Math.max(Y0, v));
+    const zona = (de, ate, cor) => { const t = cl(y(ate)), b = cl(y(de)); return b > t ? `<rect x="${X0}" y="${t.toFixed(1)}" width="${X1 - X0}" height="${(b - t).toFixed(1)}" fill="${cor}"/>` : ""; };
+    const zonas = zona(mn, lin.c120, "#dcfce7") + zona(lin.c120, lin.m100, "#ecfdf5") + zona(lin.m100, lin.c80, "#fef3c7") + zona(lin.c80, mx, "#fee2e2");
+    const ref = [[lin.c80, "#d97706", "Curva 80%", true], [lin.m100, "#1b8253", "Meta 100%", false], [lin.c120, "#334155", "Curva 120%", true]]
+      .map(([v, c, r, t]) => `<line x1="${X0}" x2="${X1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${c}" stroke-width="1.2"${t ? ' stroke-dasharray="5 3"' : ""}/><text x="${X1 + 6}" y="${(y(v) + 4).toFixed(1)}" font-size="11" fill="${c}" font-weight="700">${r} · ${fmt(v)}</text>`).join("");
+    const comFaixa = pts.filter((p) => p.lo != null && p.hi != null);
+    const faixa = comFaixa.length === n && n > 1
+      ? `<path d="${pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.hi).toFixed(1)).join(" ")} ${pts.slice().reverse().map((p, k) => "L" + x(n - 1 - k).toFixed(1) + " " + y(p.lo).toFixed(1)).join(" ")} Z" fill="#105436" opacity=".12"/>`
+      : comFaixa.map((p) => { const i = pts.indexOf(p); return `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${y(p.hi).toFixed(1)}" y2="${y(p.lo).toFixed(1)}" stroke="#105436" stroke-opacity=".3" stroke-width="8" stroke-linecap="round"/>`; }).join("");
     const caminho = pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.v).toFixed(1)).join(" ");
-    const pontos = pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.2" fill="#105436"><title>${esc(dataBr(p.d))}: ${fmt(p.v)}%</title></circle>
-      <text x="${x(i).toFixed(1)}" y="${Y1 + 14}" text-anchor="middle" font-size="9" fill="#64748b">${esc(dataBr(p.d).slice(0, 5))}</text>`).join("");
-    return `<div><div style="font-weight:700;font-size:.85rem;margin-bottom:2px">${esc(titulo)}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(titulo)}">${ref}${pts.length > 1 ? `<path d="${caminho}" fill="none" stroke="#105436" stroke-width="2"/>` : ""}${pontos}</svg></div>`;
+    const pontos = pts.map((p, i) => {
+      const ult = i === n - 1;
+      return `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${ult ? 5 : 3.5}" fill="#105436" stroke="#fff" stroke-width="1.5"><title>${esc(dataBr(p.d))}: base ${fmt(p.v)}%${p.lo != null ? " (otimista " + fmt(p.lo) + "% · pessimista " + fmt(p.hi) + "%)" : ""}</title></circle>
+      <text x="${x(i).toFixed(1)}" y="${(y(p.v) - 9).toFixed(1)}" text-anchor="middle" font-size="${ult ? 12 : 10.5}" font-weight="700" fill="#0f172a" stroke="#fff" stroke-width="3" paint-order="stroke">${fmt(p.v)}</text>
+      <text x="${x(i).toFixed(1)}" y="${Y1 + 16}" text-anchor="middle" font-size="10.5" fill="#64748b">${esc(dataBr(p.d).slice(0, 5))}</text>`;
+    }).join("");
+    const u = pts[n - 1], a = n > 1 ? pts[n - 2] : null;
+    const zonaTxt = (v) => v <= num(lin.c120) ? ["Curva 120%", "#15803d"] : v <= num(lin.m100) ? ["Meta 100%", "#1b8253"] : v <= num(lin.c80) ? ["Curva 80%", "#d97706"] : ["Fora da meta", "#dc2626"];
+    const [zt, zc] = zonaTxt(num(u.v));
+    let varTxt = "";
+    if (a) {
+      const d = num(u.v) - num(a.v);
+      const cor = Math.abs(d) < 0.005 ? "#64748b" : d < 0 ? "#15803d" : "#dc2626";
+      varTxt = `<span style="color:${cor};font-weight:700;font-size:.8rem">${Math.abs(d) < 0.005 ? "= estável" : (d < 0 ? "▼ " : "▲ ") + fmt(Math.abs(d)) + " p.p."}</span> <small style="color:#94a3b8">vs ${esc(dataBr(a.d).slice(0, 5))}</small>`;
+    }
+    return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
+        <div><div style="font-weight:700;font-size:.85rem">${esc(titulo)}</div><small style="color:#94a3b8">menor é melhor · faixa clara = entre otimista e pessimista</small></div>
+        <div style="text-align:right"><span style="font-size:1.35rem;font-weight:800;color:#0f172a">${fmt(u.v)}%</span>
+          <span style="background:${zc}1a;color:${zc};border-radius:999px;padding:2px 8px;font-size:.72rem;font-weight:700;margin-left:4px">${zt}</span><br>${varTxt}</div>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(titulo)}">${zonas}${ref}${faixa}${n > 1 ? `<path d="${caminho}" fill="none" stroke="#105436" stroke-width="2.4" stroke-linejoin="round"/>` : ""}${pontos}</svg>
+    </div>`;
   }
 
   function htmlHistorico(D, Lc, chip) {
@@ -121,8 +153,8 @@
     return `<div class="crm-card" style="padding:16px;margin-top:12px">
       <b>Histórico das prévias</b> <small style="color:#64748b">(uma por dia, a das 7h; clique num dia para ver a conta como estava)</small>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;margin-top:8px">
-        ${linhaDias(serie.map((p) => ({ d: p.d, v: p.r.base.contratos })), Lc.contratos, "Base · contratos 31+ ÷ ativos (%)")}
-        ${linhaDias(serie.map((p) => ({ d: p.d, v: p.r.base.valor })), Lc.valor, "Base · valor 31+ ÷ carteira (%)")}
+        ${linhaDias(serie.map((p) => ({ d: p.d, v: p.r.base.contratos, lo: p.r.otimista ? p.r.otimista.contratos : null, hi: p.r.pessimista ? p.r.pessimista.contratos : null })), Lc.contratos, "Base · contratos 31+ ÷ ativos (%)")}
+        ${linhaDias(serie.map((p) => ({ d: p.d, v: p.r.base.valor, lo: p.r.otimista ? p.r.otimista.valor : null, hi: p.r.pessimista ? p.r.pessimista.valor : null })), Lc.valor, "Base · valor 31+ ÷ carteira (%)")}
       </div>
       <div class="cc-scroll" style="margin-top:8px"><table class="cc-table" style="white-space:nowrap"><thead><tr><th>Dia</th><th>Fechamento</th><th>Contratos otim.</th><th>Contratos base</th><th>Contratos pess.</th><th>Valor otim.</th><th>Valor base</th><th>Valor pess.</th></tr></thead><tbody>${linhas}</tbody></table></div>
     </div>`;
