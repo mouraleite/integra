@@ -35,3 +35,11 @@ test("taxa implícita no VP do Sienge (parcelas mensais seguidas)", () => {
   assert.strictEqual(f(rows.map((r) => Object.assign({}, r, { vp: r.original }))), 0);
   assert.strictEqual(f([]), 0);
 });
+
+test("taxa do VP sem presentValue (VP em updatedValue, vpFromApi falso) — título 1137", () => {
+  const f = window.quitacaoTaxaDoVp;
+  const vps = [["2027-02-10", 1091.93], ["2027-03-10", 1083.29], ["2027-04-10", 1074.72], ["2027-05-10", 1066.22]];
+  const rows = vps.map(([due, vp]) => ({ due, original: 1100.64, corrected: 1100.64, vp, vpFromApi: false }));
+  const t = f(rows);
+  assert.ok(Math.abs(t - 0.0080) < 0.0002, String(t));
+});

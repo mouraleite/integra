@@ -31087,9 +31087,10 @@ window.quitacaoTaxaDasParcelasTitulo = function(lista) {
 /** 30/12/2026: taxa mensal implícita no VP que o Sienge calculou para as parcelas a vencer (fallback quando
  *  contrato e título não trazem a taxa). Usa a razão entre VPs de parcelas mensais seguidas de mesmo valor. */
 window.quitacaoTaxaDoVp = function(rows) {
-  const r = (Array.isArray(rows) ? rows : []).filter((x) => x && !x.overdue && x.vpFromApi && Number(x.vp) > 0.009)
-    .slice().sort((a, b) => String(a.due).localeCompare(String(b.due)));
+  // 30/12/2026: o VP do saldo devedor pode vir em updatedValue (sem presentValue): não exige vpFromApi.
   const face = (x) => (Number(x.corrected) > 0.009 ? Number(x.corrected) : Number(x.original));
+  const r = (Array.isArray(rows) ? rows : []).filter((x) => x && !x.overdue && Number(x.vp) > 0.009 && Number(x.vp) < face(x) - 0.009)
+    .slice().sort((a, b) => String(a.due).localeCompare(String(b.due)));
   const taxas = [];
   for (let i = 0; i + 1 < r.length; i++) {
     const a = r[i], b = r[i + 1];
@@ -31112,12 +31113,18 @@ function quitacaoGetMonthlyInterestRate(sale) {
   const tit = window.AppState && AppState.quitacaoBillInstallments;
   if (tit && billId && String(tit.billId) === billId) {
     const rt = window.quitacaoTaxaDasParcelasTitulo(tit.lista);
-    if (rt > 0) return rt;
+    if (rt > 0) {
+      if (window._quitacaoTaxaLog !== billId + ":titulo:" + rt) { window._quitacaoTaxaLog = billId + ":titulo:" + rt; try { console.info("[quitacao-taxa]", { titulo: billId, fonte: "titulo", taxa: rt }); } catch (e) {} }
+      return rt;
+    }
   }
   const base = quitacaoTaxaDasCondicoes(sale);
-  if (base > 0) return base;
   const tv = window._quitacaoTaxaVp;
-  return tv && billId && String(tv.billId) === billId && tv.taxa > 0 ? tv.taxa : base;
+  const taxa = base > 0 ? base : (tv && billId && String(tv.billId) === billId && tv.taxa > 0 ? tv.taxa : base);
+  const fonte = base > 0 ? "contrato" : (taxa > 0 ? "vp" : "nenhuma");
+  const chave = billId + ":" + fonte + ":" + taxa;
+  if (window._quitacaoTaxaLog !== chave) { window._quitacaoTaxaLog = chave; try { console.info("[quitacao-taxa]", { titulo: billId, fonte, taxa }); } catch (e) {} }
+  return taxa;
 }
 
 function quitacaoTaxaDasCondicoes(sale) {
