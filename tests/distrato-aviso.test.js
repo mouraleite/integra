@@ -16,6 +16,9 @@ test("texto do Teams traz empreendimento, unidade, cliente e título", () => {
   assert.match(t, /CIDADE - EXEMPLO/);
   assert.match(t, /9999 - A-1/);
   assert.match(t, /FULANO/);
+  assert.doesNotMatch(t, /estoque comercial/);
+  assert.match(core.htmlEmail(d), /Time Cobrança/);
+  assert.doesNotMatch(core.htmlEmail(d), /Moura Leite Loteamentos/);
   assert.ok(core.valido(d));
   assert.ok(!core.valido(core.normalizar({ titulo: "1" })));
 });
@@ -25,7 +28,7 @@ test("destinatários: fixos + perfil SDR ativo, sem repetir", () => {
     { email: "x@a.com", perfil: "SDR" }, { email: "X@a.com", perfil: "SDR" },
     { email: "y@a.com", perfil: "SDR", status: "INATIVO" }, { email: "z@a.com", perfil: "OPERADOR COMERCIAL" }
   ]);
-  assert.deepStrictEqual(p, ["time_comercial@mouraleite.com.br", "financeiro@mouraleite.com.br", "x@a.com"]);
+  assert.deepStrictEqual(p, ["time_comercial@mouraleite.com.br", "financeiro@mouraleite.com.br", "timerelacionamento@mouraleite.com.br", "x@a.com"]);
 });
 
 test("rota: sem webhook manda só o e-mail e não repete no mesmo título", async () => {
@@ -46,7 +49,7 @@ test("rota: sem webhook manda só o e-mail e não repete no mesmo título", asyn
   const r = await enviar({ sb, dados, sendMail: async (m) => mails.push(m) });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.teams, false);
-  assert.strictEqual(r.emailPara, 3);
+  assert.strictEqual(r.emailPara, 4);
   const r2 = await enviar({ sb, dados, sendMail: async (m) => mails.push(m) });
   assert.strictEqual(r2.jaEnviado, true);
   assert.strictEqual(mails.length, 1);
