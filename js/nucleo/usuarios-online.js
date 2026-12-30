@@ -665,13 +665,26 @@ const UsuariosOnline = {
       if (!u.ultimo) return { texto: "Nunca acessou", cls: "nunca" };
       return { texto: this.ago(now - u.ultimo), cls: now - u.ultimo > trinta ? "parado" : "" };
     };
+    // Perfil: nome legível e uma cor por área (paleta da empresa, sem roxo).
+    const CORES_PERFIL = [["#105436", "#e6f2ec"], ["#c2410c", "#fff1e6"], ["#1d4ed8", "#eff6ff"], ["#0f766e", "#e6f6f4"], ["#92400e", "#fef3c7"], ["#334155", "#f1f5f9"]];
+    const perfilTag = (p) => {
+      const txt = String(p || "").trim();
+      if (!txt) return `<span class="uo-perfil-vazio">—</span>`;
+      const ehAdm = /ADMIN/i.test(txt);
+      let h = 0; for (const c of txt.toUpperCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      const [cor, fundo] = ehAdm ? CORES_PERFIL[0] : CORES_PERFIL[1 + (h % (CORES_PERFIL.length - 1))];
+      // Siglas curtas (SDR, TI, RH) ficam em maiúsculas.
+      const bonito = txt.split(/\s+/).map((w) => (/^(SDR|TI|RH|DP|ADM|CEO|CFO|MKT)$/i.test(w) ? w.toUpperCase() : (/^(de|da|do|das|dos|e)$/i.test(w) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))).join(" ");
+      return `<span class="uo-perfil" style="color:${cor};background:${fundo};"><i style="background:${cor};"></i>${this.esc(bonito)}</span>`;
+    };
     const avatar = (u) => `<span class="uo-av${u.online ? " is-on" : ""}">${this.esc(this.initials(u.nome))}</span>`;
     const rows = visiveis.map((u) => {
       const sit = situacao(u);
       const sel = u.email === this.acessoEmail;
       return `<tr data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))" class="is-clicavel${sel ? " uo-sel" : ""}">
-        <td><div class="uo-pessoa">${avatar(u)}<span><b>${this.esc(nomeBonito(u.nome))}</b><small>${this.esc(u.email)}</small></span></div></td>
-        <td><span class="uo-perfil">${this.esc(u.perfil || "—")}</span></td>
+        <td><div class="uo-pessoa">${avatar(u)}<span><b>${this.esc(nomeBonito(u.nome))}</b></span></div></td>
+        <td class="uo-email" title="${this.esc(u.email)}">${this.esc(u.email || "—")}</td>
+        <td>${perfilTag(u.perfil)}</td>
         <td class="is-right" style="white-space:nowrap;color:#334155;">${u.ultimo ? this.when(u.ultimo) : "—"}</td>
         <td class="is-right" style="font-weight:700;color:#0f172a;">${u.sessoes.length}</td>
         <td class="is-right"><span class="uo-sit ${sit.cls}">${this.esc(sit.texto)}</span></td>
@@ -711,11 +724,11 @@ const UsuariosOnline = {
           <div class="uo-bloco-tit">${titulo} <small>${visiveis.length} ${visiveis.length === 1 ? "pessoa" : "pessoas"}</small></div>
           <div class="cc-scroll uo-scroll">
             <table class="cc-table uo-cc">
-              <colgroup><col><col style="width:200px"><col style="width:150px"><col style="width:100px"><col style="width:160px"></colgroup>
+              <colgroup><col style="width:24%"><col style="width:26%"><col style="width:200px"><col style="width:140px"><col style="width:90px"><col style="width:150px"></colgroup>
               <thead><tr>
-                ${th("nome", "Pessoa")}${th("perfil", "Perfil")}${th("ultimo", "Último acesso", true)}${th("sessoes", "Entradas", true)}<th class="is-right">Situação</th>
+                ${th("nome", "Pessoa")}<th>E-mail</th>${th("perfil", "Perfil")}${th("ultimo", "Último acesso", true)}${th("sessoes", "Entradas", true)}<th class="is-right">Situação</th>
               </tr></thead>
-              <tbody>${rows || `<tr><td colspan="5" style="padding:18px;color:#94a3b8;text-align:center;">${!this.cadastro ? "Carregando…" : (this.recorte === "nunca" ? "Todo mundo que tem acesso já entrou." : (this.recorte === "parado" ? "Ninguém está há 30 dias sem entrar." : "Nenhum usuário ativo."))}</td></tr>`}</tbody>
+              <tbody>${rows || `<tr><td colspan="6" style="padding:18px;color:#94a3b8;text-align:center;">${!this.cadastro ? "Carregando…" : (this.recorte === "nunca" ? "Todo mundo que tem acesso já entrou." : (this.recorte === "parado" ? "Ninguém está há 30 dias sem entrar." : "Nenhum usuário ativo."))}</td></tr>`}</tbody>
             </table>
           </div>
         </div>

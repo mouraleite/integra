@@ -17730,3 +17730,8 @@ button.rel-travado::after { content: " 🔒"; }
 @keyframes cem-girar { to { transform: rotate(360deg); } }
 .cem-rodando { color: #105436; }
 .cem-rodando::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 2px solid #bfdccb; border-top-color: #105436; border-radius: 50%; animation: cem-girar 0.8s linear infinite; }
+/* 30/12/2026: Acessos com coluna de e-mail e perfil por cor. */
+.uo-email { color: #475569; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uo-perfil { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 0; font-size: .75rem; font-weight: 700; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.uo-perfil i { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.uo-perfil-vazio { color: #94a3b8; }
