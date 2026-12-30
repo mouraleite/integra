@@ -323,25 +323,47 @@
       document.getElementById("crg-av-ed")?.remove();
       const div = document.createElement("div");
       div.id = "crg-av-ed";
-      div.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;";
-      const campo = (id, rot, val, linhas, dica) => `<label style="display:block;margin:0 0 12px;"><span style="display:block;font-size:.78rem;font-weight:700;color:#475569;margin-bottom:4px;">${rot}</span>
-        ${linhas > 1 ? `<textarea id="${id}" rows="${linhas}" class="form-control" style="width:100%;resize:vertical;font-size:.88rem;">${esc(val)}</textarea>` : `<input id="${id}" class="form-control" style="width:100%;font-size:.88rem;" value="${esc(val)}">`}
-        ${dica ? `<small style="color:#64748b;font-size:.72rem;">${dica}</small>` : ""}</label>`;
-      div.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><h3 style="margin:0;color:#105436;font-size:1.05rem;">Editar aviso: distrato por cláusula suspensiva</h3>
+      div.className = "crg-ed-fundo";
+      // 30/12/2026 (Israel): tela maior, em blocos, com as variáveis à direita (clique insere no campo), como no editor de template.
+      const campo = (id, rot, val, linhas, dica) => `<label class="crg-ed-campo"><span>${rot}</span>
+        ${linhas > 1 ? `<textarea id="${id}" rows="${linhas}" class="form-control" onfocus="CentralReguas._avFoco=this">${esc(val)}</textarea>` : `<input id="${id}" class="form-control" value="${esc(val)}" onfocus="CentralReguas._avFoco=this">`}
+        ${dica ? `<small>${dica}</small>` : ""}</label>`;
+      const DESC = { saudacao: "Bom dia, Boa tarde ou Boa noite, pelo horário", empreendimento: "Nome do empreendimento", centro_custo: "Centro de custo (ex.: 14100)", unidade: "Quadra e lote", titulo: "Número do título no Sienge", cliente: "Nome do cliente" };
+      const vars = (e.variaveis || []).map((v) => `<button type="button" class="crg-ed-var" onclick="CentralReguas.inserirVarAviso('${esc(v)}')" title="Inserir no campo selecionado"><code>{{${esc(v)}}}</code><small>${esc(DESC[v] || "")}</small></button>`).join("");
+      div.innerHTML = `<div class="crg-ed-caixa" role="dialog" aria-label="Editar aviso">
+        <div class="crg-ed-topo"><div><h3>Editar aviso: distrato por cláusula suspensiva</h3><p>Quem recebe e o que vai no e-mail e no Teams quando um distrato por cláusula suspensiva é feito.</p></div>
           <button type="button" class="btn" style="background:#f37021;color:#fff;border:0;" onclick="document.getElementById('crg-av-ed').remove()">Fechar</button></div>
-        <p style="margin:0 0 12px;font-size:.8rem;color:#64748b;">Variáveis: ${e.variaveis.map((v) => `<code style="background:#e6f2ec;color:#105436;padding:1px 6px;border-radius:6px;">{{${v}}}</code>`).join(" ")}. No Teams, *texto* sai em negrito. A saudação (Bom dia / Boa tarde / Boa noite) é pelo horário.</p>
-        ${campo("crg-av-emails", "E-mails fixos (um por linha)", emails, 4, "Os usuários com perfil SDR no Integra entram sempre, além destes.")}
-        ${campo("crg-av-assunto", "Assunto do e-mail", t.assunto, 1)}
-        ${campo("crg-av-teams", "Mensagem do Teams (grupo Comunicação Distratos)", t.teams, 7)}
-        ${campo("crg-av-abertura", "E-mail: texto antes do quadro", t.abertura, 3)}
-        ${campo("crg-av-fechamento", "E-mail: texto depois do quadro", t.fechamento, 3)}
-        ${campo("crg-av-assinatura", "Assinatura", t.assinatura, 2)}
-        <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="CentralReguas.editarAvisoInterno(true)">Voltar ao padrão</button>
-          <button type="button" class="btn btn-primary btn-sm" id="crg-av-salvar" onclick="CentralReguas.salvarAvisoInterno()">Salvar</button>
+        <div class="crg-ed-corpo">
+          <div class="crg-ed-form">
+            <section class="crg-ed-bloco"><h4><i data-lucide="users"></i> Destinatários</h4>
+              ${campo("crg-av-emails", "E-mails fixos (um por linha)", emails, 4, "Os usuários com perfil SDR no Integra entram sempre, além destes.")}</section>
+            <section class="crg-ed-bloco"><h4><i data-lucide="mail"></i> E-mail</h4>
+              ${campo("crg-av-assunto", "Assunto", t.assunto, 1)}
+              ${campo("crg-av-abertura", "Texto antes do quadro", t.abertura, 3, "O quadro com empreendimento, unidade, cliente e título entra logo depois deste texto.")}
+              ${campo("crg-av-fechamento", "Texto depois do quadro", t.fechamento, 3)}
+              ${campo("crg-av-assinatura", "Assinatura", t.assinatura, 2)}</section>
+            <section class="crg-ed-bloco"><h4><i data-lucide="message-square"></i> Teams (grupo Comunicação Distratos)</h4>
+              ${campo("crg-av-teams", "Mensagem", t.teams, 9, "Escreva *texto* para sair em negrito no Teams.")}</section>
+          </div>
+          <aside class="crg-ed-lado"><h4>Variáveis</h4><p>Clique para inserir no campo onde está o cursor.</p>${vars}</aside>
+        </div>
+        <div class="crg-ed-rodape">
+          <button type="button" class="btn btn-outline" onclick="CentralReguas.editarAvisoInterno(true)">Voltar ao padrão</button>
+          <button type="button" class="btn btn-primary" id="crg-av-salvar" onclick="CentralReguas.salvarAvisoInterno()">Salvar</button>
         </div></div>`;
       document.body.appendChild(div);
+      this._avFoco = null;
+      if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+    },
+    inserirVarAviso(v) {
+      const el = this._avFoco && document.body.contains(this._avFoco) ? this._avFoco : document.getElementById("crg-av-teams");
+      if (!el) return;
+      const txt = "{{" + v + "}}";
+      const ini = el.selectionStart != null ? el.selectionStart : el.value.length;
+      const fim = el.selectionEnd != null ? el.selectionEnd : ini;
+      el.value = el.value.slice(0, ini) + txt + el.value.slice(fim);
+      el.focus();
+      el.selectionStart = el.selectionEnd = ini + txt.length;
     },
     async salvarAvisoInterno() {
       const app = window.CentralEmailApp;
