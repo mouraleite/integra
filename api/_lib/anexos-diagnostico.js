@@ -170,7 +170,13 @@ async function preparar(o) {
     // Pendentes recentes: confere os anexos da unidade no Sienge (GET), retomando na rodada seguinte.
     const comEnvio = new Set(env.map((e) => String(e.contract_id || "")));
     est.manual = est.manual || {};
-    if (!Array.isArray(est.filaUn)) est.filaUn = est.contratos.filter((c) => c.data >= INICIO_ASSISTENTE && c.unitId && !comEnvio.has(String(c.id))).map((c) => c.id);
+    if (!Array.isArray(est.filaUn)) {
+      const recentes = est.contratos.filter((c) => c.data >= INICIO_ASSISTENTE && !comEnvio.has(String(c.id)));
+      est.filaUn = recentes.filter((c) => c.unitId).map((c) => c.id);
+      // 30/12/2026: contadores para entender a conferência (só números, sem dados de cliente).
+      est.diag = { recentes: recentes.length, semUnitId: recentes.length - est.filaUn.length, fila: est.filaUn.length, unOk: 0, unAnexos: 0, cliOk: 0, cliAnexos: 0, erros: {} };
+    }
+    const dg = est.diag || (est.diag = { erros: {} });
     const porId = {}; est.contratos.forEach((c) => { porId[c.id] = c; });
     while (est.filaUn.length) {
       const resta = limite - (Date.now() - inicio);
@@ -178,17 +184,24 @@ async function preparar(o) {
       const c = porId[est.filaUn[0]];
       try {
         const a = await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
-        const m = contratoManual((a && a.results) || a || [], c.data);
+        const la = (a && (a.results || a.data || a.attachments)) || (Array.isArray(a) ? a : []);
+        dg.unOk = (dg.unOk || 0) + 1; dg.unAnexos = (dg.unAnexos || 0) + la.length;
+        const m = contratoManual(la, c.data);
         if (m) est.manual[c.id] = m;
         else if (c.customerId) {
           // 30/12/2026 (Israel): cruza também os anexos do cliente (contrato ou documentos da venda subidos à mão).
           const b = await siengeGet("/customers/" + encodeURIComponent(c.customerId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
-          const lb = (b && b.results) || b || [];
+          const lb = (b && (b.results || b.data || b.attachments)) || (Array.isArray(b) ? b : []);
+          dg.cliOk = (dg.cliOk || 0) + 1; dg.cliAnexos = (dg.cliAnexos || 0) + lb.length;
           const mc = contratoManual(lb, c.data);
           if (mc) est.manual[c.id] = mc;
           else { const n = docsCliente(lb, c.data); if (n) (est.docsCli = est.docsCli || {})[c.id] = n; }
         }
-      } catch (e) { if (e && e.status === 429) break; }
+      } catch (e) {
+        const k = String((e && (e.status || e.name)) || "erro");
+        dg.erros = dg.erros || {}; dg.erros[k] = (dg.erros[k] || 0) + 1;
+        if (e && e.status === 429) break;
+      }
       est.filaUn.shift();
       if (est.filaUn.length % 20 === 0) await salvar();
     }
@@ -208,7 +221,7 @@ async function preparar(o) {
     est.contratos.forEach((c) => { if (c.ccNome) nomes[c.cc] = c.ccNome; });
     await D.from("configuracoes").upsert({ chave: "diagnosticos/anexos_ultimo", valor: { hoje, nomes, campos: ["cc", "unidade", "contrato", "data", "tags"],
       linhas: est.contratos.map((c) => [c.cc, c.unidade, c.numero || c.id, c.data, (tags[c.id] || []).concat(est.manual && est.manual[c.id] ? ["CONTRATO_MANUAL"] : []).concat(est.docsCli && est.docsCli[c.id] ? ["DOCS_CLIENTE_" + est.docsCli[c.id]] : []).join("|")]) }, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" });
-    await gravar(Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), arquivo: caminho, resumo: { contratos: r.total, pendRecentes: r.pendRecentes } }));
+    await gravar(Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), arquivo: caminho, resumo: { contratos: r.total, pendRecentes: r.pendRecentes, conferencia: est.diag || null, manual: Object.keys(est.manual || {}).length, docsCli: Object.keys(est.docsCli || {}).length } }));
     return { guardado: caminho };
   }
   const { html, csv } = montarEmail(r, hoje);
