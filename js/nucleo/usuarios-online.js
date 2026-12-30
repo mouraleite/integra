@@ -706,7 +706,6 @@ const UsuariosOnline = {
           ${card("nunca", "nunca acessaram", nuncaLista.length, "#c2410c", "user-x", "Clique para ver só quem nunca entrou")}
           ${card("parado", "sem entrar há 30 dias", paradosLista.length, "#64748b", "moon", "Clique para ver quem está parado")}
         </div>
-        ${nuncaLista.length ? `<div class="uo-nunca"><span class="uo-nunca-tit"><i data-lucide="user-x"></i> Ainda não entraram</span>${chips}</div>` : ""}
         <div class="uo-barra">${filtro}</div>
         <div class="crm-card uo-bloco">
           <div class="uo-bloco-tit">${titulo} <small>${visiveis.length} ${visiveis.length === 1 ? "pessoa" : "pessoas"}</small></div>
