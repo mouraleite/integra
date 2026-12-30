@@ -2041,13 +2041,13 @@ const DashboardInadimplencia = (function() {
     opts = opts || {};
     let fila = await listaDaFilaParaSprint();
     if (!fila.length) {
-      if (opts.auto) return { erro: "fila-nao-carregada" };
+      if (opts.auto || opts.servidor) return { erro: "fila-nao-carregada" };
       alert("A fila de cobrança de hoje ainda não está carregada. Abra a Fila de cobrança e espere ela terminar de montar.");
       return;
     }
     const avisoFila = filaCargaIncompleta(fila, await empresasQueResponderam());
     if (avisoFila) {
-      if (opts.auto) return { erro: "fila-incompleta", detalhe: avisoFila };
+      if (opts.auto || opts.servidor) return { erro: "fila-incompleta", detalhe: avisoFila };
       alert(avisoFila);
       return;
     }
@@ -2804,6 +2804,8 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
 <div style="background: #fff7ed; border-bottom: 3px solid #ea580c; padding: 4px 10px; border-radius: 6px; margin-top: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); height: 8px;"></div>
 </body></html>`;
 
+    // 30/12/2026: montagem no servidor (api/sprint-servidor.js): devolve o HTML e o texto, sem abrir janela.
+    if (opts.servidor) return { html, teamsText };
     if (opts.auto) {
       const fr = document.createElement("iframe");
       fr.setAttribute("aria-hidden", "true");

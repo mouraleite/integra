@@ -11,7 +11,7 @@
     { id: "inadimplentes", nome: "Inadimplentes", icone: "alert-triangle", cor: "#dc2626", dica: "Clientes com parcela vencida: os avisos saem pelos dias de atraso.", situacao: "inadimplentes", gatilho: "dias_vencido" },
     { id: "adimplentes", nome: "Adimplentes", icone: "smile", cor: "#16a34a", dica: "Clientes em dia (e todos os ativos): comunicados por disparo manual.", situacao: "adimplentes", gatilho: "manual" },
     { id: "quitados", nome: "Quitados", icone: "badge-check", cor: "#2563eb", dica: "Contratos quitados: comunicados por disparo manual.", situacao: "quitados", gatilho: "manual" },
-    { id: "eventos", nome: "Eventos e avulsos", icone: "zap", cor: "#7c3aed", dica: "Saem num evento (compra, quitação ou suspensão do contrato) ou em campanhas por disparo manual. Use \"Criar evento\" para montar em etapas, com modelo pronto ou com a IA.", situacao: "inadimplentes", gatilho: "manual" }
+    { id: "eventos", nome: "Eventos e avulsos", icone: "zap", cor: "#7c3aed", dica: "Saem quando algo acontece no contrato (CEC, suspensão, compra, quitação) ou numa campanha manual.", situacao: "inadimplentes", gatilho: "manual" }
   ];
 
   /** Régua do template (pura). app: funções publicoDe e gatilhoDe da Central. */
@@ -91,7 +91,7 @@
 .crg-selo.k-wesend, .crg-selo.k-email { background:#dbeafe; color:#1e40af; }
 .crg-selo.k-nex { background:#ffedd5; color:#c2410c; } .crg-selo.k-whats { background:#dcfce7; color:#166534; }
 .crg-selo.k-conecta { background:#ede9fe; color:#6d28d9; } .crg-selo.k-boleto { background:#fef3c7; color:#92400e; }
-.crg-pub { font-size:.76rem; color:#475569; }
+.crg-pub { font-size:.76rem; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:1px; }
 .crg-nome strong { display:block; } .crg-nome small { color:#64748b; font-size:.72rem; }
 .crgw-ov { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:10050; display:flex; align-items:center; justify-content:center; padding:16px; }
 .crgw-box { background:#fff; border-radius:16px; width:min(980px,100%); max-height:92vh; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(15,23,42,.3); }
@@ -188,21 +188,24 @@
         if (!admin) return `<span class="cem-sit ${t.ativo ? "is-on" : "is-off"}">${t.ativo ? "Ligada" : "Desligada"}</span>`;
         return `<button type="button" role="switch" aria-checked="${t.ativo ? "true" : "false"}" class="cem-switch${t.ativo ? " is-on" : ""}" onclick="CentralEmailApp.alternarAtivo('${esc(t.id)}')"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">${t.ativo ? "Ligada" : "Desligada"}</span></button>`;
       };
+      // 30/12/2026 (Israel): Aprovação e Régua numa coluna só. Antes de aprovar, só o botão; depois, o interruptor.
+      const situacao = (t) => t.status === "aprovado" ? regua(t) : aprov(t);
+      const ehEv = r.id === "eventos";
       const freq = (t) => (app.ehSuspensao(t) || (app.ehCec && app.ehCec(t)) || (app.ehEvento && app.ehEvento(t)) ? "No evento" : app.frequenciaDe(t) === "unico" ? "Único" : app.intervaloDe(t) > 1 ? "A cada " + app.intervaloDe(t) + " dias" : "Recorrente");
       const linha = (t) => `<tr id="crg-l-${esc(t.id)}" class="${estado(t) === "desligado" ? "cem-desligada" : ""}">
-        <td class="crg-nome"><strong>${esc(t.nome)}</strong>${t.criadoPorNome ? `<small>Criado por ${esc(t.criadoPorNome)}</small>` : ""}</td>
-        <td><b>${esc(this.rotuloQuando(app, t))}</b></td>
-        <td class="crg-pub cem-quebra" title="${esc(this.publicoTxt(app, t))}">${esc(this.publicoTxt(app, t))}</td>
-        <td>${esc(freq(t))}</td>
+        <td class="crg-nome"><strong>${esc(t.nome)}</strong><small>${ehEv ? "Sai " + esc(this.rotuloQuando(app, t)) : t.criadoPorNome ? "Criado por " + esc(t.criadoPorNome) : ""}</small></td>
+        ${ehEv ? "" : `<td><b>${esc(this.rotuloQuando(app, t))}</b></td>`}
+        <td class="crg-pub" title="${esc(this.publicoTxt(app, t))}">${esc(this.publicoTxt(app, t))}</td>
+        ${ehEv ? "" : `<td>${esc(freq(t))}</td>`}
         <td><div class="crg-selos">${canais(t).map((c) => `<span class="crg-selo k-${c.k}">${esc(c.t)}</span>`).join("")}</div></td>
-        <td class="is-center">${aprov(t)}</td>
-        <td class="is-center">${regua(t)}</td>
+        <td class="is-center">${situacao(t)}</td>
         <td class="is-center">${app.state.envios ? this.enviosHoje(app, t) : "—"}</td>
         <td class="is-center cem-acoes">
           <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           ${admin && t.status === "aprovado" && !app.ehSuspensao(t) && !(app.ehCec && app.ehCec(t)) ? `<button type="button" class="tvig-ico" title="${app.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora"}" onclick="CentralEmailApp.forcarEnvio('${esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
           ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}
         </td></tr>`;
+      const nCol = ehEv ? 6 : 8;
       // 29/12/2026: em Eventos, a NEX (CEC) e a suspensão por cláusula aparecem como comunicações separadas.
       let linhas;
       if (r.id === "eventos") {
@@ -212,13 +215,17 @@
           { nome: "Suspensão por cláusula suspensiva", dica: "Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa.", l: lista.filter((t) => app.ehSuspensao(t)) },
           { nome: "Outros eventos e campanhas", dica: "", l: lista.filter((t) => !ehCec(t) && !app.ehSuspensao(t)) }
         ];
-        linhas = grupos.map((g) => `<tr class="crg-grupo"><td colspan="9"><b>${esc(g.nome)}</b>${g.dica ? ` <small>${esc(g.dica)}</small>` : ""}</td></tr>`
-          + (g.l.length ? g.l.map(linha).join("") : `<tr><td colspan="9" class="crg-sem">Nenhum aviso.</td></tr>`)).join("");
+        grupos[2].dica = grupos[2].l.length ? "" : "Nenhuma campanha criada. Use Criar evento.";
+        linhas = grupos.filter((g) => g.l.length || g === grupos[2]).map((g) => `<tr class="crg-grupo"><td colspan="${nCol}"><b>${esc(g.nome)}</b>${g.dica ? ` <small>${esc(g.dica)}</small>` : ""}</td></tr>`
+          + g.l.map(linha).join("")).join("");
       } else linhas = lista.map(linha).join("");
       return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">
-        <colgroup><col style="width:22%"><col style="width:124px"><col><col style="width:110px"><col style="width:170px"><col style="width:130px"><col style="width:160px"><col style="width:84px"><col style="width:110px"></colgroup>
-        <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th class="is-center">Aprovação</th><th class="is-center">Régua</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>
-        <tbody>${linhas || `<tr><td colspan="9" class="crg-sem">Nenhum aviso nesta régua.</td></tr>`}</tbody></table></div>`;
+        ${ehEv
+          ? `<colgroup><col style="width:34%"><col><col style="width:190px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
+        <thead><tr><th>Aviso</th><th>Público</th><th>Canais</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>`
+          : `<colgroup><col style="width:24%"><col style="width:124px"><col><col style="width:110px"><col style="width:170px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
+        <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>`}
+        <tbody>${linhas || `<tr><td colspan="${nCol}" class="crg-sem">Nenhum aviso nesta régua.</td></tr>`}</tbody></table></div>`;
     },
     /** 16/12/2026: régua escolhida nos cartões do topo (só ela mostra os detalhes); guardada na aba do navegador. */
     selecionada() {
@@ -242,14 +249,14 @@
         const l = g[r.id], c = conta(l), al = alertas(l, app);
         return `<section class="crg-card" id="crg-${r.id}">
           <div class="crg-cab"><div><h3 style="color:${r.cor}"><i data-lucide="${r.icone}" style="width:18px;height:18px;"></i>${esc(r.nome)}</h3><p>${esc(r.dica)}</p></div>
-            <div class="crg-cont"><b>${c.n} aviso(s)</b><b class="is-on">${c.on} ligado(s)</b>${c.pend ? `<b class="is-pend">${c.pend} aguardando aprovação</b>` : ""}
+            <div class="crg-cont"><b class="${c.pend ? "is-pend" : c.on ? "is-on" : ""}">${c.n} ${c.n === 1 ? "aviso" : "avisos"} · ${c.on} ${c.on === 1 ? "ligado" : "ligados"}${c.pend ? ` · ${c.pend} aguardando aprovação` : ""}</b>
               ${pode ? (r.id === "eventos"
                 ? `<button type="button" class="btn btn-primary btn-sm" onclick="CentralReguas.criarEvento()"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Criar evento</button>`
                 : `<button type="button" class="btn btn-outline btn-sm" onclick="CentralReguas.novo('${r.id}')"><i data-lucide="plus" style="width:14px;height:14px;"></i> Novo aviso</button>`) : ""}</div></div>
           ${r.id === "inadimplentes" ? `<div class="crg-alertas" style="background:#f8fafc;border-color:#e2e8f0;color:#475569">Acordo judicial quebrado: o e-mail sai aos 31 dias de atraso; depois do envio, a tag da fila passa a <b>Acordo Judicial - Alterar p/ Sub judice Sienge</b>. O envio sai quando o template está aprovado e a régua ligada.</div>` : ""}
           ${al.length ? `<div class="crg-alertas">${al.map((a) => `<div>⚠ ${esc(a)}</div>`).join("")}</div>` : ""}
-          ${this.linhaHtml(app, r, l)}
-          ${l.length ? `<div class="crg-leg"><span><i style="background:#16a34a"></i>Ligado</span><span><i style="background:#94a3b8"></i>Desligado</span><span><i style="background:#f97316"></i>Aguardando aprovação</span></div>` : ""}
+          ${r.id === "eventos" ? "" : this.linhaHtml(app, r, l)}
+          ${l.length && r.id !== "eventos" ? `<div class="crg-leg"><span><i style="background:#16a34a"></i>Ligado</span><span><i style="background:#94a3b8"></i>Desligado</span><span><i style="background:#f97316"></i>Aguardando aprovação</span></div>` : ""}
           ${this.tabelaHtml(app, r, l)}
         </section>`;
       }).join("");
