@@ -1296,44 +1296,57 @@ const RemessaAvulsaApp = {
   async carregarGerados() {
     const g = this.gerados();
     if (!window.DadosNucleo || typeof window.DadosNucleo.listarDocs !== "function") return;
-    g.carregando = true;
-    g.erro = "";
-    this.pintarGerados();
-    // Entrega e leitura: lê as confirmações na caixa de envio (a mesma rota da Central de e-mail), no máximo a cada 5 min.
-    try {
-      const ult = Number(sessionStorage.getItem("crm_remav_conf_em") || 0);
-      if (Date.now() - ult > 5 * 60000) {
-        const auth = window.MouraAuth;
-        const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
-        const headers = { "Content-Type": "application/json" };
-        if (token) headers["X-Integra-Token"] = token;
-        await fetch("/api/central-email-confirmacoes", { method: "POST", headers, body: JSON.stringify({ dias: 30 }) });
-        sessionStorage.setItem("crm_remav_conf_em", String(Date.now()));
-      }
-    } catch (e) { console.warn("[Remessa avulsa] confirmações", e); }
-    // 23/12/2026: confere no Sienge (só leitura) quais parcelas enviadas já foram pagas, no máximo a cada 30 min.
-    try {
-      const ultP = Number(sessionStorage.getItem("crm_remav_pagos_em") || 0);
-      if (Date.now() - ultP > 30 * 60000) {
-        const auth = window.MouraAuth;
-        const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
-        const headers = { "Content-Type": "application/json" };
-        if (token) headers["X-Integra-Token"] = token;
-        const r = await fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ acao: "conferir-pagos" }) });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok && !(j && j.faltam)) sessionStorage.setItem("crm_remav_pagos_em", String(Date.now()));
-      }
-    } catch (e) { console.warn("[Remessa avulsa] pagos", e); }
+    // 30/12/2026 (Israel: "demora muito pra carregar"): a lista aparece na hora; entrega/leitura e pagos no Sienge
+    // atualizam por trás e a lista se repinta quando terminam.
+    if (!Array.isArray(g.lista) || !g.lista.length) { g.carregando = true; g.erro = ""; this.pintarGerados(); }
+    await this.lerGerados();
+    this.atualizarGeradosAoFundo();
+  },
+
+  async lerGerados() {
+    const g = this.gerados();
     try {
       const snap = await window.DadosNucleo.listarDocs("remessa_avulsa_envios");
       const lista = [];
       snap.forEach((d) => { const v = d.data() || {}; lista.push(Object.assign({ id: d.id }, v)); });
       g.lista = lista;
+      g.erro = "";
     } catch (e) {
       g.erro = (e && e.message) || "Não foi possível ler os boletos gerados.";
     }
     g.carregando = false;
     if (this.state.aba === "gerados") this.pintarGerados();
+  },
+
+  async atualizarGeradosAoFundo() {
+    if (this._geradosFundo) return;
+    this._geradosFundo = true;
+    let mudou = false;
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const tarefas = [];
+      // Entrega e leitura: confirmações na caixa de envio (mesma rota da Central de e-mail), no máximo a cada 5 min.
+      const ult = Number(sessionStorage.getItem("crm_remav_conf_em") || 0);
+      if (Date.now() - ult > 5 * 60000) {
+        tarefas.push(fetch("/api/central-email-confirmacoes", { method: "POST", headers, body: JSON.stringify({ dias: 30 }) })
+          .then(() => { sessionStorage.setItem("crm_remav_conf_em", String(Date.now())); mudou = true; })
+          .catch((e) => console.warn("[Remessa avulsa] confirmações", e)));
+      }
+      // 23/12/2026: confere no Sienge (só leitura) quais parcelas enviadas já foram pagas, no máximo a cada 30 min.
+      const ultP = Number(sessionStorage.getItem("crm_remav_pagos_em") || 0);
+      if (Date.now() - ultP > 30 * 60000) {
+        tarefas.push(fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ acao: "conferir-pagos" }) })
+          .then(async (r) => { const j = await r.json().catch(() => ({})); if (r.ok && !(j && j.faltam)) sessionStorage.setItem("crm_remav_pagos_em", String(Date.now())); mudou = true; })
+          .catch((e) => console.warn("[Remessa avulsa] pagos", e)));
+      }
+      await Promise.all(tarefas);
+      if (mudou) await this.lerGerados();
+    } finally {
+      this._geradosFundo = false;
+    }
   },
 
   filtroGerados(campo, valor) {

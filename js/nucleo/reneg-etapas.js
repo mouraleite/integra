@@ -378,7 +378,7 @@
     const p = typeof window.renegPropostaDeCliente === "function" ? window.renegPropostaDeCliente(client) : null;
     if (!propostaEmProcesso(p)) return "";
     const info = renegEtapaAtual(p, null);
-    return '<span class="rg-tag-fila" data-reneg-tag="' + esc(p.id) + '" tabindex="0" aria-label="Em renegociação: etapa ' + info.atual + ' de 9">🤝 Reneg · ' + (p.status === "concluida" ? "TCD" : Math.min(info.atual, 9) + "/9") + "</span>";
+    return '<span class="rg-tag-fila" data-reneg-tag="' + esc(p.id) + '" tabindex="0" aria-label="Em renegociação: etapa ' + info.atual + ' de 9">🤝 Reneg ' + (p.status === "concluida" ? "· TCD" : Math.min(info.atual, 9) + "/9") + "</span>";
   }
   const cacheEstado = {};
   async function estadoCache(titulo) {

@@ -15733,7 +15733,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <span class="badge" style="${getOperatorBadgeStyle(client.assignedOperator)}">${client.assignedOperator}</span>
           </td>
           <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
-            <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;">
               ${typeof window.renegTagFilaHtml === "function" ? window.renegTagFilaHtml(client) : ""}
               ${(() => {
                   // 23/12/2026: a etiqueta 🤝 Reneg é complementar: a do grupo (Sub judice, Acordo quebrado...) continua ao lado.
