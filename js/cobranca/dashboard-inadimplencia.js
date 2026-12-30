@@ -2024,6 +2024,12 @@ const DashboardInadimplencia = (function() {
   let _sprintAutoRodando = false;
   async function sprintAutomatico() {
     if (_sprintAutoRodando) return;
+    // 30/12/2026: com o Sprint do servidor ligado, quem monta e posta é a rotina /api/sprint-servidor (não sai em dobro).
+    try {
+      const D = window.DadosNucleo;
+      const cfg = D && typeof D.lerConfiguracao === "function" ? await D.lerConfiguracao("cobranca/sprint_teams_config") : null;
+      if (cfg && cfg.servidor === "ligado") { console.log("[Sprint] envio feito pelo servidor"); return { erro: "servidor-ligado" }; }
+    } catch (e) {}
     _sprintAutoRodando = true;
     try {
       for (let i = 0; i < 20; i++) {
