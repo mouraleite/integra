@@ -11355,6 +11355,11 @@ window.enviarCancelamentoContrato = async function() {
         avisoFollow = " O follow-up da CND não gravou.";
       }
     }
+    // 30/12/2026: NEX cumprida, sem construção e menos de 10% pago (avaliação "pode seguir"): a CEC sai ao cliente.
+    if (avalOk && aval.nexCumprida && typeof window.cecAutomaticaAposCancelar === "function") {
+      if (aviso) { aviso.style.color = "#475569"; aviso.textContent = "Enviando a CEC ao cliente…"; }
+      try { await window.cecAutomaticaAposCancelar(client); } catch (errCec) { console.warn("[CEC] após cancelar", errCec); if (window.showToast) window.showToast("Contrato cancelado, mas a CEC não saiu ao cliente: " + ((errCec && errCec.message) || errCec), "warning"); }
+    }
     // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
     if (window._cancelIptu && window.IptuCancelamento) {
       window._cancelIptuJob = { client: client, contract: contract, data: data, iptu: window._cancelIptu, resumo: (aval && aval.resumo) || {}, estado: null };
@@ -47962,6 +47967,53 @@ window.gerarDocumentoFisicoNEX = async function(customerId, saleId) {
             if (window.lucide) lucide.createIcons();
         }
     }
+};
+
+/* 30/12/2026 (Israel): NEX cumprida, sem construção e com menos de 10% pago: ao cancelar o contrato no Sienge pelo
+   Avaliar cancelamento, a CEC sai sozinha (sem precisar clicar em Gerar CEC): gera e guarda a CEC no histórico da NEX,
+   grava na unidade no Sienge (se ainda não havia CEC) e manda ao cliente pelo template de CEC aprovado e ligado
+   (e-mail WeSend e WhatsApp). Falha aqui não desfaz o cancelamento: só avisa. */
+window.cecAutomaticaAposCancelar = async function(client) {
+    const customerId = client && client.customerId;
+    const saleId = client && client.saleId;
+    const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
+    if (!customerId || !saleId || typeof window.loadNexHistory !== "function") return { status: "sem-dados" };
+    const existing = await window.loadNexHistory(customerId, saleId);
+    const ready = window.nexCecReadyItem(existing);
+    if (!ready) return { status: "sem-nex" };
+    let cecRec = (existing || []).find((it) => window.nexItemEhCec(it) && it.html);
+    const nova = !cecRec;
+    if (nova) {
+        const docHtml = await window.generateSingleNEXHtml(customerId, saleId, "cec");
+        cecRec = {
+            id: "cec-" + Date.now(),
+            letterType: "CEC",
+            date: typeof window.nexTodayIso === "function" ? window.nexTodayIso() : new Date().toISOString().slice(0, 10),
+            createdAt: new Date().toISOString(),
+            html: docHtml,
+            titulo: String(saleId || ""),
+            customerId: String(customerId || ""),
+            origem: "cancelamento"
+        };
+        window.nexStampLetterMeta(cecRec, customerId, saleId);
+        const semCec = (existing || []).filter((it) => !window.nexItemEhCec(it));
+        await window.saveNexHistory(customerId, saleId, semCec.concat(cecRec));
+    }
+    const pdfFile = await window.nexHtmlToPdfFile(cecRec.html, "CEC.pdf");
+    if (nova) {
+        try {
+            await window.nexUploadToSiengeUnit(customerId, saleId, pdfFile,
+                ["CEC", "CARTA DE EFETIVACAO DE CANCELAMENTO", "COMUNICACAO DE EFETIVACAO DE CANCELAMENTO", "CARTA DE EFETIVAÇÃO DE CANCELAMENTO"], ready, "cec");
+        } catch (e) {
+            avisar("CEC gerada, mas não subiu para a unidade no Sienge: " + ((e && e.message) || e), "erro");
+        }
+    }
+    if (!window.CentralEmailApp || typeof window.CentralEmailApp.enviarCec !== "function") return { status: "sem-central" };
+    const em = await window.CentralEmailApp.enviarCec({ customerId, saleId, cartaFile: pdfFile, cliente: client });
+    if (em.status === "enviado") avisar("CEC enviada ao cliente pela WeSend" + (em.whats ? " (e-mail e WhatsApp)" : " (e-mail)") + ", template \"" + em.template + "\".");
+    else if (em.status === "sem-template") avisar("Contrato cancelado, mas a CEC não saiu ao cliente: aprove e ligue o template de CEC na Central de e-mail (Réguas › Eventos).", "erro");
+    else avisar("Contrato cancelado, mas a CEC não saiu ao cliente: " + (em.erro || "erro"), "erro");
+    return em;
 };
 
 window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
