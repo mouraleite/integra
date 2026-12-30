@@ -263,7 +263,7 @@
           ${r.id === "eventos" ? "" : this.linhaHtml(app, r, l)}
           ${l.length && r.id !== "eventos" ? `<div class="crg-leg"><span><i style="background:#16a34a"></i>Ligado</span><span><i style="background:#94a3b8"></i>Desligado</span><span><i style="background:#f97316"></i>Aguardando aprovação</span></div>` : ""}
           ${this.tabelaHtml(app, r, l)}
-          ${r.id === "eventos" ? this.avisoInternoHtml(app) : ""}
+          ${r.id === "eventos" ? this.avisoInternoHtml(app) + this.boletoAvulsoHtml(app) : ""}
         </section>`;
       }).join("");
       return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Escolha a régua para ver a linha do tempo e os avisos. Clique no ponto da linha do tempo para achar o aviso na tabela.</p></div></div>
@@ -295,6 +295,123 @@
           <td class="is-center"><button type="button" class="tvig-ico" title="Ver prévia" onclick="CentralReguas.previaAvisoInterno()"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>${admin ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralReguas.editarAvisoInterno()"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}</td>
         </tr></tbody></table></div>`;
     },
+    /* 30/12/2026 (Israel): e-mails do boleto avulso (Remessa boleto avulso) como eventos avulsos: boleto do mês
+       (sai sozinho às 7h) e parcela em aberto (sai com o OK do administrador). Texto em configuracoes/remessa_avulsa_email. */
+    boletoAvulsoHtml(app) {
+      const R = window.RemessaAvulsaApp;
+      if (!R || (typeof app.podeRemessa === "function" && !app.podeRemessa())) return "";
+      const esc = (x) => app.esc(x);
+      const c = R.state.cfg;
+      if (!c) {
+        if (!this._bavCarregando) {
+          this._bavCarregando = true;
+          Promise.resolve(R.carregarConfig()).finally(() => { this._bavCarregando = false; if (document.getElementById("crg-bav")) app.render(); });
+        }
+        return `<div id="crg-bav" class="crg-av-int"><b>Boleto avulso (cliente)</b><span>Carregando…</span></div>`;
+      }
+      const admin = typeof app.souAdmin === "function" && app.souAdmin();
+      const anexos = (corpo) => `<div class="crg-selos"><span class="crg-selo k-boleto">Boleto</span>${/<extrato>/.test(String(corpo || "")) ? `<span class="crg-selo k-boleto">Extrato</span>` : ""}</div>`;
+      const caixa = c.remetente || "caixa padrão do Integra";
+      const sw = c.autoEnvio !== false
+        ? `<span class="cem-switch is-on"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">Ligada</span></span>`
+        : `<span class="cem-switch"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">Desligada</span></span>`;
+      const situacaoMes = admin ? `<button type="button" role="switch" aria-checked="${c.autoEnvio !== false}" class="cem-switch${c.autoEnvio !== false ? " is-on" : ""}" title="Envio automático no batimento das 7h" onclick="CentralReguas.ligarBoletoMes(${c.autoEnvio !== false ? "false" : "true"})"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">${c.autoEnvio !== false ? "Ligada" : "Desligada"}</span></button>` : sw;
+      const acoes = (m) => `<button type="button" class="tvig-ico" title="Ver prévia" onclick="CentralReguas.previaBoletoAvulso('${m}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>${admin ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralReguas.editarBoletoAvulso('${m}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}`;
+      const linha = (nome, quando, para, corpo, sit, m) => `<tr>
+          <td><b>${nome}</b><div style="font-size:.74rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${quando}</div></td>
+          <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="De ${esc(caixa)}${c.cc ? " · CC " + esc(c.cc) : ""}">${para}</td>
+          <td><div class="crg-selos"><span class="crg-selo k-email">E-mail</span></div></td>
+          <td>${anexos(corpo)}</td>
+          <td class="is-center"><div class="crg-sit">${sit}</div></td>
+          <td class="is-center">—</td>
+          <td class="is-center">${acoes(m)}</td></tr>`;
+      return `<div id="crg-bav" class="cc-scroll" style="margin-top:12px"><table class="cc-table is-confortavel cem-tabela crg-tab">
+        <colgroup><col style="width:32%"><col><col style="width:150px"><col style="width:110px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
+        <thead><tr><th>Boleto avulso (cliente)</th><th>Para quem</th><th>Canais</th><th>Anexos</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>
+        <tbody>
+          ${linha("E-mail do boleto do mês", "Sai sozinho no batimento das 7h, em dia útil (menos o 1º dia útil do mês)", "Cliente da parcela a vencer", c.corpo, situacaoMes, "mes")}
+          ${linha("E-mail da parcela em aberto", "Sai depois do OK do administrador no pop-up do boleto da parcela em aberto", "Cliente com parcela vencida", c.corpoVencida, `<span class="crg-av-tag">Com OK do administrador</span>`, "venc")}
+        </tbody></table></div>`;
+    },
+    async ligarBoletoMes(ligar) {
+      const R = window.RemessaAvulsaApp, app = window.CentralEmailApp;
+      if (!R) return;
+      try { await R.gravarCfgEmail({ autoEnvio: !!ligar }); } catch (e) { (window.mouraAlert || alert)("Não consegui salvar: " + ((e && e.message) || e)); }
+      if (app) app.render();
+    },
+    editarBoletoAvulso(modelo, padrao) {
+      const R = window.RemessaAvulsaApp;
+      if (!R || !R.state.cfg) return;
+      const venc = modelo === "venc";
+      const c = R.state.cfg, P = R.CFG_PADRAO;
+      const assunto = padrao ? (venc ? P.assuntoVencida : P.assunto) : (venc ? (c.assuntoVencida || P.assuntoVencida) : c.assunto);
+      const corpo = padrao ? (venc ? P.corpoVencida : P.corpo) : (venc ? (c.corpoVencida || P.corpoVencida) : c.corpo);
+      const envio = [
+        { id: "crg-bav-de", rot: "Enviar de", tipo: "select", val: c.remetente || "", opcoes: R.CAIXAS.map((x) => ({ valor: x.valor, rotulo: x.rotulo })) },
+        { id: "crg-bav-cc", rot: "Cópia (CC)", val: c.cc || "", placeholder: "Separe por vírgula" }
+      ];
+      if (!venc) envio.push({ id: "crg-bav-auto", tipo: "check", rot: "Enviar automaticamente no batimento das 7h", val: c.autoEnvio !== false, dica: "Em dia útil, menos o primeiro dia útil do mês." });
+      this.editorEmail({
+        id: "crg-bav-ed",
+        titulo: venc ? "Editar e-mail: boleto da parcela em aberto" : "Editar e-mail: boleto do mês",
+        subtitulo: venc ? "Vai para o cliente com parcela vencida, com o boleto da parcela em aberto, depois do OK do administrador."
+          : "Vai para o cliente com a parcela a vencer, com o boleto em anexo (PDF com senha do CPF/CNPJ).",
+        blocos: [
+          { titulo: "Envio", icone: "send", grade: true, campos: envio },
+          { titulo: "E-mail", icone: "mail", campos: [
+            { id: "crg-bav-assunto", rot: "Assunto", val: assunto },
+            { id: "crg-bav-corpo", rot: "Corpo", val: corpo, linhas: 18, dica: "O boleto vai em anexo, em PDF. Com a variável do extrato, o extrato do contrato também vai em anexo." }] }
+        ],
+        vars: R.VARS_EMAIL.map((v) => ({ token: v.token, desc: v.label })),
+        previa: true,
+        onInput: "CentralReguas.previaEditorBoleto('" + (venc ? "venc" : "mes") + "')",
+        botoesEsq: [{ rot: "Restaurar texto do Sienge", onclick: "CentralReguas.editarBoletoAvulso('" + (venc ? "venc" : "mes") + "', true)" }],
+        rodapeTxt: c.atualizadoPor ? "Última alteração: " + c.atualizadoPor + (c.atualizadoEm ? " · " + new Date(c.atualizadoEm).toLocaleString("pt-BR") : "") : "",
+        salvar: "CentralReguas.salvarBoletoAvulso('" + (venc ? "venc" : "mes") + "')"
+      });
+      this.previaEditorBoleto(venc ? "venc" : "mes");
+    },
+    previaEditorBoleto(modelo) {
+      const R = window.RemessaAvulsaApp, box = document.getElementById("crg-bav-ed-previa");
+      if (!R || !box) return;
+      const v = (id) => (document.getElementById(id) || {}).value || "";
+      box.innerHTML = R.previaHtml(modelo, v("crg-bav-assunto"), v("crg-bav-corpo"));
+    },
+    async salvarBoletoAvulso(modelo) {
+      const R = window.RemessaAvulsaApp, app = window.CentralEmailApp;
+      if (!R) return;
+      const v = (id) => String((document.getElementById(id) || {}).value || "");
+      const assunto = v("crg-bav-assunto").trim(), corpo = v("crg-bav-corpo");
+      if (!assunto || !corpo.trim()) return (window.mouraAlert || alert)("Informe o assunto e o corpo do e-mail.");
+      const campos = { remetente: v("crg-bav-de"), cc: v("crg-bav-cc") };
+      if (modelo === "venc") Object.assign(campos, { assuntoVencida: assunto, corpoVencida: corpo });
+      else Object.assign(campos, { assunto, corpo, autoEnvio: !!((document.getElementById("crg-bav-auto") || {}).checked) });
+      const btn = document.getElementById("crg-bav-ed-salvar");
+      if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
+      try {
+        await R.gravarCfgEmail(campos);
+      } catch (e) {
+        if (btn) { btn.disabled = false; btn.textContent = "Salvar"; }
+        return (window.mouraAlert || alert)((e && e.message) || String(e));
+      }
+      document.getElementById("crg-bav-ed")?.remove();
+      if (typeof window.showToast === "function") window.showToast("E-mail do boleto avulso salvo.", "success");
+      if (app) app.render();
+    },
+    previaBoletoAvulso(modelo) {
+      const R = window.RemessaAvulsaApp;
+      if (!R || !R.state.cfg) return;
+      const c = R.state.cfg, P = R.CFG_PADRAO, venc = modelo === "venc";
+      document.getElementById("crg-bav-prev")?.remove();
+      const div = document.createElement("div");
+      div.id = "crg-bav-prev";
+      div.className = "crg-ed-fundo";
+      div.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="margin:0;color:#105436;font-size:1.05rem;">Prévia: ${venc ? "boleto da parcela em aberto" : "boleto do mês"} (dados de exemplo)</h3>
+          <button type="button" class="btn" style="background:#f37021;color:#fff;border:0;" onclick="document.getElementById('crg-bav-prev').remove()">Fechar</button></div>
+        <div class="crg-ed-previa">${R.previaHtml(modelo, venc ? (c.assuntoVencida || P.assuntoVencida) : c.assunto, venc ? (c.corpoVencida || P.corpoVencida) : c.corpo)}</div></div>`;
+      document.body.appendChild(div);
+    },
     async chamarAvisoInterno(corpo) {
       const auth = window.MouraAuth;
       const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
@@ -319,61 +436,85 @@
       if (app) app.render();
     },
     /* 30/12/2026 (Israel): edição do aviso interno (destinatários fixos, assunto, Teams, e-mail e assinatura). */
-    editarAvisoInterno(padrao) {
-      const app = window.CentralEmailApp, e = this._avInt;
-      if (!app || !e || e.erro) return;
-      const esc = (x) => app.esc(x);
-      const t = padrao ? e.padrao : e.textos;
-      const emails = (padrao ? e.emailsPadrao : e.fixos).join("\n");
-      document.getElementById("crg-av-ed")?.remove();
+    /* 30/12/2026 (Israel): editor padrão dos e-mails da Central (aviso interno, boleto avulso...): tela grande,
+       blocos, variáveis à direita (clique insere no campo onde está o cursor), prévia opcional e rodapé fixo.
+       o: { id, titulo, subtitulo, blocos: [{ titulo, icone, campos: [{ id, rot, tipo, val, linhas, dica, opcoes }] }],
+            vars: [{ token, desc }], previa: bool, onInput: "js", botoesEsq: [{ rot, onclick }], salvar: "js" } */
+    editorEmail(o) {
+      const app = window.CentralEmailApp;
+      const esc = (x) => (app ? app.esc(x) : String(x == null ? "" : x));
+      const oninput = o.onInput ? ` oninput="${esc(o.onInput)}"` : "";
+      const campo = (c) => {
+        const foco = `onfocus="CentralReguas._edFoco=this"`;
+        let ctl;
+        if (c.tipo === "select") ctl = `<select id="${c.id}" class="form-control"${oninput}>${(c.opcoes || []).map((op) => `<option value="${esc(op.valor)}"${String(c.val || "") === String(op.valor) ? " selected" : ""}>${esc(op.rotulo)}</option>`).join("")}</select>`;
+        else if (c.tipo === "check") return `<label class="crg-ed-check"><input type="checkbox" id="${c.id}"${c.val ? " checked" : ""}> <span>${c.rot}</span>${c.dica ? `<small>${c.dica}</small>` : ""}</label>`;
+        else if ((c.linhas || 1) > 1) ctl = `<textarea id="${c.id}" rows="${c.linhas}" class="form-control" ${foco}${oninput}>${esc(c.val)}</textarea>`;
+        else ctl = `<input id="${c.id}" class="form-control" value="${esc(c.val)}" ${foco}${oninput}${c.placeholder ? ` placeholder="${esc(c.placeholder)}"` : ""}>`;
+        return `<label class="crg-ed-campo"><span>${c.rot}</span>${ctl}${c.dica ? `<small>${c.dica}</small>` : ""}</label>`;
+      };
+      const blocos = (o.blocos || []).map((b) => `<section class="crg-ed-bloco"><h4>${b.icone ? `<i data-lucide="${b.icone}"></i> ` : ""}${b.titulo}</h4>${b.grade ? `<div class="crg-ed-grade">` : ""}${(b.campos || []).map(campo).join("")}${b.grade ? `</div>` : ""}</section>`).join("");
+      const vars = (o.vars || []).map((v) => `<button type="button" class="crg-ed-var" data-token="${esc(v.token)}" onclick="CentralReguas.inserirVar(this.dataset.token)" title="Inserir no campo selecionado"><code>${esc(v.token)}</code><small>${esc(v.desc || "")}</small></button>`).join("");
+      document.getElementById(o.id)?.remove();
       const div = document.createElement("div");
-      div.id = "crg-av-ed";
+      div.id = o.id;
       div.className = "crg-ed-fundo";
-      // 30/12/2026 (Israel): tela maior, em blocos, com as variáveis à direita (clique insere no campo), como no editor de template.
-      const campo = (id, rot, val, linhas, dica) => `<label class="crg-ed-campo"><span>${rot}</span>
-        ${linhas > 1 ? `<textarea id="${id}" rows="${linhas}" class="form-control" onfocus="CentralReguas._avFoco=this">${esc(val)}</textarea>` : `<input id="${id}" class="form-control" value="${esc(val)}" onfocus="CentralReguas._avFoco=this">`}
-        ${dica ? `<small>${dica}</small>` : ""}</label>`;
-      const DESC = { saudacao: "Bom dia, Boa tarde ou Boa noite, pelo horário", empreendimento: "Nome do empreendimento", centro_custo: "Centro de custo (ex.: 14100)", unidade: "Quadra e lote", titulo: "Número do título no Sienge", cliente: "Nome do cliente" };
-      const vars = (e.variaveis || []).map((v) => `<button type="button" class="crg-ed-var" onclick="CentralReguas.inserirVarAviso('${esc(v)}')" title="Inserir no campo selecionado"><code>{{${esc(v)}}}</code><small>${esc(DESC[v] || "")}</small></button>`).join("");
-      div.innerHTML = `<div class="crg-ed-caixa" role="dialog" aria-label="Editar aviso">
-        <div class="crg-ed-topo"><div><h3>Editar aviso: distrato por cláusula suspensiva</h3><p>Quem recebe e o que vai no e-mail e no Teams quando um distrato por cláusula suspensiva é feito.</p></div>
-          <button type="button" class="btn" style="background:#f37021;color:#fff;border:0;" onclick="document.getElementById('crg-av-ed').remove()">Fechar</button></div>
+      div.innerHTML = `<div class="crg-ed-caixa" role="dialog" aria-label="${esc(o.titulo)}">
+        <div class="crg-ed-topo"><div><h3>${esc(o.titulo)}</h3>${o.subtitulo ? `<p>${esc(o.subtitulo)}</p>` : ""}</div>
+          <button type="button" class="btn" style="background:#f37021;color:#fff;border:0;" onclick="document.getElementById('${o.id}').remove()">Fechar</button></div>
         <div class="crg-ed-corpo">
-          <div class="crg-ed-form">
-            <section class="crg-ed-bloco"><h4><i data-lucide="users"></i> Destinatários</h4>
-              ${campo("crg-av-emails", "E-mails fixos (um por linha)", emails, 4, "Os usuários com perfil SDR no Integra entram sempre, além destes.")}</section>
-            <section class="crg-ed-bloco"><h4><i data-lucide="mail"></i> E-mail</h4>
-              ${campo("crg-av-assunto", "Assunto", t.assunto, 1)}
-              ${campo("crg-av-abertura", "Texto antes do quadro", t.abertura, 3, "O quadro com empreendimento, unidade, cliente e título entra logo depois deste texto.")}
-              ${campo("crg-av-fechamento", "Texto depois do quadro", t.fechamento, 3)}
-              ${campo("crg-av-assinatura", "Assinatura", t.assinatura, 2)}</section>
-            <section class="crg-ed-bloco"><h4><i data-lucide="message-square"></i> Teams (grupo Comunicação Distratos)</h4>
-              ${campo("crg-av-teams", "Mensagem", t.teams, 9, "Escreva *texto* para sair em negrito no Teams.")}</section>
-          </div>
-          <aside class="crg-ed-lado"><h4>Variáveis</h4><p>Clique para inserir no campo onde está o cursor.</p>${vars}</aside>
+          <div class="crg-ed-form">${blocos}</div>
+          <aside class="crg-ed-lado"><h4>Variáveis</h4><p>Clique para inserir no campo onde está o cursor.</p>${vars}
+            ${o.previa ? `<h4 style="margin-top:14px;">Prévia</h4><div id="${o.id}-previa" class="crg-ed-previa"></div>` : ""}</aside>
         </div>
         <div class="crg-ed-rodape">
-          <button type="button" class="btn btn-outline" onclick="CentralReguas.editarAvisoInterno(true)">Voltar ao padrão</button>
-          <button type="button" class="btn btn-primary" id="crg-av-salvar" onclick="CentralReguas.salvarAvisoInterno()">Salvar</button>
+          <div style="display:flex;gap:8px;align-items:center;">${(o.botoesEsq || []).map((b) => `<button type="button" class="btn btn-outline" onclick="${esc(b.onclick)}">${esc(b.rot)}</button>`).join("")}${o.rodapeTxt ? `<small style="color:#64748b;">${esc(o.rodapeTxt)}</small>` : ""}</div>
+          <button type="button" class="btn btn-primary" id="${o.id}-salvar" onclick="${esc(o.salvar)}">Salvar</button>
         </div></div>`;
       document.body.appendChild(div);
-      this._avFoco = null;
+      this._edFoco = null;
       if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+      return div;
     },
-    inserirVarAviso(v) {
-      const el = this._avFoco && document.body.contains(this._avFoco) ? this._avFoco : document.getElementById("crg-av-teams");
-      if (!el) return;
-      const txt = "{{" + v + "}}";
+    inserirVar(token) {
+      const el = this._edFoco && document.body.contains(this._edFoco) ? this._edFoco : document.querySelector(".crg-ed-form textarea");
+      if (!el || !token) return;
       const ini = el.selectionStart != null ? el.selectionStart : el.value.length;
       const fim = el.selectionEnd != null ? el.selectionEnd : ini;
-      el.value = el.value.slice(0, ini) + txt + el.value.slice(fim);
+      el.value = el.value.slice(0, ini) + token + el.value.slice(fim);
       el.focus();
-      el.selectionStart = el.selectionEnd = ini + txt.length;
+      el.selectionStart = el.selectionEnd = ini + token.length;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    /* 30/12/2026 (Israel): edição do aviso interno (destinatários fixos, assunto, Teams, e-mail e assinatura). */
+    editarAvisoInterno(padrao) {
+      const e = this._avInt;
+      if (!e || e.erro) return;
+      const t = padrao ? e.padrao : e.textos;
+      const emails = (padrao ? e.emailsPadrao : e.fixos).join("\n");
+      const DESC = { saudacao: "Bom dia, Boa tarde ou Boa noite, pelo horário", empreendimento: "Nome do empreendimento", centro_custo: "Centro de custo (ex.: 14100)", unidade: "Quadra e lote", titulo: "Número do título no Sienge", cliente: "Nome do cliente" };
+      this.editorEmail({
+        id: "crg-av-ed",
+        titulo: "Editar aviso: distrato por cláusula suspensiva",
+        subtitulo: "Quem recebe e o que vai no e-mail e no Teams quando um distrato por cláusula suspensiva é feito.",
+        blocos: [
+          { titulo: "Destinatários", icone: "users", campos: [{ id: "crg-av-emails", rot: "E-mails fixos (um por linha)", val: emails, linhas: 4, dica: "Os usuários com perfil SDR no Integra entram sempre, além destes." }] },
+          { titulo: "E-mail", icone: "mail", campos: [
+            { id: "crg-av-assunto", rot: "Assunto", val: t.assunto },
+            { id: "crg-av-abertura", rot: "Texto antes do quadro", val: t.abertura, linhas: 3, dica: "O quadro com empreendimento, unidade, cliente e título entra logo depois deste texto." },
+            { id: "crg-av-fechamento", rot: "Texto depois do quadro", val: t.fechamento, linhas: 3 },
+            { id: "crg-av-assinatura", rot: "Assinatura", val: t.assinatura, linhas: 2 }] },
+          { titulo: "Teams (grupo Comunicação Distratos)", icone: "message-square", campos: [{ id: "crg-av-teams", rot: "Mensagem", val: t.teams, linhas: 9, dica: "Escreva *texto* para sair em negrito no Teams." }] }
+        ],
+        vars: (e.variaveis || []).map((v) => ({ token: "{{" + v + "}}", desc: DESC[v] || "" })),
+        botoesEsq: [{ rot: "Voltar ao padrão", onclick: "CentralReguas.editarAvisoInterno(true)" }],
+        salvar: "CentralReguas.salvarAvisoInterno()"
+      });
     },
     async salvarAvisoInterno() {
       const app = window.CentralEmailApp;
       const val = (id) => (document.getElementById(id) || {}).value || "";
-      const btn = document.getElementById("crg-av-salvar");
+      const btn = document.getElementById("crg-av-ed-salvar");
       if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
       const j = await this.chamarAvisoInterno({ acao: "config",
         emails: val("crg-av-emails").split(/[\s,;]+/).filter(Boolean),

@@ -1834,7 +1834,8 @@ const CentralEmailApp = {
   },
 
   setAba(id) {
-    this.state.aba = ["reguas", "fila", "acompanhamento", "wesend"].indexOf(id) >= 0 ? id : "templates";
+    this.state.aba = ["reguas", "fila", "acompanhamento", "wesend", "remessa"].indexOf(id) >= 0 ? id : "templates";
+    if (this.state.aba === "remessa" && !this.podeRemessa()) this.state.aba = "templates";
     this.render();
     if (this.state.aba === "reguas") this.lerEnviosDoDia().then(() => { if (this.state.aba === "reguas") this.render(); }).catch(() => {});
     if (this.state.aba === "wesend") {
@@ -1844,10 +1845,24 @@ const CentralEmailApp = {
     if (this.state.aba === "acompanhamento") this.abrirAcompanhamento();
   },
 
+  /** 30/12/2026 (Israel): a Remessa avulsa (antes no menu do Financeiro) virou aba da Central; vale a mesma permissão. */
+  podeRemessa() {
+    if (!window.RemessaAvulsaApp) return false;
+    const u = (typeof window.crmUsuarioAcesso === "function" && window.crmUsuarioAcesso()) || (window.AppState && AppState.currentUser);
+    if (!u) return false;
+    const perfil = typeof window.crmPerfilCadastrado === "function" ? window.crmPerfilCadastrado(u) : (u.profile_name || "");
+    if (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(perfil)) return true;
+    if (window.crmVerComoAdmin && window.crmVerComoAdmin()) return true;
+    if (!perfil || typeof window.readCrmProfilePerms !== "function") return false;
+    const perms = window.readCrmProfilePerms(perfil) || {};
+    const k = "sub_fin_cr_remessa_avulsa_acessar";
+    return typeof window.permCoversMenuKey === "function" ? window.permCoversMenuKey(perms, k) : perms[k] === true;
+  },
+
   abasHtml() {
     const atual = this.state.aba;
     const item = (id, icon, label) => `<button type="button" role="tab" aria-selected="${atual === id}" class="ml-tab ${atual === id ? "is-active" : ""}" onclick="CentralEmailApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${label}</button>`;
-    return `<div class="ml-tabs cem-tabs" role="tablist">${window.CentralReguas ? item("reguas", "git-commit-horizontal", "Réguas") : ""}${item("templates", "file-text", "Templates")}${item("fila", "send", "Fila do dia")}${item("acompanhamento", "list-checks", "Acompanhamento")}${item("wesend", "stamp", "WeSend")}</div>`;
+    return `<div class="ml-tabs cem-tabs" role="tablist">${window.CentralReguas ? item("reguas", "git-commit-horizontal", "Réguas") : ""}${item("templates", "file-text", "Templates")}${item("fila", "send", "Fila do dia")}${item("acompanhamento", "list-checks", "Acompanhamento")}${this.podeRemessa() ? item("remessa", "file-spreadsheet", "Remessa boleto avulso") : ""}${item("wesend", "stamp", "WeSend")}</div>`;
   },
 
   /* ---------- Acompanhamento dos e-mails enviados ----------
@@ -2843,10 +2858,16 @@ const CentralEmailApp = {
       ? this.filaHtml()
       : (this.state.aba === "acompanhamento"
         ? this.acompanhamentoHtml()
-        : (this.state.aba === "wesend" ? this.wesendHtml() : this.topoTemplatesHtml(pode) + this.cotaBarraHtml(true) + this.tabelaHtml()));
+        : (this.state.aba === "wesend" ? this.wesendHtml()
+          : (this.state.aba === "remessa" ? `<div id="remessa-avulsa-root"></div>` : this.topoTemplatesHtml(pode) + this.cotaBarraHtml(true) + this.tabelaHtml())));
     root.innerHTML = `
       ${this.abasHtml()}
       <div class="cem-painel">${corpo}</div>`;
+    if (this.state.aba === "remessa" && window.RemessaAvulsaApp) {
+      // Na primeira vez analisa no Sienge (só leitura, como a tela antiga); depois só repinta com o que já tem.
+      if (!window.RemessaAvulsaApp.state.inited) window.RemessaAvulsaApp.init();
+      else window.RemessaAvulsaApp.render();
+    }
     if (window.lucide) window.lucide.createIcons({ root: root });
   },
 

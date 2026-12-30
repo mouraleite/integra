@@ -378,7 +378,10 @@ const RemessaAvulsaApp = {
     const st = this.state;
     // Abas: Parcelas (a remessa e o envio do boleto) e Configurações (título, caixa e texto do e-mail).
     const aba = (id, ico, rot) => `<button type="button" role="tab" aria-selected="${st.aba === id}" class="ml-tab ${st.aba === id ? "is-active" : ""}" onclick="RemessaAvulsaApp.setAba('${id}')"><i data-lucide="${ico}"></i> ${rot}</button>`;
-    const abas = `<div class="ml-tabs remav-abas" role="tablist">${aba("parcelas", "list", "Parcelas")}${aba("gerados", "file-check", "Boletos gerados")}${aba("config", "settings", "Configurações")}</div>`;
+    // 30/12/2026 (Israel): os textos dos dois e-mails saíram daqui e ficam em Réguas › Eventos e avulsos (editor padrão).
+    const linkCfg = window.CentralEmailApp ? `<button type="button" class="remav-link-cfg" onclick="try{sessionStorage.setItem('crg-regua','eventos')}catch(e){}; if(window.CentralReguas) CentralReguas._sel='eventos'; CentralEmailApp.setAba('reguas')" title="Abrir os e-mails do boleto avulso em Réguas › Eventos e avulsos"><i data-lucide="settings"></i> Textos dos e-mails em Réguas › Eventos e avulsos</button>` : "";
+    const abas = `<div class="ml-tabs remav-abas" role="tablist">${aba("parcelas", "list", "Parcelas")}${aba("gerados", "file-check", "Boletos gerados")}${linkCfg}</div>`;
+    if (st.aba === "config") st.aba = "parcelas";
     if (st.aba === "gerados") {
       root.innerHTML = abas + this.geradosHtml();
       this.pintarGerados();
@@ -1947,6 +1950,31 @@ const RemessaAvulsaApp = {
     }
   },
 
+  /** 30/12/2026: grava só os campos de um dos e-mails (o outro fica como está). Usado pelo editor de Réguas. */
+  async gravarCfgEmail(campos) {
+    const base = Object.assign({}, this.CFG_PADRAO, this.state.cfg || {});
+    const cc = String(campos.cc != null ? campos.cc : base.cc || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const ruins = cc.filter((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (ruins.length) throw new Error("E-mail inválido na cópia: " + ruins.join(", "));
+    const u = (window.AppState && AppState.currentUser) || {};
+    const dados = Object.assign({}, campos, { cc: cc.join(", "), atualizadoPor: String(u.name || u.email || ""), atualizadoEm: new Date().toISOString() });
+    if (dados.remetente != null) dados.remetente = String(dados.remetente).trim().toLowerCase();
+    if (!window.DadosNucleo || typeof window.DadosNucleo.gravarConfig !== "function") throw new Error("O banco não está disponível agora. Tente de novo em instantes.");
+    await window.DadosNucleo.gravarConfig("remessa_avulsa_email", dados, { merge: true });
+    this.state.cfg = Object.assign({}, base, dados);
+    return this.state.cfg;
+  },
+
+  /** Prévia (HTML) de um e-mail com uma parcela de exemplo. modelo: "mes" ou "venc". */
+  previaHtml(modelo, assunto, corpo) {
+    const r = this.state.linhas[0] || { cliente: "MARIA JOSE DE OLIVEIRA", vencimento: "2026-12-10", empreendimento: "ITU - TERRAS DE ITU", unidade: "Q 12 L 08", empresa: "MOURA LEITE DESENVOLVIMENTO E URBANIZAÇÃO LTDA" };
+    const nome = String(r.cliente || "").toLowerCase().split(/\s+/).map((p, i) => (i > 0 && /^(de|da|do|das|dos|e)$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
+    const v = { "<nmCliente>": nome, "<dtVencida>": "10/11/2026", "<dtCobranca>": this.fmtData(r.vencimento), "<nmEmpreend>": r.empreendimento || "—", "<nuUnidade>": r.unidade || "—", "<nmEmpresa>": r.empresa || "—", "<extrato>": "O extrato do seu contrato segue em anexo." };
+    const aplicar = (x) => { let t = String(x || ""); Object.keys(v).forEach((k) => { t = t.split(k).join(v[k]); }); return t; };
+    const temExtrato = /<extrato>/.test(String(corpo || ""));
+    return `<div class="remav-cfg-previa-tit"><b>Título:</b> ${this.esc(aplicar(assunto))}</div><div>${this.esc(aplicar(corpo)).replace(/\r?\n/g, "<br>")}</div><div class="remav-cfg-anexo">📎 Boleto ${this.esc(r.titulo || "12345")}-${this.esc(r.parcela || "4")}.pdf</div>${temExtrato ? `<div class="remav-cfg-anexo">📎 Extrato ${this.esc(r.titulo || "12345")}.pdf</div>` : ""}`;
+  },
+
   async salvarConfig() {
     const val = (id) => String((document.getElementById(id) || {}).value || "");
     const assunto = val("remav-cfg-assunto").trim();
@@ -2097,8 +2125,12 @@ const RemessaAvulsaApp = {
   }
 };
 
+// 30/12/2026: a tela saiu do menu do Financeiro e virou a aba "Remessa boleto avulso" da Central de Comunicados.
 document.addEventListener("tabChanged", function (e) {
-  if (e.detail === "remessa-avulsa" && window.RemessaAvulsaApp) RemessaAvulsaApp.init();
+  if (e.detail === "remessa-avulsa" && typeof window.switchTab === "function") {
+    window.switchTab("central-email", "Central de Comunicados");
+    setTimeout(function () { if (window.CentralEmailApp) window.CentralEmailApp.setAba("remessa"); }, 0);
+  }
 });
 
 window.RemessaAvulsaApp = RemessaAvulsaApp;

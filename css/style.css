@@ -17793,3 +17793,12 @@ button.rel-travado::after { content: " 🔒"; }
 .crg-ed-var small { display: block; color: #64748b; font-size: .72rem; margin-top: 3px; }
 .crg-ed-rodape { display: flex; justify-content: space-between; gap: 8px; padding: 12px 22px; border-top: 1px solid #e2e8f0; background: #fff; }
 @media (max-width: 860px) { .crg-ed-corpo { grid-template-columns: 1fr; } .crg-ed-lado { border-left: 0; border-top: 1px solid #e2e8f0; } }
+
+.crg-ed-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.crg-ed-grade .crg-ed-check { grid-column: 1 / -1; }
+.crg-ed-check { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; font-size: .85rem; color: #334155; cursor: pointer; }
+.crg-ed-check small { flex-basis: 100%; color: #64748b; font-size: .72rem; margin-left: 22px; }
+.crg-ed-campo select { width: 100%; font-size: .88rem; }
+.crg-ed-previa { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; font-size: .8rem; color: #334155; background: #f8fafc; line-height: 1.45; }
+.remav-link-cfg { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: #1b8253; font-size: .82rem; font-weight: 600; cursor: pointer; padding: 6px 8px; }
+.remav-link-cfg svg { width: 15px; height: 15px; }
