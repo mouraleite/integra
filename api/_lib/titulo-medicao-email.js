@@ -252,7 +252,8 @@ async function enviarMedicao(k, opcoes) {
     </table>
     <p>${anexos.length ? "Documentos em anexo: " + anexos.map((a) => esc(a.name)).join(", ") + "." : "<b>Atenção:</b> a medição não tem documentos anexados no Sienge."}</p>
     <p style="margin:16px 0 4px;">Atenciosamente,</p>
-    ${assinatura.html}</div>`;
+    ${assinatura.html}
+    <p style="color:#64748b;font-size:12px;margin-top:16px;">E-mail enviado automaticamente pelo Integra (Contas a Pagar › Título Via Medição) · Moura Leite.</p></div>`;
   const msg = {
     to: teste ? opcoes.para : FISCAL,
     subject: (teste ? "[TESTE] " : "") + "NF para liberação - " + (credorNome || credor),
