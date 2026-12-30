@@ -14,9 +14,10 @@ const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 
 async function siengeAnexosUnidade(unitId, f) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
-  const r = await (f || fetch)(SIENGE + "/units/" + encodeURIComponent(unitId) + "/attachments?limit=200&offset=0", { headers: { Authorization: auth, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error("Sienge " + r.status);
-  const j = await r.json();
+  const r = await (f || fetch)(SIENGE + "/units/" + encodeURIComponent(unitId) + "/attachments", { headers: { Authorization: auth, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw Object.assign(new Error("Sienge " + r.status), { status: r.status });
+  const t = await r.text();
+  const j = t ? JSON.parse(t) : {};
   return (j && (j.results || j.data)) || (Array.isArray(j) ? j : []);
 }
 
@@ -58,15 +59,19 @@ async function rodar(o) {
   const textoAud = (a) => { let d = a.details; if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = {}; } } return [d && d.tag, d && d.description, d && d.fileName, a.summary].join(" "); };
 
   const itens = [];
+  const falhasSienge = {};
   for (const d of dist) {
     const un = String(d.id), ct = String(d.contract_id || ""), tit = String(d.distrato_titulo || "");
     const anexos = mapa.filter((m) => String(m.unit_id) === un || (ct && String(m.contract_id) === ct));
     const audUn = aud.filter((a) => a.action === "ANEXO_ENVIADO" && String(a.unit_id) === un).sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
     const cancel = aud.filter((a) => a.action === "Cancelar contrato" && tit && String(a.title_id) === tit).sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)))[0];
+    let naoConferida = false;
     let cnd = anexos.some((m) => core.ehCnd([m.tag, m.description, m.file_name].join(" "))) || audUn.some((a) => core.ehCnd(textoAud(a)));
     const anterior = estado.itens[un] || {};
     if (!cnd && !anterior.cnd && core.prazoVencido(d.distrato_data, hoje, PRAZO - 1) && !o.semSienge) {
-      try { cnd = (await siengeAnexosUnidade(un, o.fetch)).some((a) => core.ehCnd([a.description, a.name, a.fileName].join(" "))); } catch (e) { console.warn("[distrato-cnd] anexos Sienge", un, e && e.message); }
+      // 30/12/2026: sem ?limit/offset (com eles o Sienge respondia 405). Se o Sienge falhar, a unidade fica "não conferida" e não gera aviso.
+      try { cnd = (await siengeAnexosUnidade(un, o.fetch)).some((a) => core.ehCnd([a.description, a.name, a.fileName].join(" "))); }
+      catch (e) { naoConferida = true; const k = String((e && (e.status || e.name)) || "erro"); falhasSienge[k] = (falhasSienge[k] || 0) + 1; console.warn("[distrato-cnd] anexos Sienge", k); }
     }
     if (anterior.cnd) cnd = true;
     const docDistrato = audUn.find((a) => core.ehDistratoDoc(textoAud(a)));
@@ -76,7 +81,8 @@ async function rodar(o) {
       operador = emailDoNome(r && !r.error && r.data && r.data[0] && r.data[0].extra && r.data[0].extra.operadorRetorno);
     }
     const resp = core.escolherResponsavel({ cancelamento: cancel && String(cancel.user_email || "").toLowerCase(), anexoDistrato: docDistrato && String(docDistrato.user_email || "").toLowerCase(), operador });
-    const sit = core.situacao({ data: d.distrato_data }, cnd, hoje, PRAZO);
+    let sit = core.situacao({ data: d.distrato_data }, cnd, hoje, PRAZO);
+    if (sit === "pendente" && naoConferida) sit = "não conferida";
     const item = { unidadeId: un, cc: String(d.enterprise_id || ""), empreendimento: String(d.enterprise_name || ""), unidade: String(d.name || ""), titulo: tit,
       data: String(d.distrato_data || "").slice(0, 10), tipo: cancel || anexos.some((m) => /\bCEC\b/i.test(m.tag || "")) ? "Cancelamento" : "Distrato",
       cnd, situacao: sit, responsavel: resp.email, origem: resp.origem, avisadoEm: anterior.avisadoEm || null, avisos: anterior.avisos || 0 };
@@ -100,7 +106,7 @@ async function rodar(o) {
     if (g.error) throw new Error(g.error.message);
   }
   const cont = (s) => itens.filter((i) => i.situacao === s).length;
-  return { distratos: itens.length, comCnd: cont("com CND"), noPrazo: cont("no prazo"), pendentes: cont("pendente"), avisados: itens.filter((i) => i.avisadoEm === hoje).length,
+  return { distratos: itens.length, comCnd: cont("com CND"), noPrazo: cont("no prazo"), pendentes: cont("pendente"), naoConferidas: cont("não conferida"), falhasSienge, avisados: itens.filter((i) => i.avisadoEm === hoje).length,
     semResponsavel: itens.filter((i) => i.situacao === "pendente" && !i.responsavel).length, itens: o.simular ? itens : undefined };
 }
 
