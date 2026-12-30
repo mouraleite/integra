@@ -281,7 +281,19 @@ const CartaoConciliacaoBase = {
     return achar(cols[this.chaveColaborador(l.portador)]) || Object.keys(cols).map((k) => achar(cols[k])).find(Boolean) || "";
   },
 
-  /** O título pode ser desta compra pelo departamento? (sem departamento no colaborador ou no título, pode) */
+  /**
+   * Continuação de compra parcelada: a fatura anterior deste cartão usou outra parcela do mesmo título e tinha a mesma
+   * compra (loja parecida e mesmo valor, com até 5 centavos de arredondamento). O título já é conhecido desta compra,
+   * então departamento e centro de custo não travam (Dani, 30/12/2026).
+   */
+  continuaParcelada(l, t) {
+    const ant = this.state.anterior;
+    if (!ant || !t || !t.titulo || Math.abs(l.valor - t.valor) > 5) return false;
+    const outra = (ant.usados || []).some((k) => String(k).split("|")[0] === String(t.titulo) && k !== t.chave);
+    return outra && (ant.compras || []).some((c) => Math.abs(c.v - l.valor) <= 5 && this.parecido(c.e, l.estabelecimento) >= 0.5
+      && this.parecido(c.e, t.credor) >= 0.34);
+  },
+
   /**
    * Centro de custo: se o título é de um centro de custo marcado em outro cartão (Configurações) e não no cartão
    * desta compra, não casa automaticamente (ex.: nota de Taguaí não vai para compra do cartão de Avaré).
@@ -295,13 +307,14 @@ const CartaoConciliacaoBase = {
     const toca = (c) => c.ids.some((id) => tIds.indexOf(id) >= 0);
     const meus = cartoes.filter((c) => c.final === String(l.final));
     if (meus.some(toca)) return true;
-    return !cartoes.some((c) => c.final !== String(l.final) && toca(c));
+    return !cartoes.some((c) => c.final !== String(l.final) && toca(c)) || this.continuaParcelada(l, t);
   },
 
+  /** O título pode ser desta compra pelo departamento? (sem departamento no colaborador ou no título, pode) */
   depBate(l, t) {
     const deps = this.depsDaCompra(l);
     if (!deps.length || !Array.isArray(t.departamentos) || !t.departamentos.length) return true;
-    return t.departamentos.some((x) => deps.some((d) => String(d.id) === String(x.id)));
+    return t.departamentos.some((x) => deps.some((d) => String(d.id) === String(x.id))) || this.continuaParcelada(l, t);
   },
 
   /** Empresa atendida pelo cartão c (Itaú Moura Leite só a 1, Terras de Itu só a 4, Clara todas menos a 4). */
