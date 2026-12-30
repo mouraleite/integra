@@ -217,7 +217,7 @@
       if (r.id === "eventos") {
         const ehCec = (t) => !!(app.ehCec && app.ehCec(t));
         const grupos = [
-          { nome: "Cancelamento pela NEX (CEC)", dica: "Sai ao gerar a CEC na ficha ou ao cancelar no Sienge, com a CEC anexa.", l: lista.filter(ehCec) },
+          { nome: "Cancelamento pela NEX (CEC)", dica: "Sai ao gerar a CEC na ficha ou ao cancelar no Sienge (NEX cumprida, sem construção, até 10% pago), com a CEC anexa. O cancelamento também avisa o Teams Comunicação Distratos.", l: lista.filter(ehCec) },
           { nome: "Suspensão por cláusula suspensiva", dica: "Sai ao efetivar a suspensão, com a carta anexa.", l: lista.filter((t) => app.ehSuspensao(t)) },
           { nome: "Outros eventos e campanhas", dica: "", l: lista.filter((t) => !ehCec(t) && !app.ehSuspensao(t)) }
         ];

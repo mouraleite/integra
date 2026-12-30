@@ -10628,6 +10628,7 @@ window.cancelamentoDocsOk = function() {
   if (!exig.cndDispensada && !window.cancelamentoCertidaoPronta()) return false;
   if (exig.loteamentoFechado && !exig.obraAndamento && !(assoc && assoc.files && assoc.files[0])) return false;
   if (exig.webro && !(webro && webro.files && webro.files[0])) return false;
+  if (exig.webro && !((window._cancelWebroConf && window._cancelWebroConf.status === "ok") || (window._cancelWebroForcado && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()))) return false;
   if (!window.cancelamentoIptuOk()) return false;
   return true;
 };
@@ -11139,13 +11140,15 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
     const saleJs = String(client.saleId || saleId).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     const cidNum = Number(client.customerId) || 0;
     window._cancelLeitura = {};
+    window._cancelWebroConf = null; window._cancelWebroForcado = false;
     window._cancelClienteDoc = client;
     const campoArquivo = function(id, rotulo, ajuda) {
-      const muda = id === "cancel-cnd-file" ? "window.cancelamentoAoAnexarCnd()" : "window.cancelamentoLiberarSeguir()";
+      const muda = id === "cancel-cnd-file" ? "window.cancelamentoAoAnexarCnd()" : id === "cancel-webro-file" ? "window.cancelamentoAoAnexarWebro()" : "window.cancelamentoLiberarSeguir()";
       return `<div style="margin-top:12px;">
         <label style="display:block;font-size:0.82rem;font-weight:700;color:#0f172a;margin-bottom:4px;">${rotulo}</label>
         <p style="margin:0 0 6px;font-size:0.78rem;color:#64748b;">${ajuda}</p>
-        <input type="file" id="${id}" accept="image/*,.png,.jpg,.jpeg,.webp,.pdf,application/pdf" onchange="${muda}" style="width:100%;box-sizing:border-box;padding:8px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;font-size:0.85rem;">
+        <input type="file" id="${id}" accept="${id === "cancel-webro-file" ? "image/*,.png,.jpg,.jpeg,.webp" : "image/*,.png,.jpg,.jpeg,.webp,.pdf,application/pdf"}" onchange="${muda}" style="width:100%;box-sizing:border-box;padding:8px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;font-size:0.85rem;">
+        ${id === "cancel-webro-file" ? '<div id="cancel-webro-conf" class="susp-webro-conf"></div>' : ""}
       </div>`;
     };
     let docsHtml = "";
@@ -11173,7 +11176,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
         }
       }
       if (exig.webro) {
-        docsHtml += campoArquivo("cancel-webro-file", "Print da tela da Webro com os boletos baixados", "Este cliente tem a tag Boleto WEBRO. O print sobe no cadastro da unidade.");
+        docsHtml += campoArquivo("cancel-webro-file", "Print da tela da Webro com os boletos baixados", "Este cliente tem entrada ou sinal na Webro. O print (imagem da tela de Parcelas) é conferido e sobe no cadastro da unidade.");
       }
     }
     const pedeDoc = pode.ok && docsHtml.indexOf("type=\"file\"") >= 0;
@@ -11342,31 +11345,88 @@ window.enviarCancelamentoContrato = async function() {
     return;
   }
   if (btn) btn.disabled = true;
-  if (aviso) { aviso.style.color = "#475569"; aviso.textContent = "Enviando os documentos para a unidade…"; }
-  try {
-    const subir = async function(arquivo, tags, contexto, rotulo) {
-      if (!arquivo) return;
-      if (aviso) aviso.textContent = "Enviando " + rotulo + " para a unidade…";
-      await window.nexUploadToSiengeUnit(client.customerId, client.saleId, arquivo, tags, null, contexto);
-    };
-    const cndEhCertidao = !!(classeCnd && classeCnd.certidao);
-    if (docs.cnd && !cndEhCertidao) {
-      await subir(docs.cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "cancelamento-iptu", "o extrato ou boleto de IPTU");
-      await subir(docs.certidao, await window.tagCndPrefeitura(docs.certidao, classeCert), "cancelamento-cnd", "a certidão da prefeitura");
-    } else {
-      await subir(docs.cnd, await window.tagCndPrefeitura(docs.cnd, classeCnd), "cancelamento-cnd", "a CND");
+  // 30/12/2026 (Israel): andamento por etapa, igual à suspensão. Cancelamento pela NEX (NEX cumprida, sem construção,
+  // até 10% pago): gera a CEC e grava na unidade ANTES de cancelar; depois do cancelamento, aviso interno
+  // (Teams Comunicação Distratos + e-mail, motivo notificação extrajudicial) e CEC ao cliente pelo template.
+  const ehNex = dispensaDistrato;
+  const cndEhCertidao = !!(classeCnd && classeCnd.certidao);
+  const passos = [];
+  if (ehNex) { passos.push({ id: "cec", nome: "Gerar a CEC (Comunicação de Efetivação de Cancelamento)" }); passos.push({ id: "cecSienge", nome: "CEC na unidade do Sienge" }); }
+  if (docs.distrato) passos.push({ id: "distrato", nome: "Distrato assinado na unidade do Sienge" });
+  if (docs.cnd || docs.certidao) passos.push({ id: "cnd", nome: "CND" + (docs.cnd && !cndEhCertidao ? " e IPTU" : "") + " na unidade do Sienge" });
+  else if (exig.cndDispensada) passos.push({ id: "cnd", nome: "CND dispensada (obra em andamento)", estado: "ok" });
+  if (docs.associacao) passos.push({ id: "assoc", nome: "CND da associação na unidade do Sienge" });
+  if (docs.webro) passos.push({ id: "webro", nome: "Print da Webro na unidade do Sienge" });
+  passos.push({ id: "cancelar", nome: "Cancelar o contrato no Sienge" });
+  if (ehNex) {
+    passos.push({ id: "aviso", nome: "Aviso interno (Teams e e-mail): cancelamento por notificação extrajudicial" });
+    passos.push({ id: "email", nome: "E-mail ao cliente com a CEC (WeSend e WhatsApp)" });
+    passos.push({ id: "wesend", nome: "Anexos da WeSend na unidade (laudo e selos)" });
+  }
+  const passo = window.passosAndamento(aviso, passos, "cancel-contrato-passos");
+  passo.pintar();
+  if (aviso) { aviso.style.color = "#475569"; aviso.textContent = ""; }
+  const cancelBtnPop = pop.querySelector(".btn-outline");
+  let cecPrep = null;
+  if (ehNex) {
+    passo("cec", "rodando");
+    try {
+      cecPrep = await window.cecPreparar(client);
+      if (!cecPrep || cecPrep.status !== "ok") throw new Error(cecPrep && cecPrep.status === "sem-nex" ? "A NEX deste título não está cumprida no histórico." : "Não foi possível montar a CEC.");
+      passo("cec", "ok", cecPrep.nova ? "gerada e guardada no histórico da NEX" : "já existia no histórico da NEX");
+    } catch (e) {
+      passo("cec", "erro", String((e && e.message) || e));
+      if (btn) btn.disabled = false;
+      falha("A CEC não foi gerada. O título não foi cancelado.");
+      return;
     }
-    await subir(docs.associacao, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "cancelamento-associacao", "a CND da associação");
-    await subir(docs.webro, ["BAIXA WEBRO", "PRINT WEBRO", "WEBRO", "COMPROVANTE BAIXA WEBRO"], "cancelamento-webro", "o print da baixa Webro");
-    await subir(docs.distrato, ["DISTRATO"], "cancelamento-distrato", "o distrato assinado");
+    passo("cecSienge", "rodando");
+    try {
+      if (cecPrep.nova) {
+        await window.nexUploadToSiengeUnit(client.customerId, client.saleId, cecPrep.pdfFile, window.CEC_TAGS_UNIDADE, cecPrep.ready, "cec");
+        passo("cecSienge", "ok");
+      } else passo("cecSienge", "ok", "já estava na unidade");
+    } catch (e) {
+      passo("cecSienge", "erro", String((e && e.message) || e));
+      if (btn) btn.disabled = false;
+      falha("A CEC não subiu para a unidade. O título não foi cancelado.");
+      return;
+    }
+  }
+  const subir = async function(id, arquivo, tags, contexto) {
+    if (!arquivo) return;
+    passo(id, "rodando");
+    await window.nexUploadToSiengeUnit(client.customerId, client.saleId, arquivo, tags, null, contexto);
+  };
+  let etapaAtual = "";
+  try {
+    etapaAtual = "distrato";
+    await subir("distrato", docs.distrato, ["DISTRATO"], "cancelamento-distrato");
+    if (docs.distrato) passo("distrato", "ok");
+    etapaAtual = "cnd";
+    if (docs.cnd && !cndEhCertidao) {
+      await subir("cnd", docs.cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "cancelamento-iptu");
+      await subir("cnd", docs.certidao, await window.tagCndPrefeitura(docs.certidao, classeCert), "cancelamento-cnd");
+    } else {
+      await subir("cnd", docs.cnd, await window.tagCndPrefeitura(docs.cnd, classeCnd), "cancelamento-cnd");
+    }
+    if (docs.cnd || docs.certidao) passo("cnd", "ok");
+    etapaAtual = "assoc";
+    await subir("assoc", docs.associacao, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "cancelamento-associacao");
+    if (docs.associacao) passo("assoc", "ok");
+    etapaAtual = "webro";
+    await subir("webro", docs.webro, ["BAIXA WEBRO", "PRINT WEBRO", "WEBRO", "COMPROVANTE BAIXA WEBRO"], "cancelamento-webro");
+    if (docs.webro) passo("webro", "ok", window._cancelWebroConf && window._cancelWebroConf.status === "ok" ? "print conferido" : (window._cancelWebroForcado ? "aceito pelo administrador principal" : ""));
   } catch (e) {
+    passo(etapaAtual, "erro", String((e && e.message) || e));
+    passo("cancelar", "erro", "não feito: corrija os anexos e envie de novo");
     if (btn) btn.disabled = false;
-    falha("Não foi possível gravar o documento na unidade. O título não foi cancelado. " + ((e && e.message) || e));
+    falha("Não foi possível gravar o documento na unidade. O título não foi cancelado.");
     return;
   }
-  if (aviso) { aviso.style.color = "#475569"; aviso.textContent = "Buscando o contrato de vendas…"; }
   let contract = null;
   try {
+    passo("cancelar", "rodando");
     if (!window.SiengeApiService || typeof SiengeApiService.findSalesContract !== "function") {
       throw new Error("A consulta de contrato não está disponível.");
     }
@@ -11379,48 +11439,15 @@ window.enviarCancelamentoContrato = async function() {
       contractNumber: client.contractNumber
     });
     if (!contract || contract.id == null) throw new Error("Não encontrei o contrato de vendas deste título.");
-    if (aviso) aviso.textContent = "Enviando o cancelamento…";
     await SiengeApiService.cancelSalesContract(contract.id, {
       date: data,
       reason: rot.codigo,
       subType: subtipo
     });
-    const subNome = (window.CANCEL_SUBTIPOS.find(function(s) { return s.codigo === subtipo; }) || {}).nome || subtipo;
-    const anexosTxt = [docs.distrato && "distrato assinado", docs.cnd && "CND", docs.associacao && "CND da associação", docs.webro && "print da baixa Webro"].filter(Boolean).join(", ");
-    const nexNota = dispensaDistrato ? " NEX cumprida: sem distrato assinado, porque a notificação constituiu o cliente em mora." : "";
-    const resumo = "Contrato " + contract.id + " cancelado no Sienge, subtipo " + subNome + " (" + subtipo + "), motivo " + rot.codigo + " (" + rot.texto + "), título " + client.saleId + " · " + (client.customerName || "") + (anexosTxt ? ". Documentos na unidade: " + anexosTxt : "") + nexNota;
-    window.cancelContratoRegistrar(client, "ok", resumo, { contractId: contract.id, reason: rot.codigo, reasonTexto: rot.texto, subType: subtipo, date: data, cnd: !!docs.cnd, associacao: !!docs.associacao, webro: !!docs.webro });
-    let avisoFollow = "";
-    if (window.FollowupCndApp && typeof FollowupCndApp.registrarDoDistrato === "function") {
-      try {
-        await FollowupCndApp.registrarDoDistrato({
-          client: client,
-          data: data,
-          contract: contract,
-          leitura: leituraCancel
-        });
-      } catch (errFollow) {
-        avisoFollow = " O follow-up da CND não gravou.";
-      }
-    }
-    // 30/12/2026: NEX cumprida, sem construção e menos de 10% pago (avaliação "pode seguir"): a CEC sai ao cliente.
-    if (avalOk && aval.nexCumprida && typeof window.cecAutomaticaAposCancelar === "function") {
-      if (aviso) { aviso.style.color = "#475569"; aviso.textContent = "Enviando a CEC ao cliente…"; }
-      try { await window.cecAutomaticaAposCancelar(client, { contrato: contract && (contract.number || contract.contractNumber) }); } catch (errCec) { console.warn("[CEC] após cancelar", errCec); if (window.showToast) window.showToast("Contrato cancelado, mas a CEC não saiu ao cliente: " + ((errCec && errCec.message) || errCec), "warning"); }
-    }
-    // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
-    if (window._cancelIptu && window.IptuCancelamento) {
-      window._cancelIptuJob = { client: client, contract: contract, data: data, iptu: window._cancelIptu, resumo: (aval && aval.resumo) || {}, estado: null };
-      const ok = await window.cancelamentoIptuExecutar("Contrato cancelado no Sienge." + avisoFollow);
-      if (!ok) return;
-      window.fecharCancelamentoContrato();
-      return;
-    }
-    if (window.showToast) window.showToast("Contrato cancelado no Sienge." + avisoFollow, avisoFollow ? "warning" : "success");
-    window.fecharCancelamentoContrato();
   } catch (e) {
     const msg = (e && e.message) ? String(e.message) : "Falha ao cancelar o contrato.";
-    falha(msg);
+    passo("cancelar", "erro", msg);
+    falha("Os documentos subiram na unidade, mas o contrato não foi cancelado. " + msg);
     window.cancelContratoRegistrar(client, "erro", "Falha ao cancelar o contrato do título " + client.saleId + " · " + (client.customerName || "") + ". " + msg, {
       contractId: contract && contract.id,
       reason: rot.codigo,
@@ -11428,7 +11455,65 @@ window.enviarCancelamentoContrato = async function() {
       date: data
     });
     if (btn) btn.disabled = false;
+    return;
   }
+  passo("cancelar", "ok", "contrato " + contract.id);
+  if (cancelBtnPop) cancelBtnPop.style.display = "none";
+  const subNome = (window.CANCEL_SUBTIPOS.find(function(s) { return s.codigo === subtipo; }) || {}).nome || subtipo;
+  const anexosTxt = [ehNex && "CEC", docs.distrato && "distrato assinado", docs.cnd && "CND", docs.associacao && "CND da associação", docs.webro && "print da baixa Webro"].filter(Boolean).join(", ");
+  const nexNota = ehNex ? " NEX cumprida: sem distrato assinado, porque a notificação constituiu o cliente em mora." : "";
+  const resumo = "Contrato " + contract.id + " cancelado no Sienge, subtipo " + subNome + " (" + subtipo + "), motivo " + rot.codigo + " (" + rot.texto + "), título " + client.saleId + " · " + (client.customerName || "") + (anexosTxt ? ". Documentos na unidade: " + anexosTxt : "") + nexNota;
+  window.cancelContratoRegistrar(client, "ok", resumo, { contractId: contract.id, reason: rot.codigo, reasonTexto: rot.texto, subType: subtipo, date: data, cnd: !!docs.cnd, associacao: !!docs.associacao, webro: !!docs.webro,
+    webroConferido: !!(window._cancelWebroConf && window._cancelWebroConf.status === "ok"), webroForcadoAdmPrincipal: !!window._cancelWebroForcado, cec: !!ehNex });
+  let avisoFollow = "";
+  if (window.FollowupCndApp && typeof FollowupCndApp.registrarDoDistrato === "function") {
+    try {
+      await FollowupCndApp.registrarDoDistrato({ client: client, data: data, contract: contract, leitura: leituraCancel });
+    } catch (errFollow) {
+      avisoFollow = " O follow-up da CND não gravou.";
+    }
+  }
+  if (ehNex) {
+    passo("aviso", "rodando");
+    try {
+      const r = await window.avisarDistratoInterno({ titulo: client.saleId, unidade: client.unitName, cliente: client.customerName, empreendimentoId: client.costCenterId, motivo: "nex" });
+      if (!r || r.desligado) passo("aviso", "aviso", "aviso desligado");
+      else if (r.jaEnviado) passo("aviso", "ok", "já tinha sido enviado");
+      else if (r.ok) passo("aviso", r.teams ? "ok" : "aviso", "e-mail para " + r.emailPara + (r.teams ? " · Teams enviado" : " · Teams: " + (r.teamsErro || "não enviado")));
+      else passo("aviso", "erro", r.emailErro || r.erro || "não saiu");
+    } catch (e) { passo("aviso", "erro", String((e && e.message) || e)); }
+    passo("email", "rodando");
+    try {
+      const em = await window.cecAutomaticaAposCancelar(client, { prep: cecPrep, semToast: true, contrato: contract && (contract.number || contract.contractNumber) });
+      if (em && em.status === "enviado") {
+        passo("email", "ok", "WeSend" + (em.whats ? " · e-mail e WhatsApp" : " · e-mail") + " · template " + em.template);
+        passo("wesend", "aviso", "sobem sozinhos na unidade quando o cliente receber ou abrir o e-mail");
+      } else {
+        passo("email", "erro", em && em.status === "sem-template" ? "Aprove e ligue o template de CEC na Central de comunicados." : ((em && em.erro) || "não saiu"));
+        passo("wesend", "aviso", "sem envio pela WeSend");
+      }
+    } catch (e) {
+      passo("email", "erro", String((e && e.message) || e));
+      passo("wesend", "aviso", "sem envio pela WeSend");
+    }
+  }
+  // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
+  if (window._cancelIptu && window.IptuCancelamento) {
+    window._cancelIptuJob = { client: client, contract: contract, data: data, iptu: window._cancelIptu, resumo: (aval && aval.resumo) || {}, estado: null };
+    const ok = await window.cancelamentoIptuExecutar("Contrato cancelado no Sienge." + avisoFollow);
+    if (!ok) return;
+  }
+  const falhas = passos.filter(function(x) { return x.estado === "erro"; }).length;
+  if (aviso) {
+    aviso.style.color = falhas || avisoFollow ? "#b91c1c" : "#105436";
+    aviso.textContent = (falhas ? "Contrato cancelado. " + falhas + " etapa(s) depois do cancelamento não saíram: veja acima." : "Contrato cancelado. Tudo certo.") + avisoFollow;
+  }
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = "Concluir";
+    btn.onclick = function() { window.fecharCancelamentoContrato(); };
+  }
+  if (window.showToast) window.showToast("Contrato cancelado no Sienge." + avisoFollow, falhas || avisoFollow ? "warning" : "success");
 };
 
 /* Cria (ou retoma) o título a pagar de IPTU do cancelamento. Falhou: a tela fica aberta com "Tentar de novo";
@@ -48169,10 +48254,11 @@ window.gerarDocumentoFisicoNEX = async function(customerId, saleId) {
    Avaliar cancelamento, a CEC sai sozinha (sem precisar clicar em Gerar CEC): gera e guarda a CEC no histórico da NEX,
    grava na unidade no Sienge (se ainda não havia CEC) e manda ao cliente pelo template de CEC aprovado e ligado
    (e-mail WeSend e WhatsApp). Falha aqui não desfaz o cancelamento: só avisa. */
-window.cecAutomaticaAposCancelar = async function(client, opts) {
+/* 30/12/2026: primeira metade (antes de cancelar): gera e guarda a CEC no histórico da NEX e devolve o PDF.
+   { status: "ok", pdfFile, ready, nova } | { status: "sem-dados" | "sem-nex" }. */
+window.cecPreparar = async function(client) {
     const customerId = client && client.customerId;
     const saleId = client && client.saleId;
-    const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
     if (!customerId || !saleId || typeof window.loadNexHistory !== "function") return { status: "sem-dados" };
     const existing = await window.loadNexHistory(customerId, saleId);
     const ready = window.nexCecReadyItem(existing);
@@ -48196,13 +48282,27 @@ window.cecAutomaticaAposCancelar = async function(client, opts) {
         await window.saveNexHistory(customerId, saleId, semCec.concat(cecRec));
     }
     const pdfFile = await window.nexHtmlToPdfFile(cecRec.html, "CEC.pdf");
-    if (nova) {
+    return { status: "ok", pdfFile, ready, nova };
+};
+window.CEC_TAGS_UNIDADE = ["CEC", "CARTA DE EFETIVACAO DE CANCELAMENTO", "COMUNICACAO DE EFETIVACAO DE CANCELAMENTO", "CARTA DE EFETIVAÇÃO DE CANCELAMENTO"];
+
+window.cecAutomaticaAposCancelar = async function(client, opts) {
+    const customerId = client && client.customerId;
+    const saleId = client && client.saleId;
+    const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
+    const prep = (opts && opts.prep) || await window.cecPreparar(client);
+    if (!prep || prep.status !== "ok") return prep || { status: "sem-dados" };
+    const pdfFile = prep.pdfFile;
+    if (prep.nova && !(opts && opts.prep)) {
         try {
-            await window.nexUploadToSiengeUnit(customerId, saleId, pdfFile,
-                ["CEC", "CARTA DE EFETIVACAO DE CANCELAMENTO", "COMUNICACAO DE EFETIVACAO DE CANCELAMENTO", "CARTA DE EFETIVAÇÃO DE CANCELAMENTO"], ready, "cec");
+            await window.nexUploadToSiengeUnit(customerId, saleId, pdfFile, window.CEC_TAGS_UNIDADE, prep.ready, "cec");
         } catch (e) {
             avisar("CEC gerada, mas não subiu para a unidade no Sienge: " + ((e && e.message) || e), "erro");
         }
+    }
+    if (opts && opts.semToast) {
+        if (!window.CentralEmailApp || typeof window.CentralEmailApp.enviarCec !== "function") return { status: "sem-central" };
+        return window.CentralEmailApp.enviarCec({ customerId, saleId, cartaFile: pdfFile, cliente: client, contrato: (opts && opts.contrato) || client.contractNumber || "" });
     }
     if (!window.CentralEmailApp || typeof window.CentralEmailApp.enviarCec !== "function") return { status: "sem-central" };
     const em = await window.CentralEmailApp.enviarCec({ customerId, saleId, cartaFile: pdfFile, cliente: client, contrato: (opts && opts.contrato) || client.contractNumber || "" });
@@ -53969,18 +54069,63 @@ window.suspenderConferirWebro = async function(file) {
   }
   st.webroConf = { status: "conferindo" };
   pintar();
+  const conf = await window.webroConferirPrint(file, { cc: st.cc, unit: st.unit, name: st.name, client: st.client });
+  if (seq !== window._suspWebroSeq) return;
+  st.webroConf = conf;
+  pintar();
+};
+
+/* 30/12/2026: confere o print da tela de Parcelas da Webro no servidor (suspensão e cancelamento).
+   Devolve { status: "ok", parcelas } | { status: "recusado"|"erro", motivos }. */
+window.webroConferirPrint = async function(file, o) {
+  o = o || {};
+  if (!file || !/^image\//.test(file.type || "")) return { status: "recusado", motivos: ["O anexo não é um print (imagem) da tela de Parcelas da Webro."] };
   try {
     const dataUrl = await new Promise(function(ok, falha) { const fr = new FileReader(); fr.onload = function() { ok(fr.result); }; fr.onerror = falha; fr.readAsDataURL(file); });
-    const cli = st.client || {};
+    const cli = o.client || {};
     const r = await fetch("/api/webro-print-conferir", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image_data: dataUrl, empreendimentoId: st.cc, unidade: st.unit, cliente: st.name, cpf: cli.cpfCnpj || cli.cpf || cli.customerCpf || "" }) });
+      body: JSON.stringify({ image_data: dataUrl, empreendimentoId: o.cc, unidade: o.unit, cliente: o.name, cpf: cli.cpfCnpj || cli.cpf || cli.customerCpf || "" }) });
     const d = await r.json().catch(function() { return {}; });
-    if (seq !== window._suspWebroSeq) return;
-    if (!r.ok || !d.ok) st.webroConf = { status: "erro", motivos: [d.error || "Não consegui conferir o print agora. Tente colar de novo."] };
-    else st.webroConf = d.valido ? { status: "ok", parcelas: d.parcelas } : { status: "recusado", motivos: d.motivos || [] };
+    if (!r.ok || !d.ok) return { status: "erro", motivos: [d.error || "Não consegui conferir o print agora. Tente anexar de novo."] };
+    return d.valido ? { status: "ok", parcelas: d.parcelas } : { status: "recusado", motivos: d.motivos || [] };
   } catch (e) {
-    st.webroConf = { status: "erro", motivos: ["Não consegui conferir o print agora: " + ((e && e.message) || e)] };
+    return { status: "erro", motivos: ["Não consegui conferir o print agora: " + ((e && e.message) || e)] };
   }
+};
+
+/* 30/12/2026 (Israel): Avaliar cancelamento com entrada/sinal na Webro: o print é conferido como na suspensão
+   (parcelas canceladas, unidade e cliente). Sem bater, só o ADMINISTRADOR PRINCIPAL aceita. */
+window.cancelamentoAoAnexarWebro = async function() {
+  const input = document.getElementById("cancel-webro-file");
+  const file = input && input.files && input.files[0];
+  const seq = (window._cancelWebroSeq = (window._cancelWebroSeq || 0) + 1);
+  window._cancelWebroForcado = false;
+  const pintar = function() {
+    if (seq !== window._cancelWebroSeq) return;
+    const el = document.getElementById("cancel-webro-conf");
+    const c = window._cancelWebroConf || {};
+    const adm = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+    const esc = window.suspenderEsc;
+    if (el) {
+      if (!file) el.innerHTML = "";
+      else if (c.status === "conferindo") el.innerHTML = "<p class=\"susp-conf-rodando\">Conferindo: parcelas canceladas, unidade e cliente…</p>";
+      else if (c.status === "ok") el.innerHTML = "<p class=\"susp-conf-ok\">Print conferido: " + (c.parcelas || 0) + " parcela(s) canceladas, unidade e cliente batem com o título.</p>";
+      else el.innerHTML = "<div class=\"susp-conf-erro\"><strong>Print não aceito.</strong><ul>" + (c.motivos || []).map(function(m) { return "<li>" + esc(m) + "</li>"; }).join("") + "</ul>" +
+        (adm ? "<label class=\"susp-conf-forcar\"><input type=\"checkbox\" id=\"cancel-webro-forcar\" onchange=\"window._cancelWebroForcado=this.checked;window.cancelamentoLiberarSeguir()\"> Aceitar mesmo assim (administrador principal)</label>"
+             : "<small>Anexe o print da tela de Parcelas da Webro com todas as parcelas canceladas. Outro tipo de anexo só o administrador principal aceita.</small>") + "</div>";
+    }
+    window.cancelamentoLiberarSeguir();
+  };
+  if (!file) { window._cancelWebroConf = null; return pintar(); }
+  window._cancelWebroConf = { status: "conferindo" };
+  pintar();
+  const aval = window._cancelAvaliacao || {};
+  const client = typeof window.cancelamentoAcharCliente === "function" ? window.cancelamentoAcharCliente(aval.customerId, aval.saleId) : null;
+  const ccRaw = client && client.costCenterId;
+  const cc = String(Array.isArray(ccRaw) ? (ccRaw[0] || "") : (ccRaw || "")).split(",")[0].trim();
+  const conf = await window.webroConferirPrint(file, { cc: cc, unit: client && (client.unitName || client.unitLabel), name: client && client.customerName, client: client });
+  if (seq !== window._cancelWebroSeq) return;
+  window._cancelWebroConf = conf;
   pintar();
 };
 
@@ -54097,6 +54242,39 @@ window.closeSuspenderContratoModal = function() {
   }
 };
 
+/* 30/12/2026: painel de etapas (barra + ✓/✕/!) usado na suspensão e no cancelamento. Entra antes de `ancora`.
+   Devolve passo(id, estado, det); estado: rodando | ok | aviso | erro. */
+window.passosAndamento = function(ancora, passos, boxId) {
+  const pintar = function() {
+    let box = document.getElementById(boxId);
+    if (!box && ancora && ancora.parentNode) {
+      box = document.createElement("div");
+      box.id = boxId;
+      box.className = "susp-passos";
+      ancora.parentNode.insertBefore(box, ancora);
+    }
+    if (!box) return;
+    const feitos = passos.filter(function(x) { return x.estado === "ok" || x.estado === "aviso"; }).length;
+    const pct = Math.round(feitos / passos.length * 100);
+    const temErro = passos.some(function(x) { return x.estado === "erro"; });
+    box.innerHTML = "<div class=\"susp-passos-barra" + (temErro ? " is-erro" : "") + "\"><i style=\"width:" + pct + "%\"></i></div>" +
+      "<ol>" + passos.map(function(x) {
+        const e = x.estado || "pendente";
+        const ico = e === "ok" ? "✓" : (e === "erro" ? "✕" : (e === "aviso" ? "!" : ""));
+        return "<li class=\"is-" + e + "\"><span class=\"susp-passo-ico\">" + ico + "</span><span>" + window.suspenderEsc(x.nome) + (x.det ? "<small>" + window.suspenderEsc(x.det) + "</small>" : "") + "</span></li>";
+      }).join("") + "</ol>";
+  };
+  const fn = function(id, estado, det) {
+    const x = passos.find(function(y) { return y.id === id; });
+    if (!x) return;
+    x.estado = estado; x.det = det || "";
+    pintar();
+  };
+  fn.pintar = pintar;
+  fn.passos = passos;
+  return fn;
+};
+
 window.confirmSuspenderContrato = async function() {
   const st = window._suspenderContrato || {};
   const customerId = st.customerId;
@@ -54171,31 +54349,7 @@ window.confirmSuspenderContrato = async function() {
   passos.push({ id: "cancelar", nome: "Cancelar o título no Sienge" });
   passos.push({ id: "aviso", nome: "Aviso interno (Teams e e-mail)" });
   if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarSuspensao === "function") passos.push({ id: "email", nome: "E-mail ao cliente com a carta" });
-  const pintarPassos = function() {
-    let box = document.getElementById("suspender-passos");
-    if (!box && status && status.parentNode) {
-      box = document.createElement("div");
-      box.id = "suspender-passos";
-      box.className = "susp-passos";
-      status.parentNode.insertBefore(box, status);
-    }
-    if (!box) return;
-    const feitos = passos.filter(function(x) { return x.estado === "ok" || x.estado === "aviso"; }).length;
-    const pct = Math.round(feitos / passos.length * 100);
-    const temErro = passos.some(function(x) { return x.estado === "erro"; });
-    box.innerHTML = "<div class=\"susp-passos-barra" + (temErro ? " is-erro" : "") + "\"><i style=\"width:" + pct + "%\"></i></div>" +
-      "<ol>" + passos.map(function(x) {
-        const e = x.estado || "pendente";
-        const ico = e === "ok" ? "✓" : (e === "erro" ? "✕" : (e === "aviso" ? "!" : ""));
-        return "<li class=\"is-" + e + "\"><span class=\"susp-passo-ico\">" + ico + "</span><span>" + window.suspenderEsc(x.nome) + (x.det ? "<small>" + window.suspenderEsc(x.det) + "</small>" : "") + "</span></li>";
-      }).join("") + "</ol>";
-  };
-  const passo = function(id, estado, det) {
-    const x = passos.find(function(y) { return y.id === id; });
-    if (!x) return;
-    x.estado = estado; x.det = det || "";
-    pintarPassos();
-  };
+  const passo = window.passosAndamento(status, passos, "suspender-passos");
   setStatus("");
   passo("carta", "rodando");
   let carta = null;
@@ -54390,7 +54544,7 @@ window.avisarDistratoInterno = async function(d) {
     if (token) headers["X-Integra-Token"] = token;
     const res = await fetch("/api/distrato-aviso", { method: "POST", headers, body: JSON.stringify({ acao: "enviar", dados: {
       titulo: String(d.titulo || ""), unidade: String(d.unidade || ""), cliente: String(d.cliente || ""),
-      empreendimentoId: String(d.empreendimentoId || ""), empreendimento: emp } }) });
+      empreendimentoId: String(d.empreendimentoId || ""), empreendimento: emp, motivo: d.motivo === "nex" ? "nex" : "suspensao" } }) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, erro: j.error || ("HTTP " + res.status) };
     return j;

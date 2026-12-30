@@ -320,7 +320,7 @@ const CentralEmailApp = {
   DICA_TAG: {
     todas: "Todas as tags da fila de cobrança, menos as que você marcar abaixo para tirar.",
     suspensao: "Não é uma tag da fila: o e-mail sai quando alguém clica em \"Efetivar suspensão\" no contrato, pela WeSend, com a carta de suspensão em PDF anexa.",
-    cec: "Não é uma tag da fila: o e-mail (e o WhatsApp, se marcado) sai quando alguém clica em \"Gerar CEC\" na ficha do cliente, pela WeSend, com a Comunicação de Efetivação de Cancelamento em PDF anexa.",
+    cec: "Não é uma tag da fila: o e-mail (e o WhatsApp, se marcado) sai quando alguém clica em \"Gerar CEC\" na ficha do cliente ou cancela o contrato no Sienge pelo Avaliar cancelamento (NEX cumprida, sem construção, até 10% pago), pela WeSend, com a Comunicação de Efetivação de Cancelamento em PDF anexa.",
     "-3": "Proposta aceita que já pode virar termo de confissão de dívida.",
     "-2": "Proposta de acordo feita, esperando o cliente pagar o sinal.",
     "-1": "Cliente já recebeu a NEX e o prazo dela terminou.",

@@ -83,3 +83,23 @@ test("reenvio do Teams: só o Teams sai de novo, o e-mail não repete", async ()
     assert.equal(mails, 0);
   } finally { if (antes == null) delete process.env.TEAMS_DISTRATOS_WEBHOOK; else process.env.TEAMS_DISTRATOS_WEBHOOK = antes; }
 });
+
+// 30/12/2026: cancelamento pela NEX usa o motivo "notificação extrajudicial"; a suspensão segue igual.
+test("motivo nex: assunto, Teams e e-mail falam de notificação extrajudicial", () => {
+  const core = require("../lib/aviso-distrato-core");
+  const d = core.normalizar({ empreendimentoId: "14100", empreendimento: "X", unidade: "B-1", titulo: "1", cliente: "C", motivo: "nex" });
+  assert.match(core.assunto(d, {}), /notificação extrajudicial/);
+  assert.match(core.textoTeams(d, new Date(), {}), /notificação extrajudicial/);
+  assert.match(core.htmlEmail(d, new Date(), {}), /notificação extrajudicial/);
+  assert.doesNotMatch(core.textoTeams(d, new Date(), {}), /cláusula suspensiva/);
+  // texto editado sem {{motivo}} também troca
+  const cfg = { textos: { teams: "Distrato realizado por cláusula suspensiva da {{unidade}}" } };
+  assert.match(core.textoTeams(d, new Date(), cfg), /notificação extrajudicial/);
+});
+test("sem motivo: continua cláusula suspensiva", () => {
+  const core = require("../lib/aviso-distrato-core");
+  const d = core.normalizar({ empreendimentoId: "14100", empreendimento: "X", unidade: "B-1", titulo: "1", cliente: "C" });
+  assert.equal(d.motivo, "suspensao");
+  assert.match(core.assunto(d, {}), /cláusula suspensiva/);
+  assert.match(core.htmlEmail(d, new Date(), {}), /Distrato por cláusula suspensiva/);
+});

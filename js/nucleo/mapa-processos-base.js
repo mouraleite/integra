@@ -976,7 +976,7 @@ window.MAPA_PROCESSOS_BASE = {
      "nome": "Gerar e enviar a CEC (comunicação de efetivação de cancelamento)",
      "objetivo": "Comunicar ao cliente o cancelamento do contrato depois do rito da NEX cumprido, guardando a carta na unidade e enviando com carimbo do tempo.",
      "gatilho": "manual",
-     "onde": "Ficha do cliente › NEX › Gerar CEC",
+     "onde": "Ficha do cliente › NEX › Gerar CEC, ou Avaliar cancelamento › Cancelar contrato (NEX cumprida, sem construção, até 10% pago: gera a CEC e grava na unidade antes de cancelar; depois avisa o Teams Comunicação Distratos e o e-mail interno com o motivo notificação extrajudicial e envia a CEC ao cliente pela WeSend e WhatsApp, com as etapas na tela; print da Webro conferido quando há entrada ou sinal na Webro)",
      "quem": "Operador de cobrança / back office",
      "etapas": [
       {

@@ -45,7 +45,7 @@ async function enviar(o) {
   const ja = await lerCfg(sb, chave);
   if (ja && ja.emailEm && (ja.teamsEm || ja.semTeams)) return { ok: true, jaEnviado: true };
   const agora = o.agora || new Date();
-  const reg = Object.assign({ titulo: d.titulo, unidade: d.unidade, empreendimentoId: d.empreendimentoId, por: o.por || "", em: new Date().toISOString() }, ja || {});
+  const reg = Object.assign({ titulo: d.titulo, unidade: d.unidade, empreendimentoId: d.empreendimentoId, motivo: d.motivo, por: o.por || "", em: new Date().toISOString() }, ja || {});
   // Guarda os dados do aviso para poder reenviar o Teams depois (ex.: webhook recusado).
   reg.cliente = reg.cliente || d.cliente; reg.empreendimento = reg.empreendimento || d.empreendimento;
   // Teams
