@@ -186,8 +186,11 @@ async function preparar(o) {
       const c = porId[est.filaUn[0]];
       try {
         // 30/12/2026: sem ?limit/offset (com eles o Sienge responde 405), igual ao Assistente de Anexos.
-        const a = await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments", o.fetch, Math.min(resta - 1500, 15000));
-        const la = lista(a);
+        // 30/12/2026: a lista de anexos da unidade respondeu 405 em todas as chamadas do servidor; ela não pode
+        // mais impedir a leitura dos anexos do contrato e do cliente.
+        const la = [];
+        try { la.push(...lista(await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments", o.fetch, Math.min(resta - 1500, 15000)))); }
+        catch (e1) { if (e1 && e1.status === 429) throw e1; const k1 = "unidade-" + String((e1 && (e1.status || e1.name)) || "erro"); dg.erros = dg.erros || {}; dg.erros[k1] = (dg.erros[k1] || 0) + 1; }
         // Anexos do próprio contrato de venda (onde o contrato subido à mão costuma ficar).
         try { la.push(...lista(await siengeGet("/sales-contracts/" + encodeURIComponent(c.id) + "/attachments", o.fetch, Math.min(resta - 1500, 15000)))); }
         catch (e2) { const k2 = "contrato-" + String((e2 && (e2.status || e2.name)) || "erro"); dg.erros = dg.erros || {}; dg.erros[k2] = (dg.erros[k2] || 0) + 1; }

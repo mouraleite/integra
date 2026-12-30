@@ -31,12 +31,15 @@ function cronAutorizado(req) {
 }
 
 async function pdfDoHtml(html) {
-  const puppeteer = require("puppeteer-core");
+  // 30/12/2026: puppeteer-core e @sparticuz/chromium são ESM nas versões atuais: require() dava ERR_REQUIRE_ESM.
+  // Caminhos literais para o empacotador da Vercel incluir os módulos na função.
+  const padrao = (m) => (m && m.default) || m;
+  const puppeteer = padrao(await import("puppeteer-core"));
   let b;
   if (process.env.DIAG_CHROME_PATH) {
     b = await puppeteer.launch({ executablePath: process.env.DIAG_CHROME_PATH, headless: true, args: ["--no-sandbox"] });
   } else {
-    const chromium = require("@sparticuz/chromium");
+    const chromium = padrao(await import("@sparticuz/chromium"));
     for (const f of FONTES) { try { await chromium.font(f); } catch (e) {} }
     b = await puppeteer.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
   }
