@@ -60,15 +60,18 @@
       const SC = window.ScoreCliente; if (!SC) { box.textContent = "Recarregue a página."; return; }
       const P = SC.PESOS, ed = this.podeEditar(), cad = this.cfg.pesos || {};
       box.innerHTML = `
-        <p class="hon-internos-intro">Score do cliente na ficha (de 0 a 1000): todo cliente começa no ponto de partida e ganha pontos pelos lotes (com teto) e pela pontualidade (percentual do valor pago em dia) e perde pelos atrasos, que pesam menos quanto mais antigos. Compra à vista dobra os pontos do lote e conta 100% de pontualidade. Faixas: 800+ Excelente · 650 a 799 Bom · 450 a 649 Regular · 300 a 449 Atenção · abaixo de 300 Risco alto. Deixe o campo vazio para usar o padrão.</p>
-        <section class="alcada-card hon-internos-card">
-          <table style="width:100%;border-collapse:collapse;font-size:.9rem">
-            <thead><tr style="text-align:left;color:#64748b"><th style="padding:8px">O que conta</th><th style="padding:8px">Padrão</th><th style="padding:8px">Pontos usados</th></tr></thead>
-            <tbody>${CAMPOS.map(([k, t]) => `<tr style="border-top:1px solid #e5e7eb">
-              <td style="padding:8px">${esc(t)}</td><td style="padding:8px">${P[k] > 0 && k !== "base" ? "+" : ""}${P[k]}</td>
-              <td style="padding:8px"><input type="number" step="${DEC.includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
+        <div class="rg-head"><div><h3 class="rg-titulo"><i data-lucide="gauge"></i> Score do cliente</h3>
+          <p class="rg-desc">Pontos do score da ficha (0 a 1000). Deixe vazio para usar o padrão.</p></div></div>
+        <div class="rg-faixas"><span class="is-exc">800+ Excelente</span><span class="is-bom">650 a 799 Bom</span><span class="is-reg">450 a 649 Regular</span><span class="is-ate">300 a 449 Atenção</span><span class="is-ris">abaixo de 300 Risco alto</span></div>
+        <details class="rg-dica"><summary><i data-lucide="info"></i> Como o score é calculado</summary><div>Todo cliente começa no ponto de partida e ganha pontos pelos lotes (com teto) e pela pontualidade (percentual do valor pago em dia) e perde pelos atrasos, que pesam menos quanto mais antigos. Compra à vista dobra os pontos do lote e conta 100% de pontualidade.</div></details>
+        <section class="rg-card rg-tabela-wrap">
+          <table class="cc-table rg-tabela">
+            <thead><tr><th>O que conta</th><th class="is-center">Padrão</th><th class="is-center">Pontos usados</th></tr></thead>
+            <tbody>${CAMPOS.map(([k, t]) => `<tr>
+              <td>${esc(t)}</td><td class="is-center">${P[k] > 0 && k !== "base" ? "+" : ""}${P[k]}</td>
+              <td class="is-center"><input type="number" step="${DEC.includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
           </table>
-          ${ed ? `<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-primary btn-sm" id="score-config-salvar">Salvar</button></div>` : ""}
+          ${ed ? `<div class="rg-rodape" style="padding:10px 14px;justify-content:flex-end"><button type="button" class="btn btn-primary btn-sm" id="score-config-salvar">Salvar</button></div>` : ""}
         </section>
         <p id="score-config-status" class="hon-internos-status">${this.cfg.em ? "Salvo" + (this.cfg.por ? " por " + esc(this.cfg.por) : "") + " em " + new Date(this.cfg.em).toLocaleString("pt-BR") + "." : "Usando os pesos padrão."}</p>`;
       const b = document.getElementById("score-config-salvar");

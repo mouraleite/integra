@@ -430,11 +430,10 @@
     if (!root) return;
     const cfg = loadConfig();
     root.innerHTML =
-      '<div class="alcada-head">' +
-        "<div>" +
-          "<h3><i data-lucide=\"badge-percent\"></i> Alçada para Distrato</h3>" +
-        "</div>" +
-      "</div>" +
+      '<div class="rg-head"><div>' +
+          "<h3 class=\"rg-titulo\"><i data-lucide=\"file-minus\"></i> Alçada para distrato</h3>" +
+          "<p class=\"rg-desc\">Faixa de devolução e parcelas por situação da obra. Faixa zerada: só vale a Lei do Distrato. Salva sozinho.</p>" +
+      "</div></div>" +
       '<div class="alcada-zero-bar">' +
         '<div class="alcada-zero-copy">' +
           "<strong>Faixas por status da obra / TVO</strong>" +

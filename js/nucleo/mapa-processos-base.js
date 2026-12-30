@@ -2106,7 +2106,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Fila, Férias e ausências, Regras de Negociação e Cartão de crédito."
+       "texto": "Régua, Operadores (carteira por cidade e fila diária), Férias e ausências, Regras de acordo, Alçadas, Cartão de crédito, Honorários e cessão e Score."
       },
       {
        "tipo": "operador",

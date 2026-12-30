@@ -294,17 +294,18 @@ const EscalaHomeOffice = {
     const kpi = (ico, n, rot, sub) => `<div class="aus-kpi"><span>${ico}</span><div><b>${n}</b><small>${rot}</small>${sub ? `<em>${sub}</em>` : ""}</div></div>`;
     const aba = (id, rot) => `<button type="button" class="aus-aba ${this.filtro === id ? "is-on" : ""}" onclick="EscalaHomeOffice.filtro='${id}';EscalaHomeOffice.render()">${rot}</button>`;
     root.innerHTML = `<div class="aus-page">
-      <p class="aus-intro">Cadastre as férias e ausências do time. Fica visível na Home e no calendário abaixo, para planejar a cobertura.</p>
+      <div class="rg-head"><div><h3 class="rg-titulo"><i data-lucide="calendar-x"></i> Férias e ausências</h3>
+        <p class="rg-desc">Férias e ausências do time. Aparecem na Home e no calendário abaixo, para planejar a cobertura.</p></div></div>
       <div class="aus-kpis">
         ${kpi("🚪", agora.length, "Fora hoje", agora.map((f) => f.nome.split(/\s+/)[0]).join(", "))}
         ${kpi("📆", prox30.length, "Nos próximos 30 dias", "")}
         ${kpi("🏖️", diasFerias, "Dias de férias em " + ano, feriasAno.length + " período" + (feriasAno.length === 1 ? "" : "s"))}
       </div>
-      <div class="card aus-card"><h4>➕ Nova ausência</h4>${this.formHtml()}</div>
-      <div class="card aus-card"><h4>🗓️ Próximas semanas</h4>${this.calendarioHtml(hoje)}</div>
-      <div class="card aus-card">
-        <div class="aus-card-hd"><h4>📋 Ausências</h4><div class="aus-abas">${aba("proximas", "Atuais e próximas")}${aba("passadas", "Encerradas")}${aba("todas", "Todas")}</div></div>
-        <div class="cc-scroll"><table class="cc-table aus-tabela">
+      <div class="rg-card"><div class="rg-card-h"><h4 class="rg-card-t"><i data-lucide="plus"></i> Nova ausência</h4></div><div class="rg-card-b">${this.formHtml()}</div></div>
+      <div class="rg-card"><div class="rg-card-h"><h4 class="rg-card-t"><i data-lucide="calendar-days"></i> Próximas semanas</h4></div><div class="rg-card-b">${this.calendarioHtml(hoje)}</div></div>
+      <div class="rg-card">
+        <div class="rg-card-h"><h4 class="rg-card-t"><i data-lucide="list"></i> Ausências</h4><div class="aus-abas">${aba("proximas", "Atuais e próximas")}${aba("passadas", "Encerradas")}${aba("todas", "Todas")}</div></div>
+        <div class="cc-scroll rg-card-b" style="padding:0"><table class="cc-table aus-tabela">
           <thead><tr><th>Pessoa</th><th>Motivo</th><th>Período</th><th class="is-right">Duração</th><th>Situação</th><th>Observação</th><th></th></tr></thead>
           <tbody>${linhas || `<tr><td colspan="7" class="aus-vazio">Nenhuma ausência ${this.filtro === "passadas" ? "encerrada" : "lançada"}.</td></tr>`}</tbody>
         </table></div>

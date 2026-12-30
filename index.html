@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=79ab9b49d4">
+  <link rel="stylesheet" href="css/style.css?v=21030f59ae">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1881,7 +1881,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.3237 &nbsp;&middot;&nbsp; 30/12/2026
+            v1.0.3238 &nbsp;&middot;&nbsp; 30/12/2026
           </span>
         </div>
       </div>
@@ -6958,44 +6958,40 @@ FINANCEIRO = NOTAS PAGAS</p>
         <div class="crm-card" style="margin-top: 1.5rem;">
           <div class="skill-card-bordered" style="margin-top: 1.5rem; padding: 0; background: #fff;">
             <!-- Header de Abas -->
-            <!-- 18/12/2026: abas agrupadas por assunto (Operação, Negociação, Valores e score) -->
+            <!-- 30/12/2026: 8 abas numa barra só (Operação, Negociação, Valores); abas com mais de um assunto têm sub-abas. -->
             <div class="ml-tabs rg-menu" id="regras-tabs-menu" role="tablist">
-              <div class="rg-grupo"><span class="rg-rot">Operação</span><div class="rg-abas">
-                <button type="button" role="tab" class="ml-tab is-active" onclick="switchRegrasTab('regra-regua')" id="btn-regra-regua" aria-selected="true"><i data-lucide="calendar-clock"></i> Régua de Cobrança</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-atribuicao')" id="btn-regra-atribuicao"><i data-lucide="users"></i> Atribuição de Operadores</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-fila')" id="btn-regra-fila"><i data-lucide="list-todo"></i> Fila de Cobrança</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
-              </div></div>
-              <div class="rg-grupo"><span class="rg-rot">Negociação</span><div class="rg-abas">
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-negociacao')" id="btn-regra-negociacao"><i data-lucide="handshake"></i> Regras de Negociação</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-cartao')" id="btn-regra-cartao"><i data-lucide="credit-card"></i> Cartão de Crédito</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada')" id="btn-regra-alcada"><i data-lucide="badge-percent"></i> Alçada para Desconto</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada-distrato')" id="btn-regra-alcada-distrato"><i data-lucide="file-minus"></i> Alçada para Distrato</button>
-              </div></div>
-              <div class="rg-grupo"><span class="rg-rot">Valores e score</span><div class="rg-abas">
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-honorarios-internos')" id="btn-regra-honorarios-internos"><i data-lucide="coins"></i> Honorários internos</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-taxa-cessao')" id="btn-regra-taxa-cessao"><i data-lucide="repeat"></i> Taxa de cessão</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-score-cliente')" id="btn-regra-score-cliente"><i data-lucide="gauge"></i> Score do cliente</button>
-              </div></div>
+              <span class="rg-rot">Operação</span>
+              <button type="button" role="tab" class="ml-tab is-active" onclick="switchRegrasTab('regra-regua')" id="btn-regra-regua" aria-selected="true"><i data-lucide="calendar-clock"></i> Régua de cobrança</button>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('grp-operadores')" id="btn-grp-operadores"><i data-lucide="users"></i> Operadores</button>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
+              <span class="rg-sep" aria-hidden="true"></span>
+              <span class="rg-rot">Negociação</span>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-negociacao')" id="btn-regra-negociacao"><i data-lucide="handshake"></i> Regras de acordo</button>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('grp-alcadas')" id="btn-grp-alcadas"><i data-lucide="badge-percent"></i> Alçadas</button>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-cartao')" id="btn-regra-cartao"><i data-lucide="credit-card"></i> Cartão de crédito</button>
+              <span class="rg-sep" aria-hidden="true"></span>
+              <span class="rg-rot">Valores</span>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('grp-valores')" id="btn-grp-valores"><i data-lucide="coins"></i> Honorários e cessão</button>
+              <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-score-cliente')" id="btn-regra-score-cliente"><i data-lucide="gauge"></i> Score do cliente</button>
             </div>
             
             <!-- Conteúdos -->
             <div class="skill-tabs-content" style="padding: 16px 4px 8px; background: transparent; border: 0;">
+              <div id="regras-subabas" class="rg-subabas" role="tablist" hidden></div>
               
               <!-- ABA 1: Régua -->
               <div id="content-regra-regua" class="regra-tab-content">
-                <h3 style="font-size: 1.1rem; color: #1e293b; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
-                  <i data-lucide="calendar-clock" style="color: var(--color-primary);"></i> Parâmetros Gerais da Régua de Cobrança
-                </h3>
-              <div style="display: flex; justify-content: flex-end; margin-bottom: 10px; gap: 10px;">
-                <button class="btn btn-outline btn-sm" onclick="window.openTimelineListModal()">
-                  <i data-lucide="edit" style="width: 14px; height: 14px;"></i> Editar Pontos
-                </button>
-                <button class="btn btn-outline btn-sm" onclick="window.adicionarTimelineNode()">
-                  <i data-lucide="plus" style="width: 14px; height: 14px;"></i> Adicionar Ponto
-                </button>
-              </div>
-              <div style="margin-bottom: 15px; position: relative; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.06);">
+                <div class="rg-head">
+                  <div>
+                    <h3 class="rg-titulo"><i data-lucide="calendar-clock"></i> Régua de cobrança</h3>
+                    <p class="rg-desc">Os pontos da régua, em dias de atraso. Clique num ponto para ver o que acontece nele.</p>
+                  </div>
+                  <div class="rg-acoes">
+                    <button class="btn btn-outline btn-sm" onclick="window.openTimelineListModal()"><i data-lucide="edit"></i> Editar pontos</button>
+                    <button class="btn btn-outline btn-sm" onclick="window.adicionarTimelineNode()"><i data-lucide="plus"></i> Adicionar ponto</button>
+                  </div>
+                </div>
+              <div class="rg-card rg-card-regua">
                 <div id="interactive-timeline-container" style="display: flex; align-items: center; justify-content: space-between; position: relative; padding: 20px 0; background: #ffffff; border-radius: 12px;">
                   <div style="position: absolute; top: 50%; left: 0; right: 0; height: 4px; background: #cbd5e1; z-index: 0; transform: translateY(-50%); border-radius: 2px;"></div>
                 </div>
@@ -7005,22 +7001,24 @@ FINANCEIRO = NOTAS PAGAS</p>
 
               <!-- ABA 4: Negociação -->
               <div id="content-regra-negociacao" class="regra-tab-content" style="display: none;">
-                <h3 style="font-size: 1.1rem; color: #1e293b; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
-                  <i data-lucide="handshake" style="color: var(--color-primary);"></i> Regras de Renegociação
-                </h3>
-                <p style="font-size: 0.85rem; color: #64748b; margin-top: 0; margin-bottom: 15px;">Defina quem pode usar cada tipo de acordo e os limites de entrada e de parcelas.</p>
-
-                <div class="negociacao-bloco" style="margin-bottom: 25px; border: 1px solid #004E33; border-radius: 8px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,78,51,0.08);">
-                  <div style="background: #004E33; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
-                    <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-                      <i data-lucide="timer" style="width: 18px; color: #ffffff;"></i> Carência após acordo quebrado
+                <div class="rg-head">
+                  <div>
+                    <h3 class="rg-titulo"><i data-lucide="handshake"></i> Regras de acordo</h3>
+                    <p class="rg-desc">Quem pode usar cada tipo de acordo e os limites de entrada e de parcelas.</p>
+                  </div>
+                </div>
+                <div class="rg-grade2">
+                <div class="negociacao-bloco rg-card">
+                  <div class="rg-card-h">
+                    <h4 class="rg-card-t">
+                      <i data-lucide="timer"></i> Carência após acordo quebrado
                     </h4>
                     <button type="button" onclick="window.openRenegotiationBlockModal()" style="background: #F48128; color: white; border: none; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 0.8rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(244,129,40,0.3);">
                       <i data-lucide="settings-2" style="width: 14px; height: 14px;"></i> Configurar prazo
                     </button>
                   </div>
-                  <div style="padding: 15px 20px;">
-                    <p style="margin: 0; font-size: 0.85rem; color: #475569; line-height: 1.5;">
+                  <div class="rg-card-b">
+                    <p class="rg-regra">
                       Cliente que quebrou o último acordo não pode fazer outro antes de
                       <strong id="reneg-block-months-summary" style="color: #004E33;">24 meses</strong>
                       da data desse acordo.
@@ -7028,74 +7026,82 @@ FINANCEIRO = NOTAS PAGAS</p>
                   </div>
                 </div>
 
-                <div class="negociacao-bloco" style="margin-bottom: 25px; border: 1px solid #004E33; border-radius: 8px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,78,51,0.08);">
-                  <div style="background: #004E33; padding: 12px 20px;">
-                    <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #ffffff;">Acordo — diluir</h4>
+                <div class="negociacao-bloco rg-card">
+                  <div class="rg-card-h">
+                    <h4 class="rg-card-t">Acordo — diluir</h4>
                   </div>
-                  <div style="padding: 15px 20px;">
-                    <p style="margin: 0 0 12px; font-size: 0.85rem; color: #475569; line-height: 1.5;">Só para cliente sem nenhum acordo anterior, que já pagou mais do percentual abaixo e cujo PMP é menor ou igual ao limite. A entrada fica entre o mínimo e o máximo.</p>
-                    <div style="display: flex; flex-wrap: wrap; gap: 14px;">
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="diluir.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">PMP até<input data-mod="diluir.pmpMax" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"> dias</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="diluir.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;" title="Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).">e no mínimo R$<input data-mod="diluir.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10" style="margin-top: 4px; width: 110px;"></label>
+                  <div class="rg-card-b">
+                    <p class="rg-regra">Só para cliente sem nenhum acordo anterior, que já pagou mais do percentual abaixo e cujo PMP é menor ou igual ao limite. A entrada fica entre o mínimo e o máximo.</p>
+                    <div class="rg-campos">
+                      <label class="rg-campo"><span class="rg-campo-r">Pago mais de</span><span class="rg-un"><input data-mod="diluir.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1"><em>%</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">PMP até</span><span class="rg-un"><input data-mod="diluir.pmpMax" class="form-control mod-regra-input" type="number" min="0" step="1"><em>dias</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">Entrada mínima</span><span class="rg-un"><input data-mod="diluir.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1"><em>%</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">e no mínimo R$</span><span class="rg-un"><input data-mod="diluir.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10"></span><small>Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).</small></label>
                     </div>
                   </div>
                 </div>
 
-                <div class="negociacao-bloco" style="margin-bottom: 25px; border: 1px solid #004E33; border-radius: 8px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,78,51,0.08);">
-                  <div style="background: #004E33; padding: 12px 20px;">
-                    <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #ffffff;">Acordo — deslocar</h4>
+                <div class="negociacao-bloco rg-card">
+                  <div class="rg-card-h">
+                    <h4 class="rg-card-t">Acordo — deslocar</h4>
                   </div>
-                  <div style="padding: 15px 20px;">
-                    <p style="margin: 0 0 12px; font-size: 0.85rem; color: #475569; line-height: 1.5;">Cliente que pagou mais do percentual abaixo e fez no máximo a quantidade de acordos indicada. Além do diluir, ele também pode deslocar. A entrada fica entre o mínimo e o máximo. O saldo depois da entrada é dividido de modo que cada parcela fique até o percentual da parcela atual.</p>
-                    <div style="display: flex; flex-wrap: wrap; gap: 14px;">
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="deslocar.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Acordos no máximo<input data-mod="deslocar.maxAcordos" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"></label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="deslocar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;" title="Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).">e no mínimo R$<input data-mod="deslocar.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10" style="margin-top: 4px; width: 110px;"></label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Parcela até<input data-mod="deslocar.tetoParcelaPct" class="form-control mod-regra-input" type="number" min="1" step="1" style="margin-top: 4px; width: 110px;"> % da atual</label>
+                  <div class="rg-card-b">
+                    <p class="rg-regra">Cliente que pagou mais do percentual abaixo e fez no máximo a quantidade de acordos indicada. Além do diluir, ele também pode deslocar. A entrada fica entre o mínimo e o máximo. O saldo depois da entrada é dividido de modo que cada parcela fique até o percentual da parcela atual.</p>
+                    <div class="rg-campos">
+                      <label class="rg-campo"><span class="rg-campo-r">Pago mais de</span><span class="rg-un"><input data-mod="deslocar.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1"><em>%</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">Acordos no máximo</span><span class="rg-un"><input data-mod="deslocar.maxAcordos" class="form-control mod-regra-input" type="number" min="0" step="1"></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">Entrada mínima</span><span class="rg-un"><input data-mod="deslocar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1"><em>%</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">e no mínimo R$</span><span class="rg-un"><input data-mod="deslocar.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10"></span><small>Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).</small></label>
+                      <label class="rg-campo"><span class="rg-campo-r">Parcela até</span><span class="rg-un"><input data-mod="deslocar.tetoParcelaPct" class="form-control mod-regra-input" type="number" min="1" step="1"><em>% da atual</em></span></label>
                     </div>
                   </div>
                 </div>
 
-                <div class="negociacao-bloco" style="margin-bottom: 25px; border: 1px solid #004E33; border-radius: 8px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,78,51,0.08);">
-                  <div style="background: #004E33; padding: 12px 20px;">
-                    <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #ffffff;">Acordo — somar</h4>
+                <div class="negociacao-bloco rg-card">
+                  <div class="rg-card-h">
+                    <h4 class="rg-card-t">Acordo — somar</h4>
                   </div>
-                  <div style="padding: 15px 20px;">
-                    <p style="margin: 0 0 12px; font-size: 0.85rem; color: #475569; line-height: 1.5;">Para cliente que pagou menos do percentual abaixo do contrato. A entrada mínima é obrigatória e a dívida é somada em até a quantidade de parcelas mensais.</p>
-                    <div style="display: flex; flex-wrap: wrap; gap: 14px;">
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago menos de<input data-mod="somar.pctPagoMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="somar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;" title="Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).">e no mínimo R$<input data-mod="somar.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10" style="margin-top: 4px; width: 110px;"></label>
-                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Até<input data-mod="somar.maxParcelas" class="form-control mod-regra-input" type="number" min="1" step="1" style="margin-top: 4px; width: 110px;"> parcelas</label>
+                  <div class="rg-card-b">
+                    <p class="rg-regra">Para cliente que pagou menos do percentual abaixo do contrato. A entrada mínima é obrigatória e a dívida é somada em até a quantidade de parcelas mensais.</p>
+                    <div class="rg-campos">
+                      <label class="rg-campo"><span class="rg-campo-r">Pago menos de</span><span class="rg-un"><input data-mod="somar.pctPagoMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1"><em>%</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">Entrada mínima</span><span class="rg-un"><input data-mod="somar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1"><em>%</em></span></label>
+                      <label class="rg-campo"><span class="rg-campo-r">e no mínimo R$</span><span class="rg-un"><input data-mod="somar.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10"></span><small>Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).</small></label>
+                      <label class="rg-campo"><span class="rg-campo-r">Até</span><span class="rg-un"><input data-mod="somar.maxParcelas" class="form-control mod-regra-input" type="number" min="1" step="1"><em>parcelas</em></span></label>
                     </div>
                   </div>
+                </div>
                 </div>
 
               </div>
 
               <!-- ABA 5: Atribuição -->
               <div id="content-regra-atribuicao" class="regra-tab-content" style="display: none;">
-                <h3 style="font-size: 1.1rem; color: #1e293b; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
-                  <i data-lucide="map-pin" style="color: var(--color-primary);"></i> Atribuição por Cidades
-                </h3>
-                <p style="font-size: 0.85rem; color: #64748b; margin-top: 0; margin-bottom: 12px;">Atribua e gerencie os operadores responsáveis por cada cidade da sua carteira.</p>
-                <div style="margin-bottom: 15px; padding: 12px 14px; background: #f3f8f5; border: 1px solid #bfdccb; border-radius: 8px; font-size: 0.82rem; color: #105436; line-height: 1.45;">
-                  <strong>Apoio Jurídico (Interno):</strong> acordo judicial quebrado (parcela SA, A1, A2… e passagem pelo jurídico) fica com a <strong>Lucelia</strong>, grupo <em>Acordo Judicial Quebrado</em>. No <strong>31º dia</strong> o grupo passa a <em>Reenviar para Jurídico</em> e o e-mail sai. Em 23/11/2026 o e-mail também sai para quem está com 41 dias. Depois do e-mail, como o Sienge não está sub judice, a tag fica <em>Acordo Judicial - Alterar p/ Sub judice Sienge</em>. Sem acordo (pagou tudo e voltou a atrasar): Lucelia nos primeiros <strong>90 dias</strong> com tag <em>Recente Jurídico</em>; de 90 a 180 dias volta para o operador da carteira, ainda com a mesma tag; depois de 180 dias a tag some da fila, mas a ficha mantém o alerta de passagem pelo jurídico.
+                <div class="rg-head">
+                  <div>
+                    <h3 class="rg-titulo"><i data-lucide="map-pin"></i> Carteira por cidade</h3>
+                    <p class="rg-desc">O operador responsável por cada cidade da carteira.</p>
+                  </div>
+                  <div class="rg-acoes">
+                    <button class="btn btn-outline btn-sm" onclick="window.refreshCityRulesFromSienge()"><i data-lucide="refresh-cw"></i> Atualizar cidades do Sienge</button>
+                  </div>
                 </div>
-              <div class="table-container" style="max-height: 450px; overflow-y: auto;">
-                <table class="custom-table" style="font-size: 0.85rem; border: none; border-bottom: 0;">
+                <details class="rg-dica">
+                  <summary><i data-lucide="info"></i> Como funciona o Apoio Jurídico (interno)</summary>
+                  <div> acordo judicial quebrado (parcela SA, A1, A2… e passagem pelo jurídico) fica com a <strong>Lucelia</strong>, grupo <em>Acordo Judicial Quebrado</em>. No <strong>31º dia</strong> o grupo passa a <em>Reenviar para Jurídico</em> e o e-mail sai. Em 23/11/2026 o e-mail também sai para quem está com 41 dias. Depois do e-mail, como o Sienge não está sub judice, a tag fica <em>Acordo Judicial - Alterar p/ Sub judice Sienge</em>. Sem acordo (pagou tudo e voltou a atrasar): Lucelia nos primeiros <strong>90 dias</strong> com tag <em>Recente Jurídico</em>; de 90 a 180 dias volta para o operador da carteira, ainda com a mesma tag; depois de 180 dias a tag some da fila, mas a ficha mantém o alerta de passagem pelo jurídico.
+                  </div>
+                </details>
+              <div class="rg-card rg-tabela-wrap">
+                <table class="cc-table rg-tabela">
                   <thead>
                     <tr>
-                      <th style="position: sticky; top: 0; z-index: 10; background: #004E33; color: white;">Cidade</th>
-                      <th style="position: sticky; top: 0; z-index: 10; background: #004E33; color: white; text-align: center;">Contratos até 30 dias</th>
-                      <th style="position: sticky; top: 0; z-index: 10; background: #004E33; color: white; text-align: center;">Acima 30 Dias</th>
-                      <th style="position: sticky; top: 0; z-index: 10; background: #004E33; color: white; text-align: center;">Sub judice</th>
-                      <th style="position: sticky; top: 0; z-index: 10; background: #004E33; color: white; text-align: center;">Total Título</th>
-                      <th style="position: sticky; top: 0; z-index: 10; background: #004E33; color: white;">Total em Atraso</th>
-                      <th style="width: 250px; position: sticky; top: 0; z-index: 10; background: #004E33; color: white;">Operador Responsável</th>
+                      <th>Cidade</th>
+                      <th class="is-center">Contratos até 30 dias</th>
+                      <th class="is-center">Acima 30 Dias</th>
+                      <th class="is-center">Sub judice</th>
+                      <th class="is-center">Total Título</th>
+                      <th>Total em Atraso</th>
+                      <th>Operador Responsável</th>
                     </tr>
                   </thead>
                   <tbody id="rules-config-table-body">
@@ -7104,16 +7110,12 @@ FINANCEIRO = NOTAS PAGAS</p>
                 </table>
               </div>
               
-              <div id="operator-assignment-summary" style="margin-top: 15px; font-size: 0.85rem; padding: 12px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; gap: 15px;">
-                <!-- Preenchido via Javascript -->
-              </div>
-
-              <div style="display: flex; gap: 10px; margin-top: 20px;">
-                <button class="btn btn-secondary" onclick="window.refreshCityRulesFromSienge()" style="flex: 1;">
-                  <i data-lucide="refresh-cw" style="width: 16px;"></i> Atualizar Cidades do Sienge
-                </button>
-                <button class="btn btn-primary" id="btn-save-rules-config" onclick="saveRulesConfig()" style="flex: 2;">
-                  <i data-lucide="save" style="width: 16px;"></i> Salvar Configurações de Regras
+              <div class="rg-rodape">
+                <div id="operator-assignment-summary" class="rg-resumo">
+                  <!-- Preenchido via Javascript -->
+                </div>
+                <button class="btn btn-primary" id="btn-save-rules-config" onclick="saveRulesConfig()">
+                  <i data-lucide="save"></i> Salvar
                 </button>
               </div>
 
@@ -7121,18 +7123,20 @@ FINANCEIRO = NOTAS PAGAS</p>
 
               <!-- ABA 6: Fila de Cobrança -->
               <div id="content-regra-fila" class="regra-tab-content" style="display: none;">
-                <h3 style="font-size: 1.1rem; color: #1e293b; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
-                  <i data-lucide="list-todo" style="color: var(--color-primary);"></i> Priorização de Fila de Cobrança
-                </h3>
-                <p style="font-size: 0.85rem; color: #64748b; margin-top: 0; margin-bottom: 15px;">Configure a distribuição da geração diária da fila de cobrança para cada operador.</p>
+                <div class="rg-head">
+                  <div>
+                    <h3 class="rg-titulo"><i data-lucide="list-todo"></i> Fila diária</h3>
+                    <p class="rg-desc">Quantos clientes cada operador recebe por dia e como a fila do dia é dividida entre as tags. Salva sozinho.</p>
+                  </div>
+                </div>
                 
                 <!-- BLOCO CONFIGURAÇÃO DO OPERADOR -->
-                <div class="negociacao-bloco" style="margin-bottom: 25px; border: 1px solid #004E33; border-radius: 8px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,78,51,0.08);">
-                  <div style="background: #004E33; padding: 12px 20px; border-bottom: 1px solid #004E33; display: flex; justify-content: space-between; align-items: center;">
-                    <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 8px;"><i data-lucide="user-cog" style="width: 18px; color: #ffffff;"></i> Configuração do Operador</h4>
+                <div class="negociacao-bloco rg-card">
+                  <div class="rg-card-h">
+                    <h4 class="rg-card-t"><i data-lucide="user-cog"></i> Operador</h4>
                   </div>
-                  <div style="padding: 20px;">
-                    <div style="display: flex; gap: 20px; align-items: flex-start;">
+                  <div class="rg-card-b">
+                    <div class="rg-fila-op">
                       <div style="flex: 1; min-width: 200px; max-width: 300px;">
                         <label style="display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 5px;">Selecione o Operador</label>
                         <select id="fila-config-operator" class="form-control" onchange="window.onFilaConfigOperatorChange && window.onFilaConfigOperatorChange()">
@@ -7272,9 +7276,9 @@ FINANCEIRO = NOTAS PAGAS</p>
                 </style>
 
                 <!-- BLOCO CONFIGURAÇÃO DO SCORE MIX -->
-                <div class="negociacao-bloco" style="margin-bottom: 25px; border: 1px solid #004E33; border-radius: 8px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,78,51,0.08);">
-                  <div style="background: #004E33; padding: 12px 20px; border-bottom: 1px solid #004E33; display: flex; justify-content: space-between; align-items: center;">
-                    <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 8px;"><i data-lucide="pie-chart" style="width: 18px; color: #ffffff;"></i> Configuração do Score Mix por Operador</h4>
+                <div class="negociacao-bloco rg-card">
+                  <div class="rg-card-h">
+                    <h4 class="rg-card-t"><i data-lucide="pie-chart"></i> Divisão da fila por tag (Score Mix)</h4>
                   </div>
                   <div style="padding: 12px 10px 14px;">
                     <div style="margin-bottom: 10px;">
@@ -7447,12 +7451,10 @@ FINANCEIRO = NOTAS PAGAS</p>
 
               <!-- ABA: Cartão de Crédito -->
               <div id="content-regra-cartao" class="regra-tab-content" style="display: none;">
-                <div class="cartao-taxas-head">
+                <div class="rg-head">
                   <div>
-                    <h3>
-                      <i data-lucide="credit-card"></i>
-                      Taxas de Cartão
-                    </h3>
+                    <h3 class="rg-titulo"><i data-lucide="credit-card"></i> Cartão de crédito</h3>
+                    <p class="rg-desc">Taxas por bandeira e repasse usados na negociação com cartão.</p>
                   </div>
                   <span id="cartao-taxas-updated" class="cartao-taxas-updated"></span>
                 </div>
@@ -7498,6 +7500,12 @@ FINANCEIRO = NOTAS PAGAS</p>
 
               <!-- ABA: Alçada para Desconto -->
               <div id="content-regra-alcada" class="regra-tab-content" style="display: none;">
+                <div class="rg-head">
+                  <div>
+                    <h3 class="rg-titulo"><i data-lucide="percent"></i> Alçada para desconto</h3>
+                    <p class="rg-desc">Até quanto de desconto cada perfil pode conceder na negociação. Salva sozinho.</p>
+                  </div>
+                </div>
                 <section class="alcada-card alcada-zero-card">
                   <div class="alcada-card-h">
                     <span>Contratos taxa 0%</span>
@@ -7563,7 +7571,12 @@ FINANCEIRO = NOTAS PAGAS</p>
                 <div id="score-config-box"></div>
               </div>
               <div id="content-regra-honorarios-internos" class="regra-tab-content" style="display: none;">
-                <p class="hon-internos-intro">O valor entra no Firebase assim que o percentual é preenchido. O relatório Comissão interna usa os dois percentuais.</p>
+                <div class="rg-head">
+                  <div>
+                    <h3 class="rg-titulo"><i data-lucide="coins"></i> Honorários internos</h3>
+                    <p class="rg-desc">Percentuais do relatório Comissão interna. Salva assim que o percentual é preenchido.</p>
+                  </div>
+                </div>
                 <section class="alcada-card hon-internos-card">
                   <div class="hon-internos-linha">
                     <div class="hon-internos-copy">
@@ -10499,7 +10512,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=3237"></script>
+  <script defer src="js/nucleo/data.js?v=3238"></script>
   <script defer src="js/nucleo/sienge-api.js?v=5c759079b8"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=333213ef60"></script>
@@ -10509,7 +10522,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=41adb5f102"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos-base.js?v=5ec92bab36"></script>
+  <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos-base.js?v=0e9f4096af"></script>
   <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos.js?v=cea9911709"></script>
   <script defer src="js/projetos/projetos-base.js?v=cf1565caad"></script>
   <script defer src="js/projetos/projetos-atualizacao.js?v=c4230cd184"></script>
@@ -10525,7 +10538,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/projetos/pesos.js?v=7db04bf637"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=67f7c99923"></script>
+  <script defer src="js/nucleo/app.js?v=90d8e71bd2"></script>
   <script defer src="js/nucleo/menu-celular.js?v=0700b306cb"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=ec675d40e7"></script>
@@ -10550,7 +10563,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
-  <script defer src="js/cobranca/alcada-distrato.js?v=4983343bc5"></script>
+  <script defer src="js/cobranca/alcada-distrato.js?v=cb610af3e5"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=543ee53532"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=20fed668c1"></script>
@@ -10601,7 +10614,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/ml-detalhe.js?v=658ee17e23"></script>
   <script defer src="js/nucleo/ml-janela.js?v=5e8b77cbb5"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=c56fe28fc0"></script>
-  <script defer src="js/nucleo/escala-home-office.js?v=f0b1a434c8"></script>
+  <script defer src="js/nucleo/escala-home-office.js?v=d50313a91f"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
   <script defer src="js/engenharia/construcao-regra.js?v=f39b915cec"></script>
   <script defer src="js/engenharia/construcao.js?v=75c3e65599"></script>
@@ -10611,7 +10624,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/ficha-nova.js?v=ef1bd064ae"></script>
   <script defer src="js/cobranca/aditamento.js?v=38822fd397"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=b2bde0cb20"></script>
-  <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
+  <script defer src="js/cobranca/taxa-cessao.js?v=f906d20795"></script>
   <script defer src="js/relacionamento/base-conhecimento.js?v=3bf3df6186"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=e01497b517"></script>
   <script defer src="js/configuracoes/app-cliente.js?v=1db6e87cb7"></script>
@@ -10625,7 +10638,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/parceiro-respostas.js?v=d823890096"></script>
   <script defer src="js/sdr/lote-reserva.js?v=d657d9d9ba"></script>
   <script defer src="js/sdr/vendas-sdr.js?v=bdf92cb63a"></script>
-  <script defer src="js/cobranca/score-config.js?v=6a10318b01"></script>
+  <script defer src="js/cobranca/score-config.js?v=65f29c8fb5"></script>
   <script defer src="js/relacionamento/sdr-popup.js?v=b0ea86ace9"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=286872b5a9"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=44af9cdf3b"></script>
@@ -10754,7 +10767,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=d0716c6f9d"></script>
   <script defer src="js/orcamento/orion-obras.js?v=0c3e8db731"></script>
   <script defer src="js/orcamento/orion-obras-tela.js?v=bdf6bd8a37"></script>
-  <script defer src="js/orcamento/viabilidade-config.js?v=3237"></script>
+  <script defer src="js/orcamento/viabilidade-config.js?v=3238"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=1e40ae9f92"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=72ae258d49"></script>
   <script defer src="js/orcamento/orion-obras-dfc.js?v=8c1877decc"></script>

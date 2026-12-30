@@ -8630,8 +8630,8 @@ window.applyRulesModulePermissions = function() {
   const canViewNeg = window.hasFinCrAction("regras_negociacao", "visualizar");
   const canEditNeg = window.hasFinCrAction("regras_negociacao", "editar");
 
-  ["regua", "atribuicao", "fila", "cartao", "alcada", "alcada-distrato", "honorarios-internos", "home-office"].forEach(id => {
-    const btn = document.getElementById("btn-regra-" + id);
+  ["regra-regua", "grp-operadores", "regra-cartao", "grp-alcadas", "grp-valores", "regra-home-office", "regra-score-cliente"].forEach(id => {
+    const btn = document.getElementById("btn-" + id);
     if (btn) btn.style.display = canAccCob ? "" : "none";
   });
   const btnNeg = document.getElementById("btn-regra-negociacao");
@@ -8674,6 +8674,18 @@ window.applyRulesModulePermissions = function() {
   }
 };
 
+window.REGRAS_GRUPOS = {
+  "grp-operadores": { subs: [
+    { id: "regra-atribuicao", rotulo: "Carteira por cidade", icone: "map-pin" },
+    { id: "regra-fila", rotulo: "Fila diária", icone: "list-todo" }] },
+  "grp-alcadas": { subs: [
+    { id: "regra-alcada", rotulo: "Desconto", icone: "percent" },
+    { id: "regra-alcada-distrato", rotulo: "Distrato", icone: "file-minus" }] },
+  "grp-valores": { subs: [
+    { id: "regra-honorarios-internos", rotulo: "Honorários internos", icone: "coins" },
+    { id: "regra-taxa-cessao", rotulo: "Taxa de cessão", icone: "repeat" }] }
+};
+
 window.switchRegrasTab = function(tabId) {
   if (tabId === "regra-judiciais") {
     if (typeof window.switchTab === "function") window.switchTab("juridico-config", "Configurações");
@@ -8692,14 +8704,32 @@ window.switchRegrasTab = function(tabId) {
     alert("Sem permissão para acessar Regras de Cobrança.");
     return;
   }
+  // 30/12/2026: abas agrupadas. Aba com sub-abas abre a última usada (ou a primeira); ids antigos abrem a aba-mãe.
+  const G = window.REGRAS_GRUPOS;
+  let grupo = G[tabId] ? tabId : Object.keys(G).find(k => G[k].subs.some(x => x.id === tabId)) || "";
+  if (G[tabId]) {
+    const ult = window._regrasSubUlt && window._regrasSubUlt[tabId];
+    tabId = (ult && G[tabId].subs.some(x => x.id === ult)) ? ult : G[tabId].subs[0].id;
+  }
+  if (grupo) { window._regrasSubUlt = window._regrasSubUlt || {}; window._regrasSubUlt[grupo] = tabId; }
   document.querySelectorAll("#regras-tabs-menu .ml-tab").forEach(btn => {
     btn.classList.remove("is-active");
     btn.setAttribute("aria-selected", "false");
   });
-  const btn = document.getElementById("btn-" + tabId);
+  const btn = document.getElementById("btn-" + (grupo || tabId));
   if (btn) {
     btn.classList.add("is-active");
     btn.setAttribute("aria-selected", "true");
+  }
+  const sub = document.getElementById("regras-subabas");
+  if (sub) {
+    if (grupo) {
+      sub.hidden = false;
+      sub.innerHTML = G[grupo].subs.map(x => `<button type="button" role="tab" class="rg-sub${x.id === tabId ? " is-active" : ""}" aria-selected="${x.id === tabId}" onclick="switchRegrasTab('${x.id}')"><i data-lucide="${x.icone}"></i> ${x.rotulo}</button>`).join("");
+    } else {
+      sub.hidden = true;
+      sub.innerHTML = "";
+    }
   }
   document.querySelectorAll(".regra-tab-content").forEach(content => content.style.display = "none");
   const content = document.getElementById("content-" + tabId);

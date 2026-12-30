@@ -76,18 +76,20 @@
       const ed = this.podeEditar();
       const L = this.linhas();
       box.innerHTML = `
-        <p class="hon-internos-intro">Taxa da cessão de direitos (transferência de titularidade). Todo mês de dezembro o valor é reajustado pelo IPCA acumulado de 12 meses (dezembro a novembro) e vale de janeiro a dezembro do ano seguinte, sempre arredondado ao real. Se você cadastrar um valor num ano, ele vale no lugar do calculado. A Área do cliente mostra o valor vigente.</p>
-        <section class="alcada-card hon-internos-card">
-          <table class="tabela-simples" style="width:100%;border-collapse:collapse;font-size:.9rem">
-            <thead><tr style="text-align:left;color:#64748b"><th style="padding:8px">Ano</th><th style="padding:8px">IPCA do reajuste</th><th style="padding:8px">Calculado</th><th style="padding:8px">Valor cadastrado</th><th style="padding:8px">Vigente</th></tr></thead>
-            <tbody>${L.map((l) => `<tr style="border-top:1px solid #e5e7eb;${l.ano === anoAtual ? "background:#f0fdf4;" : ""}">
-              <td style="padding:8px"><b>${l.ano}</b>${l.ano === anoAtual ? ' <small style="color:#15803d">(ano atual)</small>' : ""}</td>
-              <td style="padding:8px">${l.ipca != null ? l.ipca.toFixed(2).replace(".", ",") + "%" : l.semIpca ? '<small style="color:#b45309">IPCA de nov/' + (l.ano - 1) + " ainda não saiu</small>" : "—"}</td>
-              <td style="padding:8px">${l.calc != null ? brl(l.calc) : "—"}</td>
-              <td style="padding:8px"><input type="number" min="0" step="1" data-ano="${l.ano}" value="${l.cad != null ? l.cad : ""}" placeholder="—" style="width:130px" ${ed ? "" : "disabled"}></td>
-              <td style="padding:8px"><b>${l.vigente != null ? brl(l.vigente) : "—"}</b></td></tr>`).join("")}</tbody>
+        <div class="rg-head"><div><h3 class="rg-titulo"><i data-lucide="repeat"></i> Taxa de cessão</h3>
+          <p class="rg-desc">Valor da cessão de direitos (transferência de titularidade) por ano. A Área do cliente mostra o valor vigente.</p></div></div>
+        <details class="rg-dica"><summary><i data-lucide="info"></i> Como o valor é calculado</summary><div>Todo mês de dezembro o valor é reajustado pelo IPCA acumulado de 12 meses (dezembro a novembro) e vale de janeiro a dezembro do ano seguinte, sempre arredondado ao real. Se você cadastrar um valor num ano, ele vale no lugar do calculado.</div></details>
+        <section class="rg-card rg-tabela-wrap">
+          <table class="cc-table rg-tabela">
+            <thead><tr><th>Ano</th><th>IPCA do reajuste</th><th>Calculado</th><th>Valor cadastrado</th><th>Vigente</th></tr></thead>
+            <tbody>${L.map((l) => `<tr${l.ano === anoAtual ? ' style="background:#f0fdf4"' : ""}>
+              <td><b>${l.ano}</b>${l.ano === anoAtual ? ' <small style="color:#15803d">(ano atual)</small>' : ""}</td>
+              <td>${l.ipca != null ? l.ipca.toFixed(2).replace(".", ",") + "%" : l.semIpca ? '<small style="color:#b45309">IPCA de nov/' + (l.ano - 1) + " ainda não saiu</small>" : "—"}</td>
+              <td>${l.calc != null ? brl(l.calc) : "—"}</td>
+              <td><input type="number" min="0" step="1" data-ano="${l.ano}" value="${l.cad != null ? l.cad : ""}" placeholder="—" style="width:130px" ${ed ? "" : "disabled"}></td>
+              <td><b>${l.vigente != null ? brl(l.vigente) : "—"}</b></td></tr>`).join("")}</tbody>
           </table>
-          ${ed ? `<div style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="number" id="taxa-cessao-novo-ano" min="2000" max="2100" placeholder="Outro ano" style="width:120px"><button type="button" class="btn btn-outline btn-sm" id="taxa-cessao-add">Adicionar ano</button><button type="button" class="btn btn-primary btn-sm" id="taxa-cessao-salvar" style="margin-left:auto">Salvar</button></div>` : ""}
+          ${ed ? `<div class="rg-rodape" style="padding:10px 14px"><input type="number" id="taxa-cessao-novo-ano" min="2000" max="2100" placeholder="Outro ano" style="width:120px"><button type="button" class="btn btn-outline btn-sm" id="taxa-cessao-add">Adicionar ano</button><button type="button" class="btn btn-primary btn-sm" id="taxa-cessao-salvar" style="margin-left:auto">Salvar</button></div>` : ""}
         </section>
         <p id="taxa-cessao-status" class="hon-internos-status">${this.cfg.em ? "Salvo" + (this.cfg.por ? " por " + esc(this.cfg.por) : "") + " em " + new Date(this.cfg.em).toLocaleString("pt-BR") + "." : ""}</p>`;
       const add = document.getElementById("taxa-cessao-add");
