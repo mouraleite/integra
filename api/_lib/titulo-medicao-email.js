@@ -148,7 +148,8 @@ async function lerConfigFiscal() {
     const ok = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
     const c = ok ? (snap.data() || {}) : {};
     const lista = (v, pad) => (Array.isArray(v) ? v.filter((t) => TIPOS_DOC.includes(t)) : pad);
-    return { vaiQuandoTiver: lista(c.vaiQuandoTiver, CONFIG_PADRAO.vaiQuandoTiver), anexar: lista(c.anexar, CONFIG_PADRAO.anexar) };
+    return { vaiQuandoTiver: lista(c.vaiQuandoTiver, CONFIG_PADRAO.vaiQuandoTiver), anexar: lista(c.anexar, CONFIG_PADRAO.anexar),
+      envioFiscal: c.envioFiscal === true, envioFiscalDesde: c.envioFiscalDesde || "" };
   } catch (e) { return Object.assign({}, CONFIG_PADRAO); }
 }
 
@@ -176,10 +177,24 @@ function formaPelosAnexos(anexos) {
 
 /* Monta e envia o e-mail de uma medição. Devolve { ok, para, remetente, ... } ou { pulou }. */
 async function enviarMedicao(k, opcoes) {
-  const teste = !!(opcoes && opcoes.teste);
+  let teste = !!(opcoes && opcoes.teste);
   const id = idRegistro(k);
   const reg = (await lerRegistro(id)) || {};
   if (!teste && reg.emailEnviadoEm) return { ok: true, jaEnviado: true, em: reg.emailEnviadoEm };
+  // Envio ao Fiscal pausado (config "envioFiscal" diferente de true): o e-mail sai só como teste para quem mediu
+  // (ou quem pediu o envio), uma vez por medição, e nada vai para a fila do Fiscal.
+  const cfgEnvio = await lerConfigFiscal();
+  let pausado = false;
+  if (!teste && !cfgEnvio.envioFiscal) {
+    const quem = String((opcoes && opcoes.quem) || reg.criadoPorEmail || "").trim().toLowerCase();
+    if (reg.emailTesteEm) return { ok: false, pulou: "Envio ao Fiscal pausado: o teste desta medição já foi para " + (reg.emailTestePara || "quem mediu") + "." };
+    if (!EMAIL_EMPRESA.test(quem)) return { ok: false, pulou: "Envio ao Fiscal pausado e sem e-mail de quem mediu." };
+    pausado = true;
+    opcoes = Object.assign({}, opcoes, { para: quem });
+  }
+  // Quando o envio for ligado, a rotina não manda ao Fiscal as medições lançadas antes disso.
+  if (!teste && !pausado && !(opcoes && opcoes.quem) && cfgEnvio.envioFiscalDesde && String(reg.criadoEm || "") < cfgEnvio.envioFiscalDesde)
+    return { ok: false, pulou: "Medição lançada antes de o envio ao Fiscal ser ligado." };
   const m = await lerMedicao(k);
   if (!m) return { ok: false, pulou: "Medição não encontrada no Sienge." };
   if (String(m.statusApproval || "").toUpperCase().startsWith("D")) {
@@ -187,6 +202,7 @@ async function enviarMedicao(k, opcoes) {
     return { ok: false, pulou: "Medição reprovada." };
   }
   if (!m.authorized && !teste) return { ok: false, pulou: "Medição ainda aguarda autorização." };
+  if (pausado) teste = true;
 
   const contrato = await sienge("/supply-contracts?documentId=" + encodeURIComponent(k.documentId) + "&contractNumber=" + encodeURIComponent(k.contractNumber));
   const credorId = (contrato && contrato.supplierId) || m.contractSupplierId;
@@ -216,7 +232,7 @@ async function enviarMedicao(k, opcoes) {
   const credor = (credorId != null ? credorId + " - " : "") + (credorNome || "credor");
   const linha = (rot, val) => `<tr><td style="padding:4px 16px 4px 0;color:#64748b;vertical-align:top;white-space:nowrap;">${rot}</td><td style="padding:4px 0;">${val}</td></tr>`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;">
-    ${teste ? `<p style="background:#fff4e0;border-left:4px solid #b45309;padding:6px 10px;color:#7c2d12;"><b>E-mail de teste</b>: o de verdade vai para ${FISCAL}.</p>` : ""}
+    ${teste ? `<p style="background:#fff4e0;border-left:4px solid #b45309;padding:6px 10px;color:#7c2d12;"><b>E-mail de teste</b>: ${pausado ? "o envio ao Fiscal está pausado; este e-mail foi só para você. Quando for ligado, o de verdade vai" : "o de verdade vai"} para ${FISCAL}.</p>` : ""}
     <p>Prezados, seguem NF para liberação de medição.</p>
     <table style="border-collapse:collapse;margin:8px 0;">
       ${linha("Credor", "<b>" + esc(credor) + "</b>")}
@@ -253,6 +269,7 @@ async function enviarMedicao(k, opcoes) {
     cc = teste ? "" : [FINANCEIRO].concat(copia).join(";");
     await sendMail(Object.assign({}, msg, { cc }));
   }
+  if (pausado) await gravarRegistro(id, Object.assign({}, k, { emailTesteEm: new Date().toISOString(), emailTestePara: msg.to }));
   if (!teste) {
     const agora = new Date().toISOString();
     await gravarRegistro(id, Object.assign({}, k, {
@@ -266,7 +283,7 @@ async function enviarMedicao(k, opcoes) {
       anexos: anexos.map((a) => ({ attachmentNumber: a.attachmentNumber, name: a.name, descricao: a.descricao }))
     }));
   }
-  return { ok: true, para: msg.to, cc, remetente, anexos: anexos.length, financeiroLiberada: remetente === FINANCEIRO };
+  return { ok: true, para: msg.to, cc, remetente, anexos: anexos.length, financeiroLiberada: remetente === FINANCEIRO, teste, pausado };
 }
 
 const RET_ROTULOS = [["iss", "ISS"], ["irrf", "IRRF"], ["inss", "INSS"], ["pis", "PIS"], ["cofins", "COFINS"], ["csll", "CSLL"], ["csrf", "PIS/COFINS/CSLL"], ["outras", "Outras"]];

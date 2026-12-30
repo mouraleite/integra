@@ -1103,7 +1103,10 @@
           tiposDocumentos: Array.from(new Set(s.arquivos.map((a) => a.tipo || "outro"))),
           vencimento: s.vencimento, criadoEm: new Date().toISOString(), criadoPor: this.quem(),
           criadoPorEmail: String((window.AppState && AppState.currentUser && AppState.currentUser.email) || "").toLowerCase(), nasceuAutorizada: autorizou,
-          corrige: antiga ? antiga.measurementNumber : null
+          corrige: antiga ? antiga.measurementNumber : null,
+          // Medição excluída no Sienge e feita de novo com o mesmo número: começa sem o envio da antiga.
+          emailEnviadoEm: null, emailPara: null, emailCopia: null, emailRemetente: null, emailTesteEm: null, emailTestePara: null,
+          liberacaoStatus: null, liberacaoDesde: null, fiscalDispensado: null, fiscalDispensadoMotivo: null, reprovada: false, substituida: false
         });
         // Autorizada: e-mail "NF para liberação" ao Fiscal (depois dos anexos, que vão no e-mail).
         if (autorizou) {
@@ -1396,6 +1399,7 @@
       const e = r.email;
       if (!e) return "";
       if (e.erro) return `<p class="ctit-aviso">O e-mail para o Fiscal não saiu agora (${this.esc(e.erro)}). O Integra tenta de novo sozinho em até 30 minutos.</p>`;
+      if (e.ok && e.pausado) return `<p>Envio ao Fiscal pausado: o e-mail foi só como <strong>teste</strong> para <strong>${this.esc(e.para)}</strong>, com ${this.esc(e.anexos)} documento(s). Nada foi para o Fiscal.</p>`;
       if (e.ok) return `<p>E-mail "NF para liberação" enviado para <strong>${this.esc(e.para)}</strong>${e.cc ? " (cópia " + this.esc(e.cc) + ")" : ""}, com ${this.esc(e.anexos)} documento(s).</p>`;
       return e.pulou ? `<p class="tvm-sem">E-mail ao Fiscal: ${this.esc(e.pulou)}</p>` : "";
     },
