@@ -13200,6 +13200,14 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Grava o histórico das NDs com os arquivos; título que falhou é refeito com o mesmo número."
       },
       {
+       "tipo": "sistema",
+       "texto": "Ao consultar de novo o mês, compara o Sienge com as NDs emitidas e avisa na tela as despesas que ficaram de fora."
+      },
+      {
+       "tipo": "operador",
+       "texto": "Se houver despesa de fora, confere e gera a ND complementar (número novo e, no acerto, título novo); as NDs já emitidas não mudam."
+      },
+      {
        "tipo": "fim",
        "texto": "NDs emitidas e, no acerto, títulos criados; o pop-up some quando as duas operações do mês têm ND."
       }
@@ -13217,7 +13225,8 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "travas": [
       "Só executa com a permissão de editar o Mútuo e depois de consultar.",
-      "Sem ler as Configurações (plano por credor), não cria títulos."
+      "Sem ler as Configurações (plano por credor), não cria títulos.",
+      "Sem ler as NDs já emitidas no mês, não executa nem gera ND complementar."
      ],
      "origem": [
       "js/financeiro/mutuo.js: consultar",
@@ -13225,6 +13234,8 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/mutuo.js: montarXlsx",
       "js/financeiro/mutuo.js: montarPdf",
       "js/financeiro/mutuo.js: executar",
+      "js/financeiro/mutuo.js: complementos",
+      "js/financeiro/mutuo.js: gerarComplementar",
       "js/financeiro/mutuo.js: criarTitulo",
       "js/financeiro/mutuo-aviso.js"
      ],

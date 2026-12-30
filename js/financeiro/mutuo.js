@@ -79,6 +79,10 @@ window.MutuoApp = {
   resultado: null,
   historico: [],
   historicoCarregado: false,
+  // NDs já emitidas no mês consultado (chave → registro) e o que ficou fora delas.
+  histMes: null,
+  histMesErro: false,
+  compMarcados: {},
   sort: { key: "data", dir: "desc" },
   // Configurações (Acerto de despesa): plano financeiro do título por credor da despesa.
   CFG_CHAVE: "mutuo/planos_por_credor",
@@ -277,6 +281,8 @@ window.MutuoApp = {
       rateio: Number(cat.financialCategoryRate) || 100,
       valor,
       billId: item.billId,
+      // Identifica a mesma despesa antes e depois de paga (o valor fica de fora de propósito).
+      ref: [item.billId, item.installmentId != null ? item.installmentId : "", cat.costCenterId || ""].join("|"),
       documento: item.documentNumber || "",
       credorId: item.creditorId != null && item.creditorId !== "" ? String(item.creditorId) : "",
       credor: item.creditorName || "",
@@ -419,8 +425,9 @@ window.MutuoApp = {
       this.totais = totais;
       this.progresso = "Conferindo a numeração das Notas de Débito…";
       this.render();
-      const prox = await this.proximaNd();
+      const [prox] = await Promise.all([this.proximaNd(), this.lerHistMes(comp)]);
       if (gen !== this._gen) return;
+      this.compMarcados = {};
       this.ndPrevistas = {};
       let n = prox;
       this.centrosFiltrados().forEach((c) => {
@@ -468,7 +475,7 @@ window.MutuoApp = {
   },
 
   nomeArquivo(nd, ext) {
-    return "ND " + nd.numero + " - " + nd.centro.tagArquivo + "." + ext;
+    return "ND " + nd.numero + " - " + nd.centro.tagArquivo + (nd.complementarDe ? " - COMPLEMENTAR" : "") + "." + ext;
   },
 
   serialExcel(iso) {
@@ -658,16 +665,22 @@ window.MutuoApp = {
     return new Uint8Array(doc.output("arraybuffer"));
   },
 
-  async montarNotas(centros, primeiroNumero) {
+  // extra (ND complementar): { valor, complementarDe }.
+  async montarNotas(centros, primeiroNumero, extra) {
+    const x = extra || {};
     const comp = this.competencia();
     const hoje = this.hojeIso();
     const notas = [];
     let n = primeiroNumero;
     const logo = await this.logoNd();
     for (const c of centros) {
-      const valor = this.r2(this.totais[c.chave] || 0);
+      const valor = this.r2(x.valor != null ? x.valor : (this.totais[c.chave] || 0));
       if (valor <= 0) continue;
       const nd = { centro: c, numero: n++, valor, emissao: hoje, vencimento: hoje, descricao: this.descricao(c, comp), comp };
+      if (x.complementarDe) {
+        nd.complementarDe = x.complementarDe;
+        nd.descricao = "Complementar à ND " + x.complementarDe + ": " + nd.descricao;
+      }
       nd.pdf = this.montarPdf(nd, logo);
       nd.xlsx = await this.montarXlsx(nd);
       nd.nomePdf = this.nomeArquivo(nd, "pdf");
@@ -722,16 +735,6 @@ window.MutuoApp = {
   // ---------- histórico (Supabase + Storage do Firebase) ----------
   idHistorico(comp) {
     return (this.ehMutuo() ? "MUTUO" : "ACERTO") + "_" + comp.aaaamm;
-  },
-
-  async lerHistoricoDoc(id) {
-    const fb = this.fb();
-    if (!fb) return null;
-    try {
-      return await fb.lerExecucaoMutuo(id);
-    } catch (e) {
-      return null;
-    }
   },
 
   async gravarHistorico(id, comp, chave, dados) {
@@ -963,11 +966,11 @@ window.MutuoApp = {
 
   // Rateio do título por plano financeiro: cada despesa vai para o plano da regra do credor;
   // sem regra, fica no plano padrão do centro. Percentuais com 4 casas, o último fecha 100%.
-  rateioTitulo(centro) {
+  rateioTitulo(centro, lancs) {
     const padrao = { id: String(centro.titulo.paymentCategoriesId), nome: "plano padrão" };
     const grupos = {};
     const ordem = [];
-    this.lancamentos.filter((l) => l.centro === centro.chave).forEach((l) => {
+    (lancs || this.lancamentos.filter((l) => l.centro === centro.chave)).forEach((l) => {
       const r = this.regraDoLancamento(l);
       const id = r ? String(r.planoId) : padrao.id;
       if (!grupos[id]) { grupos[id] = { id, nome: r ? r.planoNome : padrao.nome, valor: 0 }; ordem.push(id); }
@@ -1145,6 +1148,297 @@ window.MutuoApp = {
     return { billId, duplicado: false, msgs };
   },
 
+  // ---------- despesas que ficaram fora das NDs já emitidas (ND complementar) ----------
+  itemDaNd(l) {
+    return { ref: l.ref, valor: l.valor, empresa: l.empresa, centro: l.centro, credorId: l.credorId, credor: l.credor, documento: l.documento, plano: l.plano, data: l.data, situacao: l.situacao };
+  },
+
+  // Lê as NDs do mês. Aqui a falha não pode virar "não tem ND": marca o erro e a tela avisa.
+  async lerHistMes(comp) {
+    this.histMes = null;
+    this.histMesErro = false;
+    try {
+      const fb = this.fb();
+      if (!fb) throw new Error("sem banco");
+      const d = await fb.lerExecucaoMutuo(this.idHistorico(comp));
+      this.histMes = (d && d.centros) || {};
+    } catch (e) {
+      console.warn("[Mútuo] Não li as NDs do mês:", e);
+      this.histMesErro = true;
+    }
+  },
+
+  ndPronta(f) {
+    return !!(f && f.numero && (this.ehMutuo() || f.billId));
+  },
+
+  // Combinação única de despesas que explica a diferença (ND antiga, sem a lista do que entrou nela).
+  acharDiferenca(lista, dif, qtd) {
+    const alvo = Math.round(dif * 100);
+    const cent = lista.map((x) => Math.round(x.valor * 100));
+    if (qtd < 1 || qtd > 4 || qtd > lista.length) return null;
+    const achados = [];
+    let passos = 0;
+    const ir = (i, falta, resta, sel) => {
+      if (achados.length > 1 || ++passos > 400000) return;
+      if (!falta) { if (resta === 0) achados.push(sel); return; }
+      for (let j = i; j <= cent.length - falta; j++) if (cent[j] <= resta) ir(j + 1, falta - 1, resta - cent[j], sel.concat(j));
+    };
+    ir(0, qtd, alvo, []);
+    return achados.length === 1 && passos <= 400000 ? achados[0] : null;
+  },
+
+  // Por centro com ND emitida: o que está no Sienge e não está em nenhuma ND.
+  // Devolve [{ c, nd, emitido, itens: [{ id, l, valor, marcado }], diferenca, certeza, refazer: [{ chave, f }], sobra }].
+  complementos() {
+    if (!this.histMes || !this.consultado) return [];
+    const out = [];
+    this.centrosFiltrados().forEach((c) => {
+      const base = this.histMes[c.chave];
+      if (!this.ndPronta(base)) return;
+      const compl = Object.keys(this.histMes).filter((k) => k.indexOf(c.chave + "#C") === 0 && this.histMes[k] && this.histMes[k].numero)
+        .map((k) => ({ chave: k, f: this.histMes[k] }));
+      const nds = [base].concat(compl.map((x) => x.f));
+      // O que já foi cobrado, despesa por despesa (só nas NDs que guardaram a lista).
+      const cobrado = {};
+      nds.forEach((f) => (Array.isArray(f.itens) ? f.itens : []).forEach((i) => { cobrado[i.ref] = this.r2((cobrado[i.ref] || 0) + (Number(i.valor) || 0)); }));
+      const vistos = {};
+      let resto = [];
+      this.lancamentos.filter((l) => l.centro === c.chave).forEach((l) => {
+        const ja = Math.min(cobrado[l.ref] || 0, l.valor);
+        if (ja) cobrado[l.ref] = this.r2(cobrado[l.ref] - ja);
+        const valor = this.r2(l.valor - ja);
+        vistos[l.ref] = (vistos[l.ref] || 0) + 1;
+        // Centavos de arredondamento do rateio não viram ND.
+        if (valor >= 0.05) resto.push({ id: c.chave + "|" + l.ref + "|" + vistos[l.ref], l, valor });
+      });
+      const sobra = this.r2(Object.keys(cobrado).reduce((t, k) => t + (cobrado[k] >= 0.05 ? cobrado[k] : 0), 0));
+      const antigas = nds.filter((f) => !Array.isArray(f.itens));
+      let certeza = true;
+      let diferenca = this.r2(resto.reduce((t, x) => t + x.valor, 0));
+      let sugeridos = null;
+      if (antigas.length) {
+        diferenca = this.r2(diferenca - antigas.reduce((t, f) => t + (Number(f.valor) || 0), 0));
+        if (diferenca < 0.05) resto = [];
+        else {
+          sugeridos = this.acharDiferenca(resto, diferenca, resto.length - antigas.reduce((t, f) => t + (Number(f.lancamentos) || 0), 0));
+          certeza = !!sugeridos;
+          if (sugeridos) resto = sugeridos.map((i) => resto[i]);
+        }
+      }
+      const refazer = compl.filter((x) => !this.ndPronta(x.f));
+      if (!resto.length && !refazer.length) return;
+      resto.forEach((x) => { x.marcado = this.compMarcados[x.id] != null ? this.compMarcados[x.id] : certeza; });
+      out.push({ c, nd: base, emitido: this.r2(nds.reduce((t, f) => t + (Number(f.valor) || 0), 0)), itens: resto, diferenca: resto.length ? diferenca : 0, certeza, refazer, sobra });
+    });
+    return out;
+  },
+
+  // Notas complementares a emitir com o que está marcado: { c, chave, numero, valor, lancs, complementarDe }.
+  complementosMarcados() {
+    const out = [];
+    this.complementos().forEach((g) => {
+      g.refazer.forEach((x) => out.push({
+        c: g.c, chave: x.chave, anterior: Number(x.f.numero), valor: this.r2(x.f.valor), complementarDe: x.f.complementarDe || g.nd.numero,
+        lancs: Array.isArray(x.f.itens) ? x.f.itens : []
+      }));
+      const marc = g.itens.filter((x) => x.marcado);
+      if (!marc.length) return;
+      const valor = this.r2(marc.reduce((t, x) => t + x.valor, 0));
+      let n = 1;
+      while (this.histMes[g.c.chave + "#C" + n]) n++;
+      out.push({
+        c: g.c, chave: g.c.chave + "#C" + n, anterior: 0, valor, complementarDe: g.nd.numero, passou: valor > g.diferenca + 0.05, diferenca: g.diferenca,
+        lancs: marc.map((x) => Object.assign({}, x.l, { valor: x.valor }))
+      });
+    });
+    return out;
+  },
+
+  assinaturaComplementos(lista) {
+    return JSON.stringify(lista.map((x) => [x.chave, x.anterior, x.valor, x.lancs.map((l) => l.ref + ":" + l.valor)]));
+  },
+
+  async gerarComplementar(previa) {
+    if (this.executando || this.loading) return;
+    if (!previa && !this.podeExecutar()) return alert("Seu perfil não tem permissão para executar (Caixa e Banco → Mútuo → Editar).");
+    let alvos = this.complementosMarcados();
+    if (!alvos.length) return alert("Marque pelo menos uma despesa para a ND complementar.");
+    const passou = alvos.find((x) => x.passou);
+    if (passou) return alert(passou.c.rotulo + ": as despesas marcadas somam " + this.brl(passou.valor) + ", mais do que falta cobrar (" + this.brl(passou.diferenca) + "). Marque só as que ficaram fora da ND " + passou.complementarDe + ".");
+    const acessoPasta = !previa && this.pastaHandle ? this.pastaPedirAcesso() : Promise.resolve(false);
+    const comp = this.competencia();
+    const idHist = this.idHistorico(comp);
+    const soltar = () => { this.executando = false; this.progresso = ""; this.render(); };
+    this.executando = true;
+    this.erro = "";
+    this.progresso = "Conferindo as Notas de Débito já emitidas…";
+    this.render();
+    const itens = [];
+    try {
+      if (!this.ehMutuo()) {
+        await this.carregarConfig();
+        if (!this.cfgCarregada && !previa) { soltar(); return alert("Não consegui ler as Configurações (plano financeiro por credor), então não vou criar os títulos agora. " + (this.cfgErro || "")); }
+      }
+      if (previa) {
+        this.liberarLinks();
+        let n = await this.proximaNd();
+        for (const x of alvos) {
+          const [nd] = await this.montarNotas([x.c], x.anterior || n, { valor: x.valor, complementarDe: x.complementarDe });
+          if (!x.anterior) n++;
+          const resumo = this.ehMutuo() ? "" : this.resumoRateio(this.rateioTitulo(x.c, x.lancs));
+          itens.push({
+            rotulo: x.c.rotulo + " (complementar à ND " + x.complementarDe + ")", numero: nd.numero, valor: nd.valor,
+            pdf: { nome: nd.nomePdf, url: this.linkLocal(nd.pdf, "application/pdf") },
+            xlsx: { nome: nd.nomeXlsx, url: this.linkLocal(nd.xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") },
+            mensagem: "Prévia. Nada foi gravado e o número não foi reservado." + (resumo ? " " + resumo + "." : "")
+          });
+        }
+        this.resultado = { previa: true, itens };
+        return soltar();
+      }
+      // Outra pessoa pode ter emitido enquanto a tela estava aberta: lê de novo e só segue se nada mudou.
+      const antes = this.assinaturaComplementos(alvos);
+      await this.lerHistMes(comp);
+      if (this.histMesErro) { soltar(); return alert("Não consegui ler as Notas de Débito já emitidas, então não vou gerar agora, para não cobrar em dobro. Tente de novo."); }
+      alvos = this.complementosMarcados();
+      if (this.assinaturaComplementos(alvos) !== antes) { soltar(); return alert("As Notas de Débito deste mês mudaram enquanto a tela estava aberta. Confira o quadro de novo antes de gerar."); }
+      const lista = alvos.map((x) => {
+        const resumo = this.ehMutuo() ? "" : this.resumoRateio(this.rateioTitulo(x.c, x.lancs));
+        return "• " + x.c.rotulo + ": " + this.brl(x.valor) + " (" + (x.anterior ? "nova tentativa da ND " + x.anterior + ", " : "") + "complementar à ND " + x.complementarDe + ")"
+          + x.lancs.map((l) => "\n   - " + (l.credor || "Sem credor") + ": " + this.brl(l.valor)).join("") + (resumo ? "\n   " + resumo : "");
+      }).join("\n");
+      const aviso = "Vai emitir a ND complementar de " + comp.label + (this.ehMutuo() ? " (sem título no Sienge):" : " e CRIAR O TÍTULO A PAGAR NO SIENGE (credor Moura Leite):");
+      if (!confirm(aviso + "\n\n" + lista + "\n\nAs Notas de Débito já emitidas não mudam. Confirma?")) return soltar();
+      this.liberarLinks();
+      this.progresso = "Reservando a numeração das Notas de Débito…";
+      this.render();
+      let proxima = await this.proximaNd();
+      for (const x of alvos) {
+        const nd = await this.emitirNota(Object.assign({ comp, idHist, acessoPasta, itens, numero: x.anterior || proxima }, x));
+        if (!x.anterior) proxima = nd.numero + 1;
+      }
+      this.resultado = { previa: false, itens };
+    } catch (e) {
+      this.erro = "A emissão da ND complementar parou: " + ((e && e.message) || e);
+      this.resultado = itens.length ? { previa: false, itens } : null;
+    }
+    this.compMarcados = {};
+    this.historicoCarregado = false;
+    await this.lerHistMes(comp);
+    soltar();
+  },
+
+  htmlComplementar() {
+    if (this.loading || !this.consultado) return "";
+    if (this.histMesErro) return `<div class="mtd-erro">Não consegui ler as Notas de Débito já emitidas neste mês, então não dá para saber se alguma despesa ficou de fora. Clique em Consultar despesas para tentar de novo.</div>`;
+    const grupos = this.complementos();
+    if (!grupos.length) return "";
+    const qtd = grupos.reduce((t, g) => t + (g.certeza ? g.itens.length : 0), 0);
+    const incerto = grupos.some((g) => !g.certeza);
+    const dif = this.r2(grupos.reduce((t, g) => t + g.diferenca, 0));
+    const marcado = this.r2(this.complementosMarcados().reduce((t, x) => t + x.valor, 0));
+    const titulo = !dif ? "ND complementar com título pendente"
+      : (incerto ? "Há despesas que ficaram fora das Notas de Débito já emitidas" : qtd + (qtd === 1 ? " despesa ficou" : " despesas ficaram") + " fora das Notas de Débito já emitidas") + ": " + this.brl(dif);
+    const linhas = grupos.map((g) => {
+      const cab = `<tr class="mtd-falta-emp"><td colspan="6"><b>${this.esc(g.c.rotulo)}</b> • ND ${this.esc(g.nd.numero)} emitida em ${this.fmtData(g.nd.emissao)} • já cobrado ${this.brl(g.emitido)}${g.diferenca ? ` • falta cobrar <b>${this.brl(g.diferenca)}</b>` : ""}
+        ${g.certeza ? "" : `<div class="mtd-msg ruim">Não consegui identificar sozinho qual despesa ficou de fora desta ND. Marque abaixo as que somam ${this.brl(g.diferenca)}.</div>`}
+        ${g.sobra ? `<div class="mtd-msg">Atenção: ${this.brl(g.sobra)} já cobrados em ND não aparecem mais nas despesas deste mês (título alterado, cancelado ou com vencimento mudado). Confira no Sienge.</div>` : ""}</td></tr>`;
+      const itens = g.itens.map((x) => `<tr>
+          <td class="is-center"><input type="checkbox" data-compl="${this.esc(x.id)}" ${x.marcado ? "checked" : ""} aria-label="Incluir na ND complementar"></td>
+          <td title="${this.esc(x.l.credor)}">${this.esc(x.l.credor || "—")}</td>
+          <td title="${this.esc(x.l.documento)}">${this.esc(x.l.documento || "—")}</td>
+          <td class="is-center"><span class="mtd-badge ${x.l.situacao === "PAGO" ? "pago" : "apagar"}">${x.l.situacao === "PAGO" ? "PAGO" : "A PAGAR"}</span></td>
+          <td class="is-center">${this.fmtData(x.l.data)}</td>
+          <td class="is-right" style="font-variant-numeric:tabular-nums;">${this.money(x.valor)}</td>
+        </tr>`).join("");
+      const refazer = g.refazer.map((x) => `<tr><td></td><td colspan="4">ND ${this.esc(x.f.numero)} complementar: título não criado no Sienge${x.f.erroTitulo ? " (" + this.esc(x.f.erroTitulo) + ")" : ""}. Ao gerar, tento de novo com o mesmo número.</td><td class="is-right">${this.money(x.f.valor)}</td></tr>`).join("");
+      return cab + itens + refazer;
+    }).join("");
+    return `<div class="mtd-falta">
+      <h3><i data-lucide="alert-triangle"></i> ${this.esc(titulo)}</h3>
+      <p>Apareceram no Sienge depois que as notas foram geradas. Confira e gere uma ND complementar só com elas: as notas já emitidas não mudam.</p>
+      <div class="cc-scroll"><table class="cc-table mtd-cc">
+        <colgroup><col style="width:44px"><col><col style="width:200px"><col style="width:90px"><col style="width:118px"><col style="width:120px"></colgroup>
+        <thead><tr><th></th><th>Credor</th><th>Documento</th><th class="is-center">Situação</th><th class="is-center">Pagto / Vencto</th><th class="is-right">Valor</th></tr></thead>
+        <tbody>${linhas}</tbody></table></div>
+      <div class="mtd-falta-acoes"><span>Marcado: <b>${this.brl(marcado)}</b></span>
+        <button type="button" class="btn btn-secondary" id="mtd-compl-previa" ${this.executando || !marcado ? "disabled" : ""}><i data-lucide="file-search"></i> Ver prévia</button>
+        ${this.podeExecutar() ? `<button type="button" class="btn btn-primary" id="mtd-compl-gerar" ${this.executando || !marcado ? "disabled" : ""}><i data-lucide="file-plus"></i> Gerar ND complementar</button>` : ""}
+      </div>
+    </div>`;
+  },
+
+  // Emite UMA ND (do acerto ou complementar): número, arquivos, pasta, título e histórico.
+  // o: { c, comp, idHist, acessoPasta, itens, anterior, numero, chave, valor, lancs, complementarDe }
+  async emitirNota(o) {
+    const { c, comp, idHist, acessoPasta, itens, anterior, numero } = o;
+    this.progresso = "Emitindo a ND " + numero + " — " + c.rotulo + "…";
+    this.render();
+    const item = { rotulo: c.rotulo + (o.complementarDe ? " (complementar à ND " + o.complementarDe + ")" : ""), numero, valor: o.valor, msgs: [] };
+    if (anterior) item.msgs.push("Nova tentativa com a mesma ND " + anterior + " (o título não tinha sido criado).");
+    itens.push(item);
+    const [nd] = await this.montarNotas([c], numero, { valor: o.valor, complementarDe: o.complementarDe });
+    if (!anterior) await this.gravarUltimaNd(nd.numero);
+    item.pdf = { nome: nd.nomePdf, url: this.linkLocal(nd.pdf, "application/pdf") };
+    item.xlsx = { nome: nd.nomeXlsx, url: this.linkLocal(nd.xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") };
+    const registro = {
+      numero: nd.numero, valor: nd.valor, emissao: nd.emissao, descricao: nd.descricao, rotulo: c.rotulo,
+      lancamentos: o.lancs.length,
+      // Quais despesas entraram nesta ND: é o que permite achar depois as que ficaram de fora.
+      itens: o.lancs.map((l) => this.itemDaNd(l)),
+      emitidoPor: this.usuarioEmail(), emitidoEm: new Date().toISOString(),
+      erroTitulo: null
+    };
+    if (o.complementarDe) {
+      registro.complementarDe = o.complementarDe;
+      registro.centroBase = c.chave;
+      // Guarda antes de criar o título: se algo parar no meio, a nova tentativa usa este número e estas despesas.
+      await this.gravarHistorico(idHist, comp, o.chave, Object.assign({}, registro, this.ehMutuo() ? {} : { erroTitulo: "a emissão parou antes de criar o título" }));
+    }
+    try {
+      const pasta = "mutuo/notas-debito/" + comp.aaaamm + "/";
+      registro.pdfUrl = await this.subirArquivo(pasta + nd.nomePdf, nd.pdf, "application/pdf");
+      registro.xlsxUrl = await this.subirArquivo(pasta + nd.nomeXlsx, nd.xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      registro.pdfNome = nd.nomePdf;
+      registro.xlsxNome = nd.nomeXlsx;
+    } catch (e) {
+      item.msgs.push("Atenção: os arquivos não foram guardados no Integra (" + e.message + "). Baixe-os abaixo.");
+    }
+    item._aaaamm = comp.aaaamm;
+    // Na pasta da rede vai só o PDF; o Excel continua no Integra (resultado e Histórico).
+    item._arquivos = [{ nome: nd.nomePdf, bytes: nd.pdf, tipo: "application/pdf" }];
+    if (this.pastaHandle) {
+      try {
+        if (!(await acessoPasta)) throw new Error("o Chrome não deu acesso à pasta");
+        item.naPasta = await this.pastaGravar(comp.aaaamm, item._arquivos);
+      } catch (e) {
+        item.erroPasta = "Não salvou na pasta: " + ((e && e.message) || e) + ".";
+      }
+    }
+    if (!this.ehMutuo()) {
+      this.progresso = "Criando o título da ND " + nd.numero + " no Sienge…";
+      this.render();
+      try {
+        nd.rateio = this.rateioTitulo(c, o.lancs);
+        const resumo = this.resumoRateio(nd.rateio);
+        if (resumo) item.msgs.push(resumo + ".");
+        const t = await this.criarTitulo(nd);
+        registro.billId = t.billId;
+        registro.tituloDuplicado = t.duplicado;
+        item.billId = t.billId;
+        item.msgs = item.msgs.concat(t.msgs);
+      } catch (e) {
+        registro.erroTitulo = String((e && e.message) || e);
+        item.erro = "Título NÃO criado no Sienge: " + registro.erroTitulo;
+      }
+    } else {
+      item.msgs.push("Mútuo não gera título a pagar no Sienge.");
+    }
+    await this.gravarHistorico(idHist, comp, o.chave, registro);
+    return nd;
+  },
+
   // ---------- execução oficial ----------
   async executar() {
     if (!this.podeExecutar()) return alert("Seu perfil não tem permissão para executar (Caixa e Banco → Mútuo → Editar).");
@@ -1153,8 +1447,10 @@ window.MutuoApp = {
     const acessoPasta = this.pastaHandle ? this.pastaPedirAcesso() : Promise.resolve(false);
     const comp = this.competencia();
     const idHist = this.idHistorico(comp);
-    const hist = await this.lerHistoricoDoc(idHist);
-    const feitos = (hist && hist.centros) || {};
+    // Sem conseguir ler o que já foi emitido, não executa: poderia cobrar a mesma ND em dobro.
+    await this.lerHistMes(comp);
+    if (this.histMesErro) return alert("Não consegui ler as Notas de Débito já emitidas neste mês, então não vou executar agora. Tente de novo em instantes.");
+    const feitos = this.histMes;
     const candidatos = this.centrosFiltrados().filter((c) => (this.totais[c.chave] || 0) > 0);
     // Pronto = ND emitida (Mútuo) ou ND emitida com título criado (Acerto). Se o título falhou, refaz com o mesmo número.
     const pronto = (c) => {
@@ -1165,6 +1461,7 @@ window.MutuoApp = {
     const jaFeitos = candidatos.filter(pronto);
     const alvos = candidatos.filter((c) => !pronto(c));
     if (!alvos.length) {
+      if (this.complementos().length) return alert("As Notas de Débito de " + comp.label + " já foram emitidas. As despesas que ficaram de fora estão no quadro amarelo desta tela: use o botão \"Gerar ND complementar\".");
       return alert(candidatos.length
         ? "Todas as empresas selecionadas já foram executadas em " + comp.label + ". Veja na aba Histórico."
         : "Nenhuma empresa com valor nesta competência.");
@@ -1194,74 +1491,21 @@ window.MutuoApp = {
       let proxima = await this.proximaNd();
       for (const c of alvos) {
         const anterior = feitos[c.chave] && feitos[c.chave].numero ? Number(feitos[c.chave].numero) : 0;
-        const numero = anterior || proxima;
-        this.progresso = "Emitindo a ND " + numero + " — " + c.rotulo + "…";
-        this.render();
-        const item = { rotulo: c.rotulo, numero, valor: this.r2(this.totais[c.chave]), msgs: [] };
-        if (anterior) item.msgs.push("Nova tentativa com a mesma ND " + anterior + " (o título não tinha sido criado).");
-        itens.push(item);
-        const [nd] = await this.montarNotas([c], numero);
-        if (!anterior) {
-          await this.gravarUltimaNd(nd.numero);
-          proxima = nd.numero + 1;
-        }
-        item.pdf = { nome: nd.nomePdf, url: this.linkLocal(nd.pdf, "application/pdf") };
-        item.xlsx = { nome: nd.nomeXlsx, url: this.linkLocal(nd.xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") };
-        const registro = {
-          numero: nd.numero, valor: nd.valor, emissao: nd.emissao, descricao: nd.descricao, rotulo: c.rotulo,
-          lancamentos: this.lancamentos.filter((l) => l.centro === c.chave).length,
-          emitidoPor: this.usuarioEmail(), emitidoEm: new Date().toISOString(),
-          erroTitulo: null
-        };
-        try {
-          const pasta = "mutuo/notas-debito/" + comp.aaaamm + "/";
-          registro.pdfUrl = await this.subirArquivo(pasta + nd.nomePdf, nd.pdf, "application/pdf");
-          registro.xlsxUrl = await this.subirArquivo(pasta + nd.nomeXlsx, nd.xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-          registro.pdfNome = nd.nomePdf;
-          registro.xlsxNome = nd.nomeXlsx;
-        } catch (e) {
-          item.msgs.push("Atenção: os arquivos não foram guardados no Integra (" + e.message + "). Baixe-os abaixo.");
-        }
-        item._aaaamm = comp.aaaamm;
-        // Na pasta da rede vai só o PDF; o Excel continua no Integra (resultado e Histórico).
-        item._arquivos = [{ nome: nd.nomePdf, bytes: nd.pdf, tipo: "application/pdf" }];
-        if (this.pastaHandle) {
-          try {
-            if (!(await acessoPasta)) throw new Error("o Chrome não deu acesso à pasta");
-            item.naPasta = await this.pastaGravar(comp.aaaamm, item._arquivos);
-          } catch (e) {
-            item.erroPasta = "Não salvou na pasta: " + ((e && e.message) || e) + ".";
-          }
-        }
-        if (!this.ehMutuo()) {
-          this.progresso = "Criando o título da ND " + nd.numero + " no Sienge…";
-          this.render();
-          try {
-            nd.rateio = this.rateioTitulo(c);
-            const resumo = this.resumoRateio(nd.rateio);
-            if (resumo) item.msgs.push(resumo + ".");
-            const t = await this.criarTitulo(nd);
-            registro.billId = t.billId;
-            registro.tituloDuplicado = t.duplicado;
-            item.billId = t.billId;
-            item.msgs = item.msgs.concat(t.msgs);
-          } catch (e) {
-            registro.erroTitulo = String((e && e.message) || e);
-            item.erro = "Título NÃO criado no Sienge: " + registro.erroTitulo;
-          }
-        } else {
-          item.msgs.push("Mútuo não gera título a pagar no Sienge.");
-        }
-        await this.gravarHistorico(idHist, comp, c.chave, registro);
+        const nd = await this.emitirNota({
+          c, comp, idHist, acessoPasta, itens, anterior, numero: anterior || proxima, chave: c.chave,
+          valor: this.r2(this.totais[c.chave]), lancs: this.lancamentos.filter((l) => l.centro === c.chave)
+        });
+        if (!anterior) proxima = nd.numero + 1;
       }
       this.resultado = { previa: false, itens };
     } catch (e) {
       this.erro = "A execução parou: " + ((e && e.message) || e);
       this.resultado = itens.length ? { previa: false, itens } : null;
     }
+    this.historicoCarregado = false;
+    await this.lerHistMes(comp);
     this.executando = false;
     this.progresso = "";
-    this.historicoCarregado = false;
     this.render();
   },
 
@@ -1455,6 +1699,14 @@ window.MutuoApp = {
       ".mtd-abas button.on{color:#105436;border-bottom-color:#105436;}",
       ".mtd-busca{height:32px;border:1px solid #cbd5e1;border-radius:6px;padding:0 8px;font-size:.82rem;width:280px;max-width:100%;}",
       ".mtd-erro{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:10px 12px;font-size:.85rem;}",
+      ".mtd-falta{background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;}",
+      ".mtd-falta h3{margin:0;font-size:.95rem;color:#92400e;display:flex;align-items:center;gap:6px;}",
+      ".mtd-falta h3 svg{width:18px;height:18px;flex-shrink:0;}",
+      ".mtd-falta p{margin:0;font-size:.82rem;color:#475569;}",
+      ".mtd-falta tr.mtd-falta-emp td{background:#f4f9f6;white-space:normal;}",
+      ".mtd-falta-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;font-size:.85rem;}",
+      ".mtd-falta-acoes .btn{display:inline-flex;align-items:center;gap:6px;height:40px;box-sizing:border-box;padding:0 16px;margin:0;}",
+      ".mtd-falta-acoes .btn svg{width:16px;height:16px;}",
       ".mtd-res{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;}",
       ".mtd-res h3{margin:0;font-size:.95rem;color:#105436;}",
       ".mtd-res-item{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border-top:1px solid #eef2f0;padding-top:8px;font-size:.82rem;}",
@@ -1534,7 +1786,7 @@ window.MutuoApp = {
       return `<div class="mtd-card" style="--c:${this.EMPRESAS[c.empresa].cor}">
         <span>${this.esc(c.rotulo)}</span>
         <strong>${this.brl(v)}</strong>
-        <small><span>${n} lançamento(s)</span><span>${nd ? "Próx. ND: " + nd : "Sem ND"}</span></small>
+        <small><span>${n} lançamento(s)</span><span>${this.ndPronta((this.histMes || {})[c.chave]) ? "ND " + this.esc(this.histMes[c.chave].numero) + " emitida" : nd ? "Próx. ND: " + nd : "Sem ND"}</span></small>
       </div>`;
     }).join("");
     const total = centros.reduce((s, c) => s + (this.totais[c.chave] || 0), 0);
@@ -1614,13 +1866,13 @@ window.MutuoApp = {
     const blocos = lista.map((h) => {
       const comp = String(h.competencia || "");
       const centros = Object.keys(h.centros || {}).map((k) => Object.assign({ chave: k }, h.centros[k]))
-        .filter((c) => this.empresa === "TODAS" || (this.centros().find((x) => x.chave === c.chave) || {}).empresa === this.empresa)
+        .filter((c) => this.empresa === "TODAS" || (this.centros().find((x) => x.chave === (c.centroBase || c.chave)) || {}).empresa === this.empresa)
         .sort((a, b) => (a.numero || 0) - (b.numero || 0));
       if (!centros.length) return "";
       return `<div class="mtd-hist-comp">
         <h4>Competência ${this.esc(comp.slice(4) + "/" + comp.slice(0, 4))}</h4>
         ${centros.map((c) => `<div class="mtd-res-item">
-          <strong>ND ${this.esc(c.numero)} — ${this.esc(c.rotulo || c.chave)}</strong>
+          <strong>ND ${this.esc(c.numero)} — ${this.esc(c.rotulo || c.chave)}${c.complementarDe ? " (complementar à ND " + this.esc(c.complementarDe) + ")" : ""}</strong>
           <span>${this.brl(c.valor)}</span>
           <span>${this.fmtData(c.emissao)}${c.emitidoPor ? " • " + this.esc(c.emitidoPor) : ""}</span>
           ${c.billId ? `<span>Título Sienge: <b>${this.esc(c.billId)}</b></span>` : ""}
@@ -2404,6 +2656,7 @@ window.MutuoApp = {
       ${this.erro ? `<div class="mtd-erro">${this.esc(this.erro)}</div>` : ""}
       ${carga}
       ${this.htmlResultado()}
+      ${this.htmlComplementar()}
       ${this.htmlCards()}
       <div>
         <div class="mtd-abas">
@@ -2449,6 +2702,13 @@ window.MutuoApp = {
     if (p) p.onclick = () => this.gerarPrevia();
     const x = $("mtd-executar");
     if (x) x.onclick = () => this.executar();
+    root.querySelectorAll("[data-compl]").forEach((cb) => {
+      cb.onchange = () => { this.compMarcados[cb.getAttribute("data-compl")] = cb.checked; this.render(); };
+    });
+    const cp = $("mtd-compl-previa");
+    if (cp) cp.onclick = () => this.gerarComplementar(true);
+    const cg = $("mtd-compl-gerar");
+    if (cg) cg.onclick = () => this.gerarComplementar(false);
     const busca = $("mtd-busca");
     if (busca) busca.oninput = () => {
       this.busca = busca.value;
@@ -2467,6 +2727,9 @@ window.MutuoApp = {
     this.totais = {};
     this.ndPrevistas = {};
     this.consultado = false;
+    this.histMes = null;
+    this.histMesErro = false;
+    this.compMarcados = {};
     this.resultado = null;
     this.erro = "";
   },
