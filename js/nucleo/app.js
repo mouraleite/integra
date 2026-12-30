@@ -53895,7 +53895,7 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
       ${webroBloco}
       <p id="suspender-contrato-status" class="susp-status"></p>
       <div class="susp-foot">
-        <button type="button" class="btn btn-cancel" onclick="closeSuspenderContratoModal()">Cancelar</button>
+        <button type="button" class="btn btn-cancel" id="suspender-contrato-cancel" onclick="closeSuspenderContratoModal()">Cancelar</button>
         <button type="button" class="btn btn-primary" id="suspender-contrato-confirm" onclick="confirmSuspenderContrato()" ${ctx.webro ? "disabled title=\"Cole ou anexe o print da baixa Webro para emitir a carta de suspensão.\" style=\"opacity:0.45;cursor:not-allowed;\"" : ""}>Efetivar suspensão</button>
       </div>`;
   }
@@ -53979,44 +53979,85 @@ window.confirmSuspenderContrato = async function() {
   if (!okAviso) return;
 
   if (confirmBtn) confirmBtn.disabled = true;
-  setStatus("Gerando carta de suspensão…");
+  // 30/12/2026 (Israel): andamento por etapa, com barra e o "certinho" de cada uma já feita.
+  const passos = [
+    { id: "carta", nome: "Gerar a carta de suspensão" },
+    { id: "pdf", nome: "Converter a carta em PDF" },
+    { id: "cartaSienge", nome: "Carta na unidade do Sienge" }
+  ];
+  if (!st.obraAndamento) passos.push({ id: "iptu", nome: "CND e IPTU na unidade do Sienge" });
+  if (st.webro && webroFile) passos.push({ id: "webro", nome: "Print da Webro na unidade do Sienge" });
+  passos.push({ id: "cancelar", nome: "Cancelar o título no Sienge" });
+  passos.push({ id: "aviso", nome: "Aviso interno (Teams e e-mail)" });
+  if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarSuspensao === "function") passos.push({ id: "email", nome: "E-mail ao cliente com a carta" });
+  const pintarPassos = function() {
+    let box = document.getElementById("suspender-passos");
+    if (!box && status && status.parentNode) {
+      box = document.createElement("div");
+      box.id = "suspender-passos";
+      box.className = "susp-passos";
+      status.parentNode.insertBefore(box, status);
+    }
+    if (!box) return;
+    const feitos = passos.filter(function(x) { return x.estado === "ok" || x.estado === "aviso"; }).length;
+    const pct = Math.round(feitos / passos.length * 100);
+    const temErro = passos.some(function(x) { return x.estado === "erro"; });
+    box.innerHTML = "<div class=\"susp-passos-barra" + (temErro ? " is-erro" : "") + "\"><i style=\"width:" + pct + "%\"></i></div>" +
+      "<ol>" + passos.map(function(x) {
+        const e = x.estado || "pendente";
+        const ico = e === "ok" ? "✓" : (e === "erro" ? "✕" : (e === "aviso" ? "!" : ""));
+        return "<li class=\"is-" + e + "\"><span class=\"susp-passo-ico\">" + ico + "</span><span>" + window.suspenderEsc(x.nome) + (x.det ? "<small>" + window.suspenderEsc(x.det) + "</small>" : "") + "</span></li>";
+      }).join("") + "</ol>";
+  };
+  const passo = function(id, estado, det) {
+    const x = passos.find(function(y) { return y.id === id; });
+    if (!x) return;
+    x.estado = estado; x.det = det || "";
+    pintarPassos();
+  };
+  setStatus("");
+  passo("carta", "rodando");
   let carta = null;
   try {
     carta = await window.gerarTermoSuspensaoPdf(customerId, saleId, { returnHtml: true, skipBtn: true });
   } catch (e) {
     console.error("[Suspensão] Falha ao montar carta", e);
+    passo("carta", "erro");
     setStatus("Não foi possível gerar a carta: " + ((e && e.message) || e), "erro");
     if (confirmBtn) confirmBtn.disabled = false;
     return;
   }
   if (!carta || !carta.html) {
+    passo("carta", "erro");
     if (confirmBtn) confirmBtn.disabled = false;
     setStatus("A carta de suspensão não foi emitida.", "erro");
     return;
   }
+  passo("carta", "ok");
   // 30/12/2026 (Israel): a carta não abre mais na tela; o andamento fica na própria janela da suspensão.
 
   const toast = (msg, kind) => {
     if (typeof window.nexToast === "function") window.nexToast(msg, kind);
   };
   const uploadOne = async (theFile, tags, context, label) => {
-    setStatus("Enviando " + label + " para a unidade no Sienge…");
     return window.nexUploadToSiengeUnit(customerId, saleId, theFile, tags, null, context);
   };
 
   const errs = [];
   let cartaFile = null;
   try {
-    setStatus("Convertendo a carta em PDF…");
+    passo("pdf", "rodando");
     cartaFile = await window.nexHtmlToPdfFile(carta.html, "CARTA-SUSPENSAO.pdf");
     window.docAssinaturaAbrirDoCliente({ tipo: "suspensao", file: cartaFile, nomeArquivo: "Carta de suspensão | Título " + saleId + ".pdf", nome: "Carta de suspensão", customerId, saleId });
+    passo("pdf", "ok");
   } catch (e) {
     console.error("[Suspensão] PDF da carta", e);
+    passo("pdf", "erro");
     errs.push("Carta: " + ((e && e.message) || e));
   }
   if (cartaFile) {
     try {
-      setStatus("Enviando a carta de suspensão para a unidade no Sienge…");
+      passo("cartaSienge", "rodando");
       const ctxUp = typeof window.nexSiengeUnitContext === "function" ? window.nexSiengeUnitContext(customerId, saleId, null) : {};
       if (typeof window.anexosUploadUnitAttachment !== "function") throw new Error("Módulo de anexos indisponível.");
       await window.anexosUploadUnitAttachment({
@@ -54027,13 +54068,17 @@ window.confirmSuspenderContrato = async function() {
         costCenterId: st.cc || ctxUp.costCenterId,
         context: "suspensao-carta"
       });
+      passo("cartaSienge", "ok");
     } catch (e) {
+      passo("cartaSienge", "erro");
       errs.push("Carta: " + ((e && e.message) || e));
     }
   } else if (!errs.length) {
     errs.push("Carta: não foi possível gerar o PDF.");
   }
   if (!st.obraAndamento) {
+    passo("iptu", "rodando");
+    const errsAntes = errs.length;
     for (let i = 0; i < iptuFiles.length; i++) {
       const cnd = i === 0;
       const tags = cnd
@@ -54045,16 +54090,21 @@ window.confirmSuspenderContrato = async function() {
         errs.push((cnd ? "CND: " : "IPTU: ") + ((e && e.message) || e));
       }
     }
+    passo("iptu", errs.length > errsAntes ? "erro" : "ok", iptuFiles.length + " arquivo(s)");
   }
   if (st.webro && webroFile) {
     try {
+      passo("webro", "rodando");
       await uploadOne(webroFile, ["BAIXA WEBRO", "PRINT WEBRO", "WEBRO", "COMPROVANTE BAIXA WEBRO"], "suspensao-webro", "o print da baixa Webro");
+      passo("webro", "ok");
     } catch (e) {
+      passo("webro", "erro");
       errs.push("Print Webro: " + ((e && e.message) || e));
     }
   }
   if (errs.length) {
     if (confirmBtn) confirmBtn.disabled = false;
+    passo("cancelar", "erro", "não feito: corrija os anexos e efetive de novo");
     const msg = "Não foi possível gravar tudo na unidade. O título não foi cancelado. " + errs.join(" · ");
     setStatus(msg, "erro");
     toast(msg, "erro");
@@ -54067,7 +54117,7 @@ window.confirmSuspenderContrato = async function() {
   const client = st.client || { customerId: customerId, saleId: saleId, customerName: st.name, costCenterId: st.cc, unitName: st.unit };
   let contract = null;
   try {
-    setStatus("Cancelando o título no Sienge…");
+    passo("cancelar", "rodando");
     if (!window.SiengeApiService || typeof SiengeApiService.findSalesContract !== "function" || typeof SiengeApiService.cancelSalesContract !== "function") {
       throw new Error("A consulta de contrato não está disponível.");
     }
@@ -54096,37 +54146,52 @@ window.confirmSuspenderContrato = async function() {
     window.suspenderRegistrar(st, "erro", "Falha ao suspender o contrato do título " + saleId + " · " + (st.name || "") + ". " + msg, {
       contractId: contract && contract.id, reason: reason, subType: "I", date: hoje
     });
+    passo("cancelar", "erro");
     if (confirmBtn) confirmBtn.disabled = false;
     setStatus("Os documentos subiram na unidade, mas o título não foi cancelado. " + msg, "erro");
     toast("Os documentos subiram na unidade, mas o título não foi cancelado. " + msg, "erro");
     return;
   }
 
-  window.closeSuspenderContratoModal();
-  toast("Suspensão efetivada. A carta de suspensão foi emitida, o título foi cancelado no Sienge e os documentos foram gravados na unidade.");
-  // 30/12/2026 (Israel): aviso interno do distrato por cláusula suspensiva (Teams Comunicação Distratos + e-mail ao
+  passo("cancelar", "ok", "contrato " + contract.id);
+  // 30/12/2026 (Israel): a janela fica aberta até o fim, mostrando cada etapa; o botão vira "Concluir".
+  const cancelBtn = document.getElementById("suspender-contrato-cancel");
+  if (cancelBtn) cancelBtn.style.display = "none";
+  // Aviso interno do distrato por cláusula suspensiva (Teams Comunicação Distratos + e-mail ao
   // comercial, financeiro e SDR). Roda no servidor; falha não desfaz a suspensão.
-  window.avisarDistratoInterno({ titulo: saleId, unidade: st.unit || client.unitName, cliente: st.name || client.customerName, empreendimentoId: st.cc || client.costCenterId })
-    .then((r) => {
-      if (!r || r.desligado || r.jaEnviado) return;
-      if (r.ok) toast("Aviso de distrato enviado: e-mail para " + r.emailPara + " destinatário(s)" + (r.teams ? " e mensagem no grupo Comunicação Distratos do Teams." : ". Teams: " + (r.teamsErro || "não enviado") + "."));
-      else toast("O aviso interno do distrato não saiu: " + (r.emailErro || r.erro || "erro"), "erro");
-    });
+  passo("aviso", "rodando");
+  try {
+    const r = await window.avisarDistratoInterno({ titulo: saleId, unidade: st.unit || client.unitName, cliente: st.name || client.customerName, empreendimentoId: st.cc || client.costCenterId });
+    if (!r || r.desligado) passo("aviso", "aviso", "aviso desligado");
+    else if (r.jaEnviado) passo("aviso", "ok", "já tinha sido enviado");
+    else if (r.ok) passo("aviso", r.teams ? "ok" : "aviso", "e-mail para " + r.emailPara + (r.teams ? " · Teams enviado" : " · Teams: " + (r.teamsErro || "não enviado")));
+    else passo("aviso", "erro", r.emailErro || r.erro || "não saiu");
+  } catch (e) { passo("aviso", "erro", String((e && e.message) || e)); }
   // E-mail ao cliente pelo template de suspensão da Central de e-mail (WeSend, carta anexa). Falha não desfaz a suspensão.
   if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarSuspensao === "function" && cartaFile) {
+    passo("email", "rodando");
     try {
       const em = await window.CentralEmailApp.enviarSuspensao({
         customerId: customerId, saleId: saleId, cartaFile: cartaFile,
         cliente: { customerName: st.name, costCenterId: st.cc, unitName: st.unit, saleId: saleId },
         contrato: (contract && (contract.number || contract.contractNumber)) || client.contractNumber || ""
       });
-      if (em.status === "enviado") toast("E-mail de suspensão enviado ao cliente pela WeSend (template \"" + em.template + "\"), com a carta anexa.");
-      else if (em.status === "sem-template") toast("Suspensão sem e-mail ao cliente: " + em.erro, "erro");
-      else toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + (em.erro || "erro"), "erro");
+      if (em.status === "enviado") passo("email", "ok", "WeSend · template " + em.template);
+      else if (em.status === "sem-template") passo("email", "erro", em.erro);
+      else passo("email", "erro", em.erro || "não saiu");
     } catch (e) {
-      toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + ((e && e.message) || e), "erro");
+      passo("email", "erro", String((e && e.message) || e));
     }
   }
+  const falhas = passos.filter(function(x) { return x.estado === "erro"; }).length;
+  setStatus(falhas ? "Suspensão efetivada. " + falhas + " etapa(s) depois do cancelamento não saíram: veja acima." : "Suspensão efetivada. Tudo certo.", falhas ? "erro" : "");
+  if (status && !falhas) status.style.color = "#105436";
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "Concluir";
+    confirmBtn.onclick = function() { window.closeSuspenderContratoModal(); };
+  }
+  toast("Suspensão efetivada.");
 };
 
 /* 30/12/2026: aviso interno de distrato (rota distrato-aviso). Devolve o resultado do servidor ou { ok:false, erro }. */

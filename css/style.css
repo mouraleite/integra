@@ -17747,3 +17747,21 @@ button.rel-travado::after { content: " 🔒"; }
 .susp-conf-erro ul { margin: 4px 0 6px 18px; padding: 0; }
 .susp-conf-erro small { color: #7f1d1d; }
 .susp-conf-forcar { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #9a3412; cursor: pointer; }
+
+/* 30/12/2026: Suspender contrato — andamento por etapa. */
+.susp-passos { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #e2ece6; border-radius: 10px; background: #fbfdfc; }
+.susp-passos-barra { height: 6px; border-radius: 999px; background: #e6f2ec; overflow: hidden; margin-bottom: 8px; }
+.susp-passos-barra i { display: block; height: 100%; background: #1b8253; border-radius: 999px; transition: width .35s ease; }
+.susp-passos-barra.is-erro i { background: #f37021; }
+.susp-passos ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.susp-passos li { display: flex; align-items: flex-start; gap: 7px; font-size: .78rem; color: #94a3b8; line-height: 1.25; }
+.susp-passos li small { display: block; font-size: .7rem; color: #64748b; font-weight: 500; }
+.susp-passo-ico { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #cbd5e1; display: grid; place-items: center; font-size: .62rem; font-weight: 900; color: #fff; margin-top: 1px; }
+.susp-passos li.is-rodando { color: #105436; font-weight: 700; }
+.susp-passos li.is-rodando .susp-passo-ico { border-color: #bfdccb; border-top-color: #105436; animation: cem-girar .8s linear infinite; }
+.susp-passos li.is-ok { color: #0f172a; }
+.susp-passos li.is-ok .susp-passo-ico { background: #1b8253; border-color: #1b8253; }
+.susp-passos li.is-aviso { color: #0f172a; }
+.susp-passos li.is-aviso .susp-passo-ico { background: #f37021; border-color: #f37021; }
+.susp-passos li.is-erro { color: #b91c1c; font-weight: 700; }
+.susp-passos li.is-erro .susp-passo-ico { background: #b91c1c; border-color: #b91c1c; }
