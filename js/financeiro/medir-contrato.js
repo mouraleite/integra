@@ -905,13 +905,15 @@
       return (this.st.itens || []).find((it) => this.chaveItem(it) === this.st.itemKey) || null;
     },
 
-    /* Quantidade a medir = valor ÷ preço unitário do item (4 casas, como o Sienge). */
+    /* Quantidade a medir = valor ÷ preço unitário do item, sem arredondar: o Sienge guarda a quantidade com
+       todas as casas (as medições feitas por valor no Sienge têm 4,275710082795%), e com 4 casas o valor
+       medido saía alguns centavos ou reais diferente da NF em item de preço alto (ex.: R$ 107.931,78). */
     calculo() {
       const s = this.st;
       const it = this.itemAtual();
       const valor = this.num(s.valor);
       if (!it || !(valor > 0) || !(it.preco > 0)) return null;
-      const qtd = Math.round((valor / it.preco) * 10000) / 10000;
+      const qtd = Number((valor / it.preco).toPrecision(15));
       const valorMedido = Math.round(qtd * it.preco * 100) / 100;
       return { it, valor, qtd, valorMedido, diferenca: Math.round((valorMedido - valor) * 100) / 100, passaSaldo: qtd > it.saldo + 0.00005 };
     },
