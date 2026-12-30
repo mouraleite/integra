@@ -1924,7 +1924,14 @@ const CentralEmailApp = {
           ? [novas ? novas + " confirmação(ões) nova(s)" : "", resp ? resp + " resposta(s) de cliente registrada(s) na ficha" : ""].filter(Boolean).join(" e ") + "."
           : "Nenhuma confirmação ou resposta nova.");
       }
+      // 30/12/2026: o recarregamento da lista limpava a mensagem e parecia que nada tinha acontecido.
+      const resultado = a.msg;
       await this.carregarAcompanhamento();
+      if (!silencioso && resultado) {
+        const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+        a.msg = "Atualizado às " + hora + ": " + resultado.charAt(0).toLowerCase() + resultado.slice(1);
+        this.render();
+      }
       this.sincronizarLaudosWesend(true);
     } catch (e) {
       a.msg = "Não foi possível ler as confirmações agora.";
