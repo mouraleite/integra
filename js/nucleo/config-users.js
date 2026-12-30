@@ -796,7 +796,7 @@ const ConfigUsersApp = {
   selectedProfile: "admin",
   view: "usuarios",
   modView: { module: "", sub: "", action: "" },
-  userFilters: { nome: "", perfil: "", perfilIds: [], perfilOpen: false, perfilQuery: "", email: "", status: "todos" },
+  userFilters: { nome: "", perfil: "", perfilIds: [], perfilOpen: false, perfilQuery: "", email: "", status: "ativos" },
 
   // Mostra na hora a lista que já está no navegador, travada para edição, enquanto a nuvem responde.
   // O documento config/global tem quase 1 MB e a sincronização abaixo leva alguns segundos.
@@ -2496,7 +2496,7 @@ const ConfigUsersApp = {
   },
 
   onUserFilter(field, value) {
-    if (!this.userFilters) this.userFilters = { nome: "", perfil: "", perfilIds: [], perfilOpen: false, perfilQuery: "", email: "", status: "todos" };
+    if (!this.userFilters) this.userFilters = { nome: "", perfil: "", perfilIds: [], perfilOpen: false, perfilQuery: "", email: "", status: "ativos" };
     this.userFilters.perfilOpen = false;
     this.userFilters[field] = value;
     const el = document.activeElement;
@@ -2575,7 +2575,7 @@ const ConfigUsersApp = {
       trs = `<tr><td colspan="7" style="padding:28px 16px;text-align:center;color:#64748b;">Nenhum usuário neste filtro.</td></tr>`;
     }
 
-    const filters = this.userFilters || { nome: "", perfil: "", email: "", status: "todos" };
+    const filters = this.userFilters || { nome: "", perfil: "", email: "", status: "ativos" };
 
     const optionsHtml = this.profilesOrdenados().map(p => {
        const isSelected = p.id === this.selectedProfile;
