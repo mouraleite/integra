@@ -1951,7 +1951,7 @@ const CentralEmailApp = {
 
   /** Administrador: apaga o envio (ex.: e-mail de teste) e a ocorrência automática dele, pelo servidor. */
   async excluirEnvio(id) {
-    if (!this.souAdmin()) return;
+    if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
     const a = this.acomp();
     const e = (a.lista || []).find((x) => x.id === id);
     if (!e) return;
@@ -2154,7 +2154,8 @@ const CentralEmailApp = {
     // 30/12/2026 (Israel): e-mail e WhatsApp em linhas separadas, cada uma com data, cliente e ações próprias
     // (conteúdo, laudo e carimbos são distintos).
     const ico = (titulo, onclick, icone, cor) => `<button type="button" class="tvig-ico" title="${titulo}" onclick="${onclick}"><i data-lucide="${icone}" style="width:15px;height:15px;${cor ? "color:" + cor + ";" : ""}"></i></button>`;
-    const lixo = (e) => this.souAdmin() ? ico("Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente", `CentralEmailApp.excluirEnvio('${this.esc(e.id)}')`, "trash-2", "#b91c1c") : "";
+    // 30/12/2026 (Israel): só o ADMINISTRADOR PRINCIPAL exclui nesta tela.
+    const lixo = (e) => (typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()) ? ico("Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente", `CentralEmailApp.excluirEnvio('${this.esc(e.id)}')`, "trash-2", "#b91c1c") : "";
     const linhas = lista.map((e) => {
       const de = e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—";
       const soW = e.soWhats || e.canal === "wesend-whats";

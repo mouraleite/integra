@@ -405,6 +405,14 @@ async function souAdminDe(req) {
   try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
+async function souAdminPrincipalDe(req) {
+  try {
+    const auth = require("../../lib/integra-auth");
+    const cad = (await auth.cadastrosAtivos(String((req && req.integraEmail) || "").trim().toLowerCase())) || [];
+    return cad.some((x) => auth.ehPerfilAdminPrincipal(x && (x.perfil || x.profile_name)));
+  } catch (e) { return false; }
+}
+
 // 14/12/2026: operador de cobrança back office (perfil com BACK OFFICE no cadastro do login). Só manda TESTE de um cliente.
 async function souBackOfficeDe(req) {
   try {
@@ -711,7 +719,8 @@ module.exports = async function handler(req, res) {
   // Excluir envio (botão da lixeira no Acompanhamento, ex.: e-mail de teste): só administrador. Apaga o registro do
   // envio e a ocorrência automática ligada a ele (id "central-email-<id do envio>"), que tirava o título da Agenda.
   if (typeof corpo.excluir === "string" && corpo.excluir) {
-    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode excluir envios." });
+    // 30/12/2026 (Israel): no Acompanhamento só o ADMINISTRADOR PRINCIPAL exclui.
+    if (!(await souAdminPrincipalDe(req))) return responder(res, 403, { error: "Só o administrador principal pode excluir envios." });
     const envioId = String(corpo.excluir).slice(0, 300);
     try {
       const sb = supabaseAdmin();
