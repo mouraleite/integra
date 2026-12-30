@@ -118,6 +118,8 @@ function docsCliente(anexos, dataContrato) {
   }).length;
 }
 
+function lista(x) { const r = (x && (x.results || x.data || x.attachments)) || (Array.isArray(x) ? x : []); return Array.isArray(r) ? r.slice() : []; }
+
 async function siengeGet(caminho, f, prazoMs) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
   const r = await (f || fetch)(SIENGE + caminho, { headers: { Authorization: auth, Accept: "application/json" }, signal: AbortSignal.timeout(prazoMs) });
@@ -183,15 +185,18 @@ async function preparar(o) {
       if (resta < 4000) break;
       const c = porId[est.filaUn[0]];
       try {
-        const a = await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
-        const la = (a && (a.results || a.data || a.attachments)) || (Array.isArray(a) ? a : []);
+        // 30/12/2026: sem ?limit/offset (com eles o Sienge responde 405), igual ao Assistente de Anexos.
+        const a = await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments", o.fetch, Math.min(resta - 1500, 15000));
+        const la = lista(a);
+        // Anexos do próprio contrato de venda (onde o contrato subido à mão costuma ficar).
+        try { la.push(...lista(await siengeGet("/sales-contracts/" + encodeURIComponent(c.id) + "/attachments", o.fetch, Math.min(resta - 1500, 15000)))); }
+        catch (e2) { const k2 = "contrato-" + String((e2 && (e2.status || e2.name)) || "erro"); dg.erros = dg.erros || {}; dg.erros[k2] = (dg.erros[k2] || 0) + 1; }
         dg.unOk = (dg.unOk || 0) + 1; dg.unAnexos = (dg.unAnexos || 0) + la.length;
         const m = contratoManual(la, c.data);
         if (m) est.manual[c.id] = m;
         else if (c.customerId) {
           // 30/12/2026 (Israel): cruza também os anexos do cliente (contrato ou documentos da venda subidos à mão).
-          const b = await siengeGet("/customers/" + encodeURIComponent(c.customerId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
-          const lb = (b && (b.results || b.data || b.attachments)) || (Array.isArray(b) ? b : []);
+          const lb = lista(await siengeGet("/customers/" + encodeURIComponent(c.customerId) + "/attachments", o.fetch, Math.min(resta - 1500, 15000)));
           dg.cliOk = (dg.cliOk || 0) + 1; dg.cliAnexos = (dg.cliAnexos || 0) + lb.length;
           const mc = contratoManual(lb, c.data);
           if (mc) est.manual[c.id] = mc;
