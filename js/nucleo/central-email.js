@@ -2122,32 +2122,47 @@ const CentralEmailApp = {
     const curta = (iso) => this.dataHoraCurta(iso);
     const cel = (cls, rot, qdo, dica, extra) => `<div class="cem-ac-cel"><span class="cem-ac-st is-${cls}" title="${this.esc(dica || rot)}">${this.esc(rot)}</span>${qdo || extra ? `<small>${this.esc([qdo, extra].filter(Boolean).join(" · "))}</small>` : ""}</div>`;
     const celEmail = (e) => {
-      if (e.soWhats || e.canal === "wesend-whats") return `<span class="cem-ac-nada">sem e-mail</span>`;
+      if (e.status !== "enviado") return cel("erro", "Erro no envio", "", e.erro || "", "");
       const st = this.situacaoEnvio(e);
       const cls = st.cls === "erro" ? "erro" : (st.txt === "Enviado" ? "neutro" : "ok");
       const rot = st.txt === "Lido" && e.primeiraAbertura && Number(e.aberturas) > 1 ? "Lido " + e.aberturas + "×" : st.txt;
-      const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length;
-      const extra = e.canal === "wesend" ? "WeSend" + (selos ? " · " + selos + (selos === 1 ? " selo" : " selos") : "") : "";
-      return cel(cls, rot, curta(st.qdo), st.dica || "", extra);
+      return cel(cls, rot, curta(st.qdo), st.dica || "", "");
     };
-    const celWhats = (e) => {
-      const w = e.whats;
-      if (!w || !(w.status === "enviado" || w.status === "erro" || w.enviadoEm || w.emitidoEm)) return `<span class="cem-ac-nada">—</span>`;
-      const n = Number(w.selos) || 0, sel = n ? n + (n === 1 ? " selo" : " selos") : "";
+    const celWhats = (w) => {
       if (w.status === "erro" || w.erro) return cel("erro", "Erro", "", w.erro || "", "");
-      if (w.lidoEm) return cel("ok", "Lido", curta(w.lidoEm), "", sel);
-      if (w.entregueEm) return cel("ok", "Entregue", curta(w.entregueEm), "", sel);
-      return cel("neutro", "Enviado", curta(w.enviadoEm || w.emitidoEm), "Aguardando a entrega (chega ao atualizar)", sel);
+      if (w.lidoEm) return cel("ok", "Lido", curta(w.lidoEm), "", "");
+      if (w.entregueEm) return cel("ok", "Entregue", curta(w.entregueEm), "", "");
+      return cel("neutro", "Enviado", curta(w.enviadoEm || w.emitidoEm), "Aguardando a entrega (chega ao atualizar)", "");
     };
+    const selosCel = (n, noSienge) => `<span class="cem-ac-selos${n ? " is-on" : ""}">${n ? n + (n === 1 ? " selo" : " selos") : "—"}</span>${noSienge ? `<small class="cem-ac-sienge" title="Arquivo dos selos gravado na unidade no Sienge">no Sienge</small>` : ""}`;
+    const tag = (rot, cls) => `<span class="cem-ac-canal is-${cls}">${rot}</span>`;
+    // 30/12/2026 (Israel): uma linha para o e-mail e outra para o WhatsApp do mesmo envio (data, cliente e ações juntam as duas).
     const linhas = lista.map((e) => {
       const de = e.caixa || (e.de === "padrao" ? "caixa padrão" : e.de) || "—";
-      return `<tr>
-        <td class="cem-data">${this.esc(this.dataHoraCurta(e.em) || this.dataBr(e.dia) || "—")}</td>
-        <td class="cem-ac-cli" title="${this.esc(this.nomeClienteEnvio(e) + " · " + nomeTemplate(e))}"><strong>${this.esc(this.nomeClienteEnvio(e))}</strong><small>Título ${this.esc(e.titulo || "—")} · ${this.esc(nomeTemplate(e))}${e.teste ? " · TESTE" : ""}</small></td>
-        <td class="cem-ac-cli" title="Para: ${this.esc(e.para || "—")} · De: ${this.esc(de)}"><span>${this.esc(e.para || "—")}</span><small>De: ${this.esc(de)}</small></td>
-        <td>${e.status !== "enviado" && !(e.soWhats || e.canal === "wesend-whats") ? cel("erro", "Erro no envio", "", e.erro || "", "") : celEmail(e)}</td>
-        <td>${celWhats(e)}</td>
-        <td class="is-right cem-acoes">
+      const soW = e.soWhats || e.canal === "wesend-whats";
+      const w = e.whats && (e.whats.status === "enviado" || e.whats.status === "erro" || e.whats.enviadoEm || e.whats.emitidoEm) ? e.whats : null;
+      const sub = [];
+      if (!soW) {
+        const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length;
+        sub.push(`<td>${tag("E-mail", "email")}</td>
+        <td class="cem-ac-cli" title="Para: ${this.esc(e.para || "—")} · De: ${this.esc(de)}"><span>${this.esc(e.para || "—")}</span><small>De: ${this.esc(de)}${e.canal === "wesend" ? " · WeSend" : ""}</small></td>
+        <td>${celEmail(e)}</td>
+        <td>${e.canal === "wesend" ? selosCel(selos, !!e.laudoSiengeEm) : `<span class="cem-ac-nada">—</span>`}</td>`);
+      }
+      if (w) {
+        const tel = String(w.telefone || "").replace(/^55(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3");
+        sub.push(`<td>${tag("WhatsApp", "whats")}</td>
+        <td class="cem-ac-cli"><span>${this.esc(tel || "—")}</span><small>WeSend</small></td>
+        <td>${celWhats(w)}</td>
+        <td>${selosCel(Number(w.selos) || 0, !!e.whatsSiengeEm)}</td>`);
+      }
+      if (!sub.length) sub.push(`<td>${tag("E-mail", "email")}</td><td>—</td><td>${celEmail(e)}</td><td>—</td>`);
+      const rs = sub.length > 1 ? ` rowspan="${sub.length}"` : "";
+      return `<tr class="cem-ac-tr${sub.length > 1 ? " is-dupla" : ""}">
+        <td class="cem-data"${rs}>${this.esc(this.dataHoraCurta(e.em) || this.dataBr(e.dia) || "—")}</td>
+        <td class="cem-ac-cli"${rs} title="${this.esc(this.nomeClienteEnvio(e) + " · " + nomeTemplate(e))}"><strong>${this.esc(this.nomeClienteEnvio(e))}</strong><small>Título ${this.esc(e.titulo || "—")} · ${this.esc(nomeTemplate(e))}${e.teste ? " · TESTE" : ""}</small></td>
+        ${sub[0]}
+        <td class="is-right cem-acoes"${rs}>
           <button type="button" class="tvig-ico" title="Ver a mensagem enviada (e-mail e/ou WhatsApp)" onclick="CentralEmailApp.verEnvio('${this.esc(e.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           <button type="button" class="tvig-ico" title="Baixar PDF com o e-mail e as confirmações" onclick="CentralEmailApp.pdfEnvio('${this.esc(e.id)}')"><i data-lucide="file-down" style="width:15px;height:15px;"></i></button>
           ${this.botaoNexEnvio(e)}
@@ -2155,7 +2170,7 @@ const CentralEmailApp = {
           ${e.whats && Number(e.whats.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;color:#c2410c;"></i></button>` : ""}
           ${this.souAdmin() ? `<button type="button" class="tvig-ico" title="Excluir este envio (ex.: teste) e a ocorrência automática gravada na ficha do cliente" onclick="CentralEmailApp.excluirEnvio('${this.esc(e.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;color:#b91c1c;"></i></button>` : ""}
         </td>
-      </tr>`;
+      </tr>${sub.slice(1).map((x) => `<tr class="cem-ac-tr is-segunda">${x}</tr>`).join("")}`;
     }).join("");
     const total = (a.lista || []).length;
     return `<div class="cem-ac-filtros">
@@ -2168,9 +2183,9 @@ const CentralEmailApp = {
       </div>
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} <span title="Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.">Como funciona?</span>${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
-        <colgroup><col style="width:100px"><col style="width:30%"><col style="width:24%"><col style="width:170px"><col style="width:150px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.canal === "wesend" && (e.nex || e.carta)) ? 26 : 0) + (lista.some((e) => e.whats && Number(e.whats.selos) > 0) ? 26 : 0)}px"></colgroup>
-        <thead><tr><th>Enviado em</th><th>Cliente e template</th><th>Para</th><th title="Situação mais avançada do e-mail: Enviado, Entregue, Lido, Respondeu ou Não entregue">E-mail</th><th title="Situação do WhatsApp pela WeSend">WhatsApp</th><th class="is-right">Ações</th></tr></thead>
-        <tbody>${linhas || `<tr><td colspan="6" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
+        <colgroup><col style="width:100px"><col style="width:28%"><col style="width:96px"><col style="width:22%"><col style="width:150px"><col style="width:100px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.canal === "wesend" && (e.nex || e.carta)) ? 26 : 0) + (lista.some((e) => e.whats && Number(e.whats.selos) > 0) ? 26 : 0)}px"></colgroup>
+        <thead><tr><th>Enviado em</th><th>Cliente e template</th><th>Canal</th><th>Para</th><th title="Situação mais avançada: Enviado, Entregue, Lido, Respondeu, Não entregue ou Erro">Situação</th><th title="Carimbos do tempo da WeSend. Com os selos, o arquivo sobe para a unidade no Sienge.">Selos</th><th class="is-right">Ações</th></tr></thead>
+        <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">${a.carregando ? "Carregando…" : "Nenhum e-mail encontrado com esses filtros."}</td></tr>`}</tbody>
       </table></div>`;
   },
 
@@ -4793,7 +4808,30 @@ const CentralEmailApp = {
     if (this._laudosSusp) return;
     this._laudosSusp = true;
     try {
-      const lista = (this.acomp().lista || []).filter((e) => e && (e.evento === "suspensao" || e.evento === "cec") && e.canal === "wesend" && e.entregaEm && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
+      // 30/12/2026 (Israel): com os selos, sobem dois arquivos — o laudo do e-mail (mesmo se não entregue: o selo da
+      // devolução é prova) e os carimbos do WhatsApp (quando lido, ou entregue há mais de 24 h).
+      const comSelos = (e) => (Array.isArray(e.carimbos) ? e.carimbos : []).some((x) => x && x.carimbo);
+      const lista = (this.acomp().lista || []).filter((e) => e && (e.evento === "suspensao" || e.evento === "cec") && e.canal === "wesend" && (e.entregaEm || (e.naoEntregueEm && comSelos(e))) && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
+      const listaW = typeof JSZip === "undefined" ? [] : (this.acomp().lista || []).filter((e) => {
+        const w = e && e.whats;
+        if (!w || !(e.evento === "suspensao" || e.evento === "cec") || e.whatsSiengeEm || !e.customerId || !e.titulo || !(Number(w.selos) > 0)) return false;
+        return !!w.lidoEm || (w.entregueEm && Date.now() - new Date(w.entregueEm).getTime() > 24 * 3600 * 1000);
+      });
+      for (const e of listaW) {
+        try {
+          const r = await this.chamarApi({ carimbosWhats: String(e.id) });
+          const arqs = (r.ok && r.body && r.body.arquivos) || [];
+          if (!arqs.length) continue;
+          const zip = new JSZip();
+          arqs.forEach((f) => zip.file(f.nome, f.base64, { base64: true }));
+          const cec = e.evento === "cec";
+          const nome = "Selos WhatsApp " + (cec ? "CEC " : "suspensao ") + e.titulo + ".zip";
+          const file = new File([await zip.generateAsync({ type: "blob" })], nome, { type: "application/zip" });
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["SELOS WHATSAPP", "CEC"] : ["SELOS WHATSAPP", "CARTA DE SUSPENSAO"], null, cec ? "cec-whats" : "suspensao-whats");
+          await this.chamarApi({ laudoSienge: String(e.id), canal: "whats", nome: String((sent && sent.fileName) || nome) });
+          e.whatsSiengeEm = new Date().toISOString();
+        } catch (err) { console.warn("[Central e-mail] selos do WhatsApp no Sienge", err); }
+      }
       for (const e of lista) {
         try {
           const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo);

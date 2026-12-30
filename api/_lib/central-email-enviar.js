@@ -624,7 +624,9 @@ module.exports = async function handler(req, res) {
     try {
       const e = await lerEnvio(String(corpo.laudoSienge));
       if (!e) return responder(res, 404, { error: "Envio não encontrado." });
-      await gravarCampos(String(corpo.laudoSienge), { laudoSiengeEm: new Date().toISOString(), laudoSiengeArquivo: String(corpo.nome || "").slice(0, 200) });
+      // 30/12/2026: o arquivo dos selos do WhatsApp também sobe para a unidade e é marcado à parte.
+      if (corpo.canal === "whats") await gravarCampos(String(corpo.laudoSienge), { whatsSiengeEm: new Date().toISOString(), whatsSiengeArquivo: String(corpo.nome || "").slice(0, 200) });
+      else await gravarCampos(String(corpo.laudoSienge), { laudoSiengeEm: new Date().toISOString(), laudoSiengeArquivo: String(corpo.nome || "").slice(0, 200) });
       return responder(res, 200, { ok: true });
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }

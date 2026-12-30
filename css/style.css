@@ -17653,3 +17653,11 @@ button.rel-travado::after { content: " 🔒"; }
 .cem-ac-cel small { font-size: .68rem; color: #64748b; white-space: nowrap; }
 .cem-ac-nada { color: #94a3b8; font-size: .74rem; }
 .cem-ac-info span[title] { text-decoration: underline dotted; cursor: help; color: #105436; }
+.cem-tabela-ac tr.cem-ac-tr.is-dupla > td { border-bottom-color: #e6f2ec; }
+.cem-tabela-ac tr.cem-ac-tr.is-segunda > td { padding-top: 4px; }
+.cem-ac-canal { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: .68rem; font-weight: 800; }
+.cem-ac-canal.is-email { background: #e6f2ec; color: #105436; }
+.cem-ac-canal.is-whats { background: #fff1e6; color: #c2410c; }
+.cem-ac-selos { font-size: .74rem; font-weight: 700; color: #94a3b8; }
+.cem-ac-selos.is-on { color: #105436; }
+.cem-ac-sienge { display: block; font-size: .66rem; color: #1b8253; font-weight: 700; }
