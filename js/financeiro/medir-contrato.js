@@ -1099,7 +1099,8 @@
           formaPagamento: s.formaPagamento, credorId: s.credor.id, credorNome: s.credor.nome || "", credorCnpj: this.digits(s.cnpjFornecedor),
           retencoes: s.retencoes || null,
           tiposDocumentos: Array.from(new Set(s.arquivos.map((a) => a.tipo || "outro"))),
-          vencimento: s.vencimento, criadoEm: new Date().toISOString(), criadoPor: this.quem(), nasceuAutorizada: autorizou,
+          vencimento: s.vencimento, criadoEm: new Date().toISOString(), criadoPor: this.quem(),
+          criadoPorEmail: String((window.AppState && AppState.currentUser && AppState.currentUser.email) || "").toLowerCase(), nasceuAutorizada: autorizou,
           corrige: antiga ? antiga.measurementNumber : null
         });
         // Autorizada: e-mail "NF para liberação" ao Fiscal (depois dos anexos, que vão no e-mail).

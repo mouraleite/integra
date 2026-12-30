@@ -237,21 +237,26 @@ async function enviarMedicao(k, opcoes) {
     html,
     attachments: anexos.map((a) => ({ name: a.name, contentType: a.contentType, contentBytes: a.contentBytes }))
   };
+  // Cópia para quem mediu e para quem pediu o envio (ex.: o gestor que autorizou), só e-mails da Moura Leite.
+  const copia = teste ? [] : Array.from(new Set([reg.criadoPorEmail, opcoes && opcoes.quem]
+    .map((e) => String(e || "").trim().toLowerCase())
+    .filter((e) => EMAIL_EMPRESA.test(e) && e !== FISCAL && e !== FINANCEIRO)));
+  if (copia.length) msg.cc = copia.join(";");
   let remetente = FINANCEIRO;
-  let cc = "";
+  let cc = msg.cc || "";
   try {
     await sendMail(Object.assign({ from: FINANCEIRO }, msg));
   } catch (e) {
     // financeiro@ ainda não liberada para o Integra: sai pela caixa padrão com a financeiro@ em cópia.
     if (!(e && (e.status === 403 || /liberada|ErrorAccessDenied|403/.test(String(e.message || e))))) throw e;
     remetente = "caixa padrão do Integra";
-    cc = teste ? "" : FINANCEIRO;
+    cc = teste ? "" : [FINANCEIRO].concat(copia).join(";");
     await sendMail(Object.assign({}, msg, { cc }));
   }
   if (!teste) {
     const agora = new Date().toISOString();
     await gravarRegistro(id, Object.assign({}, k, {
-      emailEnviadoEm: agora, emailPara: FISCAL, emailRemetente: remetente,
+      emailEnviadoEm: agora, emailPara: FISCAL, emailRemetente: remetente, emailCopia: cc,
       credorId: credorId != null ? credorId : null, credorNome, credorCnpj,
       // Fila do Fiscal (aba Consultar Liberações).
       liberacaoStatus: reg.liberacaoStatus || "pendente", liberacaoDesde: reg.liberacaoDesde || agora,
@@ -313,7 +318,7 @@ module.exports = async function handler(req, res) {
     const teste = !!corpo.teste;
     const para = String(req.integraEmail || "").toLowerCase();
     if (teste && !EMAIL_EMPRESA.test(para)) return responder(res, 400, { error: "O teste só vai para e-mail da Moura Leite." });
-    return responder(res, 200, await enviarMedicao(k, { teste, para }));
+    return responder(res, 200, await enviarMedicao(k, { teste, para, quem: para }));
   } catch (e) {
     console.error("[titulo-medicao-email]", e);
     return responder(res, 500, { error: String((e && e.message) || e).slice(0, 300) });
