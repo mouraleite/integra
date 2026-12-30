@@ -58668,13 +58668,13 @@ window.searchRelacionamento = async function() {
     // Vamos buscar os detalhes de cada contrato paralelamente antes do loop principal.
     
     // Buscar Extrato Financeiro Completo do Cliente para verificar Inadimplência com precisão
+    // 30/12/2026 (lentidão relatada): o extrato do Sienge tem demorado até 52 s. Ele agora corre junto com os detalhes
+    // dos contratos e a ficha espera no máximo 12 s; sem ele, a situação sai pelos títulos (como já fazia sem extrato).
     let customerDebitBalance = [];
-    try {
-        const balRes = await SiengeApiService.getCustomerFinancialStatements(customerId);
-        if (balRes && balRes.results) {
-            customerDebitBalance = balRes.results.flatMap(item => item.billsReceivable || []);
-        }
-    } catch(e) { console.error("Erro ao buscar Extrato Financeiro para Relacionamento", e); }
+    const extratoP = Promise.resolve().then(() => SiengeApiService.getCustomerFinancialStatements(customerId))
+        .then((balRes) => { if (balRes && balRes.results) customerDebitBalance = balRes.results.flatMap(item => item.billsReceivable || []); })
+        .catch((e) => { console.error("Erro ao buscar Extrato Financeiro para Relacionamento", e); });
+    const extratoPronto = Promise.race([extratoP, new Promise((ok) => setTimeout(ok, 12000))]);
 
     contratos = await Promise.all(contratos.map(async (c) => {
          if (!c.id) return c;
@@ -58688,6 +58688,7 @@ window.searchRelacionamento = async function() {
                  if (detailRes.ok) detailData = await detailRes.json();
              }
              if (detailData && (detailData.id || detailData.contractNumber || detailData.receivableBillId)) {
+                 await extratoPronto;
                  const dbContract = customerDebitBalance.find(db => 
                     String(db.billReceivableId) === String(detailData.receivableBillId) || 
                     String(db.receivableBillId) === String(detailData.receivableBillId) ||
