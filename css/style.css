@@ -17661,3 +17661,22 @@ button.rel-travado::after { content: " 🔒"; }
 .cem-ac-selos { font-size: .74rem; font-weight: 700; color: #94a3b8; }
 .cem-ac-selos.is-on { color: #105436; }
 .cem-ac-sienge { display: block; font-size: .66rem; color: #1b8253; font-weight: 700; }
+
+/* 30/12/2026 (Israel): Suspender contrato cabe na tela sem barra de rolagem. */
+.susp-quem { margin-bottom: 8px; }
+.susp-efeito { margin-bottom: 8px; padding: 8px 12px; }
+.susp-ok { margin-bottom: 8px; padding: 6px 10px; }
+.susp-bloco { margin-bottom: 8px; padding: 10px 12px; }
+.susp-bloco p { margin-bottom: 8px; }
+.susp-webro-zone { min-height: 0; }
+.susp-webro-vazio { min-height: 76px; padding: 10px; }
+.susp-webro-linha { display: flex; align-items: center; gap: 12px; padding: 8px; }
+.susp-webro-mini { flex: none; display: block; width: 150px; height: 84px; border: 1px solid #bfdccb; border-radius: 8px; overflow: hidden; background: #fff; }
+.susp-webro-mini .susp-webro-img { width: 100%; height: 100%; max-height: none; object-fit: cover; object-position: top left; border-radius: 0; }
+.susp-webro-linha .susp-webro-meta { flex: 1; min-width: 0; padding: 0; }
+.susp-webro-nome { display: flex; flex-direction: column; min-width: 0; }
+.susp-webro-nome strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; }
+.susp-webro-nome small { font-size: .72rem; color: #1b8253; font-weight: 600; }
+.susp-status:empty { display: none; }
+.susp-foot { margin-top: 10px; }
+.susp-body { max-height: calc(100vh - 120px); }

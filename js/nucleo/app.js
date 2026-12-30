@@ -53745,7 +53745,9 @@ window.previewSuspenderWebro = function(input) {
     window._suspenderWebroUrl = URL.createObjectURL(file);
     img = "<img class=\"susp-webro-img\" alt=\"Print da Webro\" src=\"" + window._suspenderWebroUrl + "\">";
   }
-  box.innerHTML = img + "<div class=\"susp-webro-meta\"><strong>" + nome + "</strong> · " + kb + " KB <button type=\"button\" class=\"susp-webro-trocar\" onclick=\"window.suspenderLimparWebro()\">Remover</button></div>";
+  // 30/12/2026 (Israel): miniatura ao lado do nome, para a tela caber sem barra de rolagem; clique abre o print inteiro.
+  if (img) img = "<a class=\"susp-webro-mini\" href=\"" + window._suspenderWebroUrl + "\" target=\"_blank\" rel=\"noopener\" title=\"Abrir o print inteiro\" onclick=\"event.stopPropagation()\">" + img + "</a>";
+  box.innerHTML = "<div class=\"susp-webro-linha\">" + img + "<div class=\"susp-webro-meta\"><span class=\"susp-webro-nome\"><strong>" + nome + "</strong><small>" + kb + " KB · pronto para subir</small></span><button type=\"button\" class=\"susp-webro-trocar\" onclick=\"event.stopPropagation(); window.suspenderLimparWebro()\">Remover</button></div></div>";
 };
 
 window.suspenderAtualizarCampos = function() {
