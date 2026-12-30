@@ -36,6 +36,29 @@ function lerCorpo(req) {
   });
 }
 
+/* Guarda o PDF (link de 7 dias), posta o cartão e marca o envio do dia. Usado pelo botão e pelo servidor (sprint-servidor). */
+async function publicar(o) {
+  const sb = o.sb;
+  const hoje = cal.todayIsoSP(new Date());
+  let link = "";
+  if (o.pdf) {
+    const agora = new Date(Date.now() - 3 * 3600e3).toISOString();
+    const caminho = "sprint/" + agora.slice(0, 10) + "/" + (o.prefixo || "sprint") + "-" + agora.slice(11, 19).replace(/:/g, "") + ".pdf";
+    const up = await sb.storage.from("arquivos").upload(caminho, o.pdf, { contentType: "application/pdf", upsert: true });
+    if (up.error) throw new Error(up.error.message);
+    const s = await sb.storage.from("arquivos").createSignedUrl(caminho, 7 * 24 * 3600);
+    if (s.error) throw new Error(s.error.message);
+    link = (s.data && s.data.signedUrl) || "";
+  }
+  const st = await postar(o.hook, core.corpoWebhook(o.texto, link, o.rotulo), o.fetch);
+  if (st) return { recusado: st };
+  if (o.marcar !== false) {
+    try { await gravarCfg(sb, ULT, { dia: hoje, quando: new Date().toISOString(), por: o.por, auto: !!o.auto, comPdf: !!link, servidor: !!o.servidor }); } catch (e) { console.warn("[sprint-teams] estado", e && e.message); }
+  }
+  console.log("[sprint-teams] enviado por " + o.por + (o.auto ? " (automático)" : "") + (link ? " com PDF" : " sem PDF"));
+  return { ok: true, comPdf: !!link, link };
+}
+
 module.exports = async function handler(req, res, o) {
   o = o || {};
   if (req.method !== "POST") return responder(res, 405, { error: "Use POST." });
@@ -57,24 +80,12 @@ module.exports = async function handler(req, res, o) {
       const ult = await lerCfg(sb, ULT);
       if (ult && ult.dia === hoje) return responder(res, 200, { ok: false, jaEnviado: true });
     }
-    let link = "";
     const pdf = String((corpo && corpo.pdf) || "");
-    if (pdf) {
-      const buf = Buffer.from(pdf, "base64");
-      if (buf.slice(0, 4).toString() !== "%PDF") return responder(res, 400, { error: "PDF inválido." });
-      const agora = new Date(Date.now() - 3 * 3600e3).toISOString();
-      const caminho = "sprint/" + agora.slice(0, 10) + "/sprint-" + agora.slice(11, 19).replace(/:/g, "") + ".pdf";
-      const up = await sb.storage.from("arquivos").upload(caminho, buf, { contentType: "application/pdf", upsert: true });
-      if (up.error) throw new Error(up.error.message);
-      const s = await sb.storage.from("arquivos").createSignedUrl(caminho, 7 * 24 * 3600);
-      if (s.error) throw new Error(s.error.message);
-      link = s.data && s.data.signedUrl || "";
-    }
-    const st = await postar(hook, core.corpoWebhook(texto, link), o.fetch);
-    if (st) return responder(res, 502, { error: "O Teams recusou a mensagem (" + st + ")." });
-    try { await gravarCfg(sb, ULT, { dia: hoje, quando: new Date().toISOString(), por: req.integraEmail, auto, comPdf: !!link }); } catch (e) { console.warn("[sprint-teams] estado", e && e.message); }
-    console.log("[sprint-teams] enviado por " + req.integraEmail + (auto ? " (automático)" : "") + (link ? " com PDF" : " sem PDF"));
-    return responder(res, 200, { ok: true, comPdf: !!link });
+    const buf = pdf ? Buffer.from(pdf, "base64") : null;
+    if (buf && buf.slice(0, 4).toString() !== "%PDF") return responder(res, 400, { error: "PDF inválido." });
+    const r = await publicar({ sb, hook, texto, pdf: buf, por: req.integraEmail, auto, fetch: o.fetch });
+    if (r.recusado) return responder(res, 502, { error: "O Teams recusou a mensagem (" + r.recusado + ")." });
+    return responder(res, 200, { ok: true, comPdf: r.comPdf });
   } catch (e) {
     console.error("[sprint-teams] " + (e && e.message));
     return responder(res, 500, { error: "Não consegui enviar ao Teams." });
@@ -103,3 +114,10 @@ module.exports.avisoSemWebro = async function avisoSemWebro(o) {
   await gravarCfg(sb, "cobranca/sprint_teams_aviso", { dia: hoje, quando: new Date().toISOString() });
   return { avisado: true };
 };
+
+module.exports.publicar = publicar;
+module.exports.lerCfg = lerCfg;
+module.exports.gravarCfg = gravarCfg;
+module.exports.postar = postar;
+module.exports.ULT = ULT;
+module.exports.CFG = CFG;

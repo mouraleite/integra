@@ -13,6 +13,11 @@
       "maxDuration": 300,
       "memory": 2048,
       "includeFiles": "{js/cobranca/diagnostico-operador.js,js/*/dados-*.js,js/*/mapas-*.js,node_modules/@sparticuz/chromium/bin/**}"
+    },
+    "api/sprint-servidor.js": {
+      "maxDuration": 300,
+      "memory": 2048,
+      "includeFiles": "{index.html,js/**/*.js,node_modules/@sparticuz/chromium/bin/**}"
     }
   },
   "redirects": [
@@ -229,6 +234,10 @@
     {
       "path": "/api/aviso-pdf-rotina",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/sprint-servidor",
+      "schedule": "*/10 11-15 * * 1-5"
     }
   ]
 }

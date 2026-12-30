@@ -2547,7 +2547,7 @@ const DashboardInadimplencia = (function() {
         }
     }
 
-    persistSprintBaseline({
+    if (!opts.semGravar) persistSprintBaseline({
       value: totalOverdue,
       clients: uniqueClients.size,
       titles: totalBills,
