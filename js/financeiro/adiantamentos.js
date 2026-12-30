@@ -1055,7 +1055,7 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-novo { color:#1d4ed8; font-weight:700; }
         #adiantamentos-root .adto-sobe { color:#b91c1c; font-weight:700; }
         #adiantamentos-root .adto-desce { color:#105436; font-weight:700; }
-        #adiantamentos-root .adto-tag { display:inline-block; padding:1px 7px; border-radius:999px; font-size:0.68rem; font-weight:700; background:#e0e7ff; color:#3730a3; }
+        #adiantamentos-root .adto-tag { display:inline-block; padding:1px 7px; border-radius:999px; font-size:0.68rem; font-weight:700; background:#e6f2ec; color:#105436; }
         #adiantamentos-root .adto-vazio { text-align:center; padding:40px 16px; color:#475569; line-height:1.6; }
       </style>
       <div class="adto-card">

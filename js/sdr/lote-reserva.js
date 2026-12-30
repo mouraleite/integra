@@ -54,9 +54,9 @@
 .lr-av{flex:none;width:34px;height:34px;border-radius:50%;background:#dcfce7;color:#166534;font-weight:800;font-size:.78rem;display:inline-flex;align-items:center;justify-content:center}
 .lr-cli{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f0fdf4;border:1px solid #86efac;border-radius:12px;padding:10px 12px}
 .lr-cli-n{display:flex;align-items:center;gap:10px;min-width:0}.lr-cli-n b{display:block;color:#0f172a}
-.lr-id{display:inline-flex;font-size:.68rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#e0f2fe;color:#075985;white-space:nowrap}.lr-id.cv{background:#ede9fe;color:#5b21b6}
+.lr-id{display:inline-flex;font-size:.68rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#e0f2fe;color:#075985;white-space:nowrap}.lr-id.cv{background:#e6f2ec;color:#105436}
 .lr-fila{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}.lr-fila > div{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 11px;border-bottom:1px solid #f1f5f9;font-size:.84rem}.lr-fila > div:last-child{border-bottom:0}
-.lr-fila-n{display:flex;align-items:center;gap:9px;min-width:0}.lr-fila .lr-av{width:28px;height:28px;font-size:.7rem;background:#ede9fe;color:#5b21b6}
+.lr-fila-n{display:flex;align-items:center;gap:9px;min-width:0}.lr-fila .lr-av{width:28px;height:28px;font-size:.7rem;background:#e6f2ec;color:#105436}
 .lr-fila small{color:#64748b}.lr-x{border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:8px;font-size:.76rem;font-weight:600;padding:4px 10px;cursor:pointer;flex:none}
 .lr-dois{display:grid;grid-template-columns:1fr 180px;gap:10px}
 @media (max-width:640px){
@@ -67,7 +67,7 @@
 .lr-cab{padding:14px 14px 12px}.lr-corpo{padding:12px 14px}.lr-rod{padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
 }
 @keyframes lrSobe{from{transform:translateY(24px)}to{transform:none}}
-.lr-selo{display:inline-flex;align-items:center;gap:3px;font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#ede9fe;color:#5b21b6;white-space:nowrap}
+.lr-selo{display:inline-flex;align-items:center;gap:3px;font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:10px;background:#e6f2ec;color:#105436;white-space:nowrap}
 .lr-selo.sep{background:#fef3c7;color:#92400e}
 .lr-al{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:6px}
 .lr-al-lote{font-weight:700;color:#105436}.lr-al-btns{display:flex;gap:6px;flex-wrap:wrap}

@@ -889,7 +889,7 @@ function renderConstrucaoHistory(checks) {
             : (check.stage || (check.respostasFormulario && check.respostasFormulario.estagioObra) || check.estagioObra || '-');
         const stageStyle = isPendingLink
             ? (check.status === 'aguardando_validacao'
-                ? 'background:#ede9fe;color:#6d28d9'
+                ? 'background:#e6f2ec;color:#1b8253'
                 : 'background:#fef3c7;color:#92400e')
             : 'background:#dcfce7;color:#166534';
         const pendingObs = isPendingLink
@@ -985,7 +985,7 @@ window.showVistoriaInfo = function(id) {
                     ${renderCard('ÁGUA', agua, 'droplet', '#3b82f6')}
                     ${renderCard('ENERGIA', energia, 'zap', '#eab308')}
                     ${renderCard('ENTULHO', entulho, 'trash-2', '#f97316')}
-                    ${renderCard('ACESSO', acesso, 'door-open', '#8b5cf6')}
+                    ${renderCard('ACESSO', acesso, 'door-open', '#f37021')}
                 </div>
                 ${estagio ? `
                 <div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center;">
@@ -1034,7 +1034,7 @@ window.showVistoriaInfo = function(id) {
                     ${renderCard('ÁGUA', agua, 'droplet', '#3b82f6')}
                     ${renderCard('ENERGIA', energia, 'zap', '#eab308')}
                     ${renderCard('ENTULHO', entulho, 'trash-2', '#f97316')}
-                    ${renderCard('ACESSO', acesso, 'door-open', '#8b5cf6')}
+                    ${renderCard('ACESSO', acesso, 'door-open', '#f37021')}
                 </div>
                 ${estagio ? `
                 <div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">

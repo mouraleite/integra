@@ -13,7 +13,7 @@
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const curto = (v) => { v = Number(v) || 0; const a = Math.abs(v); return "R$ " + (a >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : a >= 1e3 ? Math.round(v / 1e3).toLocaleString("pt-BR") + " mil" : int(v)); };
-  const PALETA = ["#2563eb", "#0891b2", "#7c3aed", "#db2777", "#ea580c", "#d97706", "#65a30d", "#16a34a", "#0f766e", "#475569"];
+  const PALETA = ["#2563eb", "#0891b2", "#1b8253", "#db2777", "#ea580c", "#d97706", "#65a30d", "#16a34a", "#0f766e", "#475569"];
   const corDias = (n) => (n == null ? "" : n > 15 ? "d3" : n > 7 ? "d2" : "d1");
   const nomeCurto = (n) => String(n || "").replace(/^ESPECIALISTA\s*-\s*/i, "");
   const ehSdr = (t) => /SDR/i.test(String(t || ""));

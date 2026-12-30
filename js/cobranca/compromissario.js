@@ -2084,7 +2084,7 @@ const CompromissarioApp = {
       return `${h.data || '—'} → ${names}`;
     }).join(' | ');
     return `
-      <div style="margin-top:6px;font-size:0.7rem;line-height:1.35;color:#6b21a8;background:#faf5ff;border:1px solid #e9d5ff;border-radius:4px;padding:4px 6px;" title="${this.escHtml(tipLines)}">
+      <div style="margin-top:6px;font-size:0.7rem;line-height:1.35;color:#105436;background:#f3f8f5;border:1px solid #bfdccb;border-radius:4px;padding:4px 6px;" title="${this.escHtml(tipLines)}">
         <strong>Cessão:</strong> ${cessaoHist.length} contrato(s) cedido(s)
         ${principal ? `<br>Atual (P*): ${this.escHtml((principal.id ? principal.id + ' - ' : '') + (principal.name || ''))}` : ''}
         ${secundarios.length ? `<br>Secundário: ${this.escHtml(secundarios.map((s) => (s.id ? s.id + ' - ' : '') + s.name).join(', '))}` : ''}
@@ -2126,7 +2126,7 @@ const CompromissarioApp = {
     const id = c.id || '--';
     const opType = c._movementType || c._operationType || 'Desconhecido';
     const badgeMap = {
-      Troca: { color: '#7c3aed', bg: '#f5f3ff' },
+      Troca: { color: '#1b8253', bg: '#f3f8f5' },
       Venda: { color: '#10b981', bg: '#ecfdf5' },
       Distrato: { color: '#f43f5e', bg: '#fff1f2' },
       Cessão: { color: '#a16207', bg: '#fefce8' }

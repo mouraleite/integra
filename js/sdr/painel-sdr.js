@@ -68,7 +68,7 @@
 #${ROOT} .sp-kpi b { font-size: 1.5rem; color: #105436; line-height: 1.1; }
 #${ROOT} .sp-kpi span { font-size: .78rem; color: #475569; }
 #${ROOT} .sp-kpi.urg { background: #fff7ed; border-color: #fed7aa; } #${ROOT} .sp-kpi.urg b { color: #c2410c; }
-#${ROOT} .sp-kpi.esp { background: #f5f3ff; border-color: #ddd6fe; } #${ROOT} .sp-kpi.esp b { color: #5b21b6; }
+#${ROOT} .sp-kpi.esp { background: #f3f8f5; border-color: #bfdccb; } #${ROOT} .sp-kpi.esp b { color: #105436; }
 #${ROOT} .sp-cidrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #${ROOT} .sp-cidrow > span { font-size: .72rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
 #${ROOT} .sp-topo2 .sp-fonte { margin: 0; font-size: .76rem; }

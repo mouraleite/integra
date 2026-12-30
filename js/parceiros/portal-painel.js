@@ -11,7 +11,7 @@
   const S = { host: null, sel: "", simular: false, pronto: null };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   // Grupos do app (vistoria-app/parceiros.js › htmlInicio): mesmo ícone e mesma cor.
-  const GR = { "Documentos": ["📁", "#0f766e"], "Comercial": ["🏷️", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["🎯", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
+  const GR = { "Documentos": ["📁", "#0f766e"], "Comercial": ["🏷️", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["🎯", "#d97706"], "Obra": ["🏗️", "#1b8253"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
   const P = () => window.IntegraCelularParceiros;
 
   /* ---------- peças do app ---------- */
@@ -26,7 +26,7 @@
     });
   }
   // Base do app (o <style> do vistoria-app/index.html) que o painel usa.
-  const BASE_APP = `:root { --verde: #105436; --verde2: #1b8253; --claro: #e7f6ee; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --fundo: #f4f7f5; --laranja: #d97706; --roxo: #7c3aed; }
+  const BASE_APP = `:root { --verde: #105436; --verde2: #1b8253; --claro: #e7f6ee; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --fundo: #f4f7f5; --laranja: #d97706; --roxo: #1b8253; }
     * { box-sizing: border-box; }
     body { color: var(--texto); font-family: "Segoe UI", Roboto, Arial, sans-serif; font-size: 16px; line-height: normal; }
     .grupo { margin: 16px 2px 6px; font-size: 0.75rem; font-weight: 800; color: var(--verde); text-transform: uppercase; letter-spacing: 0.03em; }

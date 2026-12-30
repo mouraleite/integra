@@ -1712,7 +1712,7 @@ const SocietarioApp = {
       { hex: "#105436", label: "Centro" },
       { hex: "#c2410c", label: "Laranja" },
       { hex: "#0f766e", label: "Verde-água" },
-      { hex: "#6d28d9", label: "Roxo" },
+      { hex: "#1b8253", label: "Roxo" },
       { hex: "#334155", label: "Cinza" }
     ];
   },

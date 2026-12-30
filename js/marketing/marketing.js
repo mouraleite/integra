@@ -192,7 +192,7 @@ const MarketingApp = {
         ${card('Orçado', this.money(planned), '#0ea5e9')}
         ${card('Gasto', this.money(spent), '#ea580c')}
         ${card('Saldo', this.money(planned - spent), planned - spent < 0 ? '#dc2626' : '#16a34a')}
-        ${card('Abertos', open, '#6366f1')}
+        ${card('Abertos', open, '#f37021')}
         ${card('Estouro', over, '#dc2626')}
       </div>`;
   },

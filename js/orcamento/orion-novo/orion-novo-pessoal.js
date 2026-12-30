@@ -87,7 +87,7 @@
   .npe-pe .npe-sujo { margin-right: auto; color: #92400e; font-size: 0.78rem; font-weight: 700; }
   .npe-falta { background: #fefce8; border: 1px solid #fde047; color: #713f12; border-radius: 8px; padding: 8px 12px; font-size: 0.8rem; margin-bottom: 10px; }
   .npe-selo { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; white-space: nowrap; vertical-align: middle; }
-  .npe-selo.is-ree { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+  .npe-selo.is-ree { background: #e6f2ec; color: #105436; border: 1px solid #bfdccb; }
   .npe-selo.is-vaga { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
   .npe-selo.is-estudo { background: #f1f5f9; color: #475569; border: 1px dashed #94a3b8; }
   .npe-selo.is-sem { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }

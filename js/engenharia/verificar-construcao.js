@@ -107,7 +107,7 @@ function _vcRotuloPedido(docObj) {
         return { statusLabel: 'Link Enviado – Aguardando Fotos', statusColor: 'color: #d97706; font-weight: 600;', solicitadoHa: _vcHaPedido(docObj) };
     }
     if (docObj.status === 'aguardando_validacao') {
-        return { statusLabel: 'Aguardando Validação', statusColor: 'color: #7c3aed; font-weight: 600;', solicitadoHa: '' };
+        return { statusLabel: 'Aguardando Validação', statusColor: 'color: #1b8253; font-weight: 600;', solicitadoHa: '' };
     }
     return null;
 }
@@ -2212,7 +2212,7 @@ window.VerificarConstrucaoApp = {
                             <div style="font-size: 1.05rem;">${formatSimNao(r.possuiEntulho)}</div>
                         </div>
                         <div style="background:#fff; padding:14px 16px; border-radius:10px; border:1px solid #cbd5e1; display:flex; flex-direction:column; gap:6px; box-shadow: 0 2px 4px rgba(0,0,0,0.03); transition: transform 0.2s;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='none'">
-                            <strong style="color:#475569; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; display:flex; align-items:center; gap:6px;"><i data-lucide="door-open" style="width:14px; height:14px; color: #8b5cf6;"></i> Acesso</strong>
+                            <strong style="color:#475569; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; display:flex; align-items:center; gap:6px;"><i data-lucide="door-open" style="width:14px; height:14px; color: #f37021;"></i> Acesso</strong>
                             <div style="font-size: 1.05rem;">${formatSimNao(r.permiteAcesso)}</div>
                         </div>
                     </div>
@@ -2703,7 +2703,7 @@ function _vcHtmlListaValidacaoVistoria(pending) {
         return `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;background:#f8fafc;">
             <div style="font-weight:700;color:#0f172a;font-size:0.92rem;">${unidade} · ${titulo}</div>
             <div style="font-size:0.8rem;color:#64748b;margin-top:4px;">${cidade} — ${emp}</div>
-            <div style="margin-top:6px;font-size:0.75rem;font-weight:700;color:#7c3aed;">Aguardando Validação</div>
+            <div style="margin-top:6px;font-size:0.75rem;font-weight:700;color:#1b8253;">Aguardando Validação</div>
         </div>`;
     }).join("");
 }
@@ -3029,7 +3029,7 @@ function _vcBuildVistoriaRows(clients, indexes, thresholdDays, recurrenceDays) {
         const city = v.cidade || (costCenterId && _vcGetCity(costCenterId)) || '-';
         const empreendimento = v.empreendimento || _vcEmpNameFromCc(costCenterId) || '-';
         const empLabel = _vcEmpLabelOf(costCenterId, empreendimento);
-        const rotulo = _vcRotuloPedido(v) || { statusLabel: 'Aguardando Validação', statusColor: 'color: #7c3aed; font-weight: 600;', solicitadoHa: '' };
+        const rotulo = _vcRotuloPedido(v) || { statusLabel: 'Aguardando Validação', statusColor: 'color: #1b8253; font-weight: 600;', solicitadoHa: '' };
         const statusLabel = rotulo.statusLabel;
         const statusColor = rotulo.statusColor;
         const solicitadoHa = rotulo.solicitadoHa;

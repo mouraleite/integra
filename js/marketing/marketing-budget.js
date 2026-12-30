@@ -2581,7 +2581,7 @@ const MarketingBudgetApp = {
       </div>`;
     const vendas = `
       <div class="mkb-kpis mkb-kpis-3">
-        ${this.kpi("Unidades vendidas", r.liquidas.toLocaleString("pt-BR"), `${r.brutas} contratos emitidos · ${r.distr} distratados no período`, "#6366f1")}
+        ${this.kpi("Unidades vendidas", r.liquidas.toLocaleString("pt-BR"), `${r.brutas} contratos emitidos · ${r.distr} distratados no período`, "#f37021")}
         ${this.kpi("Custo por unidade vendida", r.cac != null ? this.money(r.cac) : "—", "Só o que já foi pago de " + this.ROT + " desde a primeira venda, dividido pelas unidades", "#105436")}
         ${this.kpi("Custo por unidade com o em aberto", r.cacTotal != null ? this.money(r.cacTotal) : "—", (this.TIPO === "mkt" ? "Marketing" : "Despesa comercial") + " já pago e o que ainda está comprometido desde a primeira venda, dividido pelas unidades vendidas", "#f37021")}
       </div>
@@ -2941,10 +2941,10 @@ const MarketingBudgetApp = {
       : (lotes.status === "lendo" ? "Lendo a posição de estoque…" : "Este empreendimento não tem lotes na posição de estoque");
     const pagamento = `
       <div class="mkb-kpis">
-        ${this.kpi("Vendas líquidas", fmtN(liquidas), `${fmtN(vendidos)} vendidos - ${fmtN(cancelados)} já cancelado${cancelados === 1 ? "" : "s"} neste período`, "#6366f1")}
+        ${this.kpi("Vendas líquidas", fmtN(liquidas), `${fmtN(vendidos)} vendidos - ${fmtN(cancelados)} já cancelado${cancelados === 1 ? "" : "s"} neste período`, "#f37021")}
         ${this.kpi("Pagamentos em dia", this.pct(emDia.length, L.length), `${emDia.length} contrato(s) sem parcela vencida`, "#105436")}
         ${this.kpi("Pagamentos em atraso", this.pct(atraso.length, L.length), `${atraso.length} contrato(s) · ${this.money(vencido)} já vencido`, atraso.length ? "#b91c1c" : "#105436")}
-        ${this.kpi("Lotes disponíveis", disponiveis == null ? "—" : fmtN(disponiveis), subLotes, "#6366f1")}
+        ${this.kpi("Lotes disponíveis", disponiveis == null ? "—" : fmtN(disponiveis), subLotes, "#f37021")}
       </div>
       ${L.length ? `<div class="mkb-charts mkb-charts-2">
         <div class="mkb-card"><div class="mkb-card-h"><h3>Quanto do contrato já foi pago</h3><small>0% significa que nenhuma parcela entrou</small></div><div class="mkb-canvas mkb-canvas-curto"><canvas id="mkb-ch-ctr-pago"></canvas></div></div>
@@ -3193,7 +3193,7 @@ const MarketingBudgetApp = {
     const L = this.linhasPerfil();
     const ativos = L.filter((x) => !x.cancelado);
     const canc = L.filter((x) => x.cancelado);
-    const corSexo = { F: "#db2777", M: "#0ea5e9", PJ: "#6366f1", "?": "#cbd5e1" };
+    const corSexo = { F: "#db2777", M: "#0ea5e9", PJ: "#f37021", "?": "#cbd5e1" };
     const legenda = { position: "bottom", labels: { boxWidth: 10, font: { size: 11 }, padding: 12 } };
     const eixoX = { stacked: true, ticks: { font: { size: 11 }, maxRotation: 0, minRotation: 0, autoSkip: false } };
     const eixoY = { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grace: "12%" };
@@ -3548,7 +3548,7 @@ const MarketingBudgetApp = {
         data: {
           labels: rot,
           datasets: [
-            { type: "bar", label: "Unidades vendidas", data: vend, backgroundColor: "#6366f1", yAxisID: "u", order: 2 },
+            { type: "bar", label: "Unidades vendidas", data: vend, backgroundColor: "#f37021", yAxisID: "u", order: 2 },
             { type: "bar", label: "Distratos", data: dist, backgroundColor: "#fca5a5", yAxisID: "u", order: 2 },
             { type: "line", label: "Custo por unidade (acumulado)", data: cac, borderColor: "#105436", backgroundColor: "#105436", tension: 0.25, pointRadius: 2, spanGaps: true, yAxisID: "cac", order: 1 }
           ]

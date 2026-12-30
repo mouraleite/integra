@@ -1894,7 +1894,7 @@ const ComprasPrevisoesApp = {
       vencidos: { label: "Vencidos", bg: "#fee2e2", color: "#991b1b", order: 1 },
       prazo: { label: "Prazo insuficiente para lançar", bg: "#ffedd5", color: "#9a3412", order: 2 },
       avencer: { label: "A vencer", bg: "#ecfdf5", color: "#047857", order: 3 },
-      substituidos: { label: "Substituídos (PRV / PRVR / PRVC)", bg: "#e0e7ff", color: "#3730a3", order: 4 },
+      substituidos: { label: "Substituídos (PRV / PRVR / PRVC)", bg: "#e6f2ec", color: "#105436", order: 4 },
       pagos: { label: "Pagos", bg: "#f1f5f9", color: "#475569", order: 5 }
     };
     return map[group] || map.avencer;

@@ -31,7 +31,7 @@ window.MutuoApp = {
     TAGUAI: {
       nome: "SPE Taguaí III", razao: "SPE TAGUAÍ EMPREENDEDORA JARDIM DOS IPÊS III LTDA",
       endereco: "R CAMPOS SALLES, 2175 - VILA SÔNIA", municipio: "BOTUCATU - SP",
-      cep: "18607-750", cnpj: "68.346.834/0001-97", siengeId: 36, aba: "TAGUAÍ", cor: "#7c3aed"
+      cep: "18607-750", cnpj: "68.346.834/0001-97", siengeId: 36, aba: "TAGUAÍ", cor: "#1b8253"
     }
   },
 
@@ -1654,7 +1654,7 @@ window.MutuoApp = {
     { id: "obra", label: "Obra" },
     { id: "cml", label: "Comercial e marketing" }
   ],
-  CORES: ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#65a30d", "#dc2626", "#4f46e5", "#ca8a04"],
+  CORES: ["#2563eb", "#059669", "#d97706", "#1b8253", "#db2777", "#0891b2", "#65a30d", "#dc2626", "#1b8253", "#ca8a04"],
 
   estruturaPadrao() {
     if (!this._padrao) {

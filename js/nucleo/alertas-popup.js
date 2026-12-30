@@ -91,7 +91,7 @@ const AlertasPopupApp = {
       logica: "Entram vistorias com status aguardando validação cuja obra não está ligada no painel de obras. As já confirmadas neste aviso não voltam.",
       quem: "Operador de cobrança back office. Administrador não recebe.",
       titulo: "Vistorias aguardando validação",
-      corpo: `<div class="apa-item"><strong>QD 04 LT 18 · 22190</strong><span>ITU — Terras de Itu</span><span style="color:#7c3aed;font-weight:700;">Aguardando Validação</span></div>`
+      corpo: `<div class="apa-item"><strong>QD 04 LT 18 · 22190</strong><span>ITU — Terras de Itu</span><span style="color:#1b8253;font-weight:700;">Aguardando Validação</span></div>`
     },
     {
       id: "nex",

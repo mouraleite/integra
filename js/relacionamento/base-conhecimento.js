@@ -217,12 +217,12 @@
   #bc-root .bc-fx-n.fim { border-color: #475569; background: #f1f5f9; }
   #bc-root .bc-fx-n.campo { border-color: #2563eb; background: #eff6ff; }
   #bc-root .bc-fx-n.passo { border-color: #64748b; }
-  #bc-root .bc-fx-n.doc_entrada, #bc-root .bc-fx-n.doc_gerado { border-radius: 4px 4px 45% 45% / 4px 4px 14px 14px; padding-bottom: 14px; border-color: #7c3aed; background: #f5f3ff; }
+  #bc-root .bc-fx-n.doc_entrada, #bc-root .bc-fx-n.doc_gerado { border-radius: 4px 4px 45% 45% / 4px 4px 14px 14px; padding-bottom: 14px; border-color: #1b8253; background: #f3f8f5; }
   #bc-root .bc-fx-n.doc_gerado { border-color: #0891b2; background: #ecfeff; }
   #bc-root .bc-rec { display: flex; flex-wrap: wrap; gap: 6px; }
   #bc-root .bc-rec-op { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 99px; background: #fff; cursor: pointer; color: #334155; }
-  #bc-root .bc-rec-op.on { border-color: #7c3aed; background: #f5f3ff; color: #5b21b6; font-weight: 600; }
-  #bc-root .bc-rec-op input { margin: 0; accent-color: #7c3aed; }
+  #bc-root .bc-rec-op.on { border-color: #1b8253; background: #f3f8f5; color: #105436; font-weight: 600; }
+  #bc-root .bc-rec-op input { margin: 0; accent-color: #1b8253; }
   #bc-root .bc-fx-dz { margin: 0 auto; width: 210px; height: 110px; position: relative; }
   #bc-root .bc-fx-dz::before { content: ""; position: absolute; inset: 0; background: #f59e0b; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   #bc-root .bc-fx-dz::after { content: ""; position: absolute; inset: 3px 5px; background: #fffbeb; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
@@ -278,7 +278,7 @@
   #bc-root .bc-dup h4 { margin: 0 0 4px; font-size: .98rem; color: #92400e; } #bc-root .bc-dup.igual h4 { color: #991b1b; }
   #bc-root .bc-dup p { margin: 2px 0; font-size: .86rem; color: #334155; }
   #bc-root .bc-dup textarea { width: 100%; box-sizing: border-box; margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; font-size: .86rem; }
-  #bc-root .bc-dc { border: 1px solid #c7d2fe; background: #f8faff; border-radius: 10px; padding: 12px; margin-top: 8px; }
+  #bc-root .bc-dc { border: 1px solid #bfdccb; background: #f8faff; border-radius: 10px; padding: 12px; margin-top: 8px; }
   #bc-root .bc-dc textarea, #bc-root .bc-dc input[type=text] { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: .88rem; }
   #bc-root .bc-dc-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
   @media (max-width: 900px) { #bc-root .bc-dc-lado { grid-template-columns: 1fr; } }
@@ -713,7 +713,7 @@
           <button class="bc-bt" data-bcdcabrirdir="${esc(c.id)}">Abrir a diretriz</button><button class="bc-bt" data-bcdcajustar>Ajustar a minha</button></div>`).join("")}</div>` : `<div class="bc-dc-faixa ok">✓ Não conflita com as diretrizes e orientações que já existem.</div>`;
       const mudouSecao = !ehDir && R.secao && R.secao !== D.secao ? `<div class="bc-meta" style="margin-top:6px">O Claude sugere a seção <b>${esc(nomeSecao(R.secao))}</b>. <button class="bc-bt" data-bcdcsecao>Mover para lá</button></div>` : "";
       return `<div class="bc-dc">
-        <b style="color:#3730a3">Confira antes de salvar</b>
+        <b style="color:#105436">Confira antes de salvar</b>
         <div class="bc-dc-lado">
           <div><h5>O que você disse</h5><div class="bc-dc-orig">${esc(D.original || "")}</div></div>
           <div><h5>Como vai ficar (pode editar)</h5>

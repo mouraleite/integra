@@ -31,7 +31,7 @@
     return true;
   };
   // Motivos da lista "Venda não recomendada" (mesma regra do selo Não vender: black list, sub judice, atraso hoje, score < 450).
-  const MOT = { bl: ["Black list", "#111827", "⛔"], sj: ["Sub judice", "#7c2d12", "⚖️"], at: ["Atraso hoje", "#dc2626", "🔴"], sc: ["Score baixo", "#9333ea", "📉"] };
+  const MOT = { bl: ["Black list", "#111827", "⛔"], sj: ["Sub judice", "#7c2d12", "⚖️"], at: ["Atraso hoje", "#dc2626", "🔴"], sc: ["Score baixo", "#1b8253", "📉"] };
   // 13/12/2026: sub judice já subentende o atraso: o motivo fica só "Sub judice".
   const limparMot = (x) => { if (x && x.mot && x.mot.includes("sj")) x.mot = x.mot.filter((k) => k !== "at"); return x; };
   const motivosCid = (x) => {

@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=d5e3ec506f">
+  <link rel="stylesheet" href="css/style.css?v=12f5606ada">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -425,12 +425,12 @@
 
     .subjudice-integra-highlight {
       background-color: #fdf4ff !important;
-      border-left: 4px solid #a21caf !important;
+      border-left: 4px solid #1b8253 !important;
       transition: background-color 0.2s ease;
     }
 
     .subjudice-integra-highlight:hover {
-      background-color: #fae8ff !important;
+      background-color: #e6f2ec !important;
     }
 
     /* Estilos para os sub-níveis de Centro de Custo no resumo de empresas */
@@ -1884,7 +1884,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.3180 &nbsp;&middot;&nbsp; 30/12/2026
+            v1.0.3181 &nbsp;&middot;&nbsp; 30/12/2026
           </span>
         </div>
       </div>
@@ -7089,7 +7089,7 @@ FINANCEIRO = NOTAS PAGAS</p>
                   <i data-lucide="map-pin" style="color: var(--color-primary);"></i> Atribuição por Cidades
                 </h3>
                 <p style="font-size: 0.85rem; color: #64748b; margin-top: 0; margin-bottom: 12px;">Atribua e gerencie os operadores responsáveis por cada cidade da sua carteira.</p>
-                <div style="margin-bottom: 15px; padding: 12px 14px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; font-size: 0.82rem; color: #3730a3; line-height: 1.45;">
+                <div style="margin-bottom: 15px; padding: 12px 14px; background: #f3f8f5; border: 1px solid #bfdccb; border-radius: 8px; font-size: 0.82rem; color: #105436; line-height: 1.45;">
                   <strong>Apoio Jurídico (Interno):</strong> acordo judicial quebrado (parcela SA, A1, A2… e passagem pelo jurídico) fica com a <strong>Lucelia</strong>, grupo <em>Acordo Judicial Quebrado</em>. No <strong>31º dia</strong> o grupo passa a <em>Reenviar para Jurídico</em> e o e-mail sai. Em 23/11/2026 o e-mail também sai para quem está com 41 dias. Depois do e-mail, como o Sienge não está sub judice, a tag fica <em>Acordo Judicial - Alterar p/ Sub judice Sienge</em>. Sem acordo (pagou tudo e voltou a atrasar): Lucelia nos primeiros <strong>90 dias</strong> com tag <em>Recente Jurídico</em>; de 90 a 180 dias volta para o operador da carteira, ainda com a mesma tag; depois de 180 dias a tag some da fila, mas a ficha mantém o alerta de passagem pelo jurídico.
                 </div>
               <div class="table-container" style="max-height: 450px; overflow-y: auto;">
@@ -7653,13 +7653,13 @@ FINANCEIRO = NOTAS PAGAS</p>
               </button>
             </div>
             <div class="ficha-acoes">
-              <button class="btn btn-sm" id="btn-toggle-subjudice-integra" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #e9d5ff; font-weight: 600;" onclick="toggleSubjudiceIntegra()" title="Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Cobrança Sub judice.">
+              <button class="btn btn-sm" id="btn-toggle-subjudice-integra" style="display: none; background-color: #fdf4ff; color: #105436; border: 1px solid #bfdccb; font-weight: 600;" onclick="toggleSubjudiceIntegra()" title="Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Cobrança Sub judice.">
                 <i data-lucide="scale" style="width: 14px;" id="icon-subjudice-integra"></i> <span id="text-subjudice-integra">Sub judice no Integra</span>
               </button>
               <button class="btn btn-sm" id="btn-toggle-whatsapp-alert" style="display: none; background-color: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; font-weight: 600;" onclick="toggleWhatsappAlert()" title="alerta para reenviar boleto da remessa mensal para cliente pelo whatsapp conforme o alerta o usuario que tiver o flag">
                 <i data-lucide="bell-off" style="width: 14px;" id="icon-whatsapp-alert"></i> <span id="text-whatsapp-alert">Alerta WhatsApp OFF</span>
               </button>
-              <button class="btn btn-sm" id="btn-followup-gestor" style="display: none; background-color: #fdf4ff; color: #86198f; border: 1px solid #f0abfc; font-weight: 600;" onclick="window.FollowupGestor && window.FollowupGestor.abrirPedido()" title="Só administrador. Manda ao operador responsável um pop-up pedindo atualização detalhada do caso, com o resumo do contrato.">
+              <button class="btn btn-sm" id="btn-followup-gestor" style="display: none; background-color: #fdf4ff; color: #105436; border: 1px solid #bfdccb; font-weight: 600;" onclick="window.FollowupGestor && window.FollowupGestor.abrirPedido()" title="Só administrador. Manda ao operador responsável um pop-up pedindo atualização detalhada do caso, com o resumo do contrato.">
                 <i data-lucide="clipboard-list" style="width: 14px;"></i> Pedir atualização
               </button>
               <span class="ficha-acoes-sep" aria-hidden="true"></span>
@@ -10511,18 +10511,18 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=3180"></script>
+  <script defer src="js/nucleo/data.js?v=3181"></script>
   <script defer src="js/nucleo/sienge-api.js?v=5c759079b8"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=333213ef60"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=3d7ff99ee5"></script>
   <script defer src="js/nucleo/saude-rotinas.js?v=219bef0065"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=db08923962"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=5da6af652f"></script>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=41adb5f102"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos-base.js?v=7036ad4b70"></script>
-  <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos.js?v=c826b25821"></script>
+  <script type="text/x-sob-demanda" data-grupo="mapa-processos" data-src="js/nucleo/mapa-processos.js?v=cea9911709"></script>
   <script defer src="js/projetos/projetos-base.js?v=cf1565caad"></script>
   <script defer src="js/projetos/projetos-atualizacao.js?v=c4230cd184"></script>
   <script defer src="js/projetos/aprovacao-dados.js?v=49b6a61981"></script>
@@ -10537,7 +10537,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/projetos/pesos.js?v=7db04bf637"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=d8ffc905dd"></script>
+  <script defer src="js/nucleo/app.js?v=80557a528b"></script>
   <script defer src="js/nucleo/menu-celular.js?v=0700b306cb"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=582ae1abf4"></script>
@@ -10551,7 +10551,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=9af4fb33cd"></script>
   <script defer src="js/nucleo/central-email.js?v=98b7151fe5"></script>
-  <script defer src="js/nucleo/central-email-reguas.js?v=16d42a40ed"></script>
+  <script defer src="js/nucleo/central-email-reguas.js?v=949ba2c621"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
@@ -10565,13 +10565,13 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=543ee53532"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=837e0d1a4a"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=20fed668c1"></script>
   <script defer src="js/nucleo/home-geral.js?v=d1f445f546"></script>
   <script defer src="js/cobranca/anexos-duplicidade.js?v=e101613a46"></script>
   <script defer src="js/cobranca/anexos.js?v=c9cbb9ec96"></script>
   <script defer src="js/cobranca/iptu-cancelamento.js?v=6d9a23e7f1"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=e2a59ac031"></script>
-  <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c0f1e89a1d"></script>
+  <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c812c6bffb"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
     <script defer src="js/financeiro/gerar-pagamento.js?v=ff4b9d2f2f"></script>
@@ -10583,9 +10583,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/contabil/contabil-depara.js?v=b83fd9e6b4"></script>
   <script defer src="js/financeiro/rydoo.js?v=d79432a256"></script>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
-  <script defer src="js/financeiro/adiantamentos.js?v=9abfbd4645"></script>
+  <script defer src="js/financeiro/adiantamentos.js?v=641cc3b2c8"></script>
   <script defer src="js/financeiro/mutuo-aviso.js?v=656fa07ba6"></script>
-  <script defer src="js/compras/compras-previsoes.js?v=6ed51038f6"></script>
+  <script defer src="js/compras/compras-previsoes.js?v=dcd013fa73"></script>
   <script defer src="js/compras/compras-aprovacoes.js?v=d6e5eb91e2"></script>
   <script defer src="js/compras/painel-semanal-config.js?v=3a48fb54fb"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=19e8893b5b"></script>
@@ -10608,7 +10608,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/config-tags.js?v=97543dd2ec"></script>
   <script defer src="js/nucleo/config-users.js?v=be1c2a68c6"></script>
   <script defer src="js/nucleo/suporte.js?v=ab413f1b3d"></script>
-  <script defer src="js/nucleo/aviso-develop.js?v=50b661e19c"></script>
+  <script defer src="js/nucleo/aviso-develop.js?v=2b6b693fa1"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=658ee17e23"></script>
   <script defer src="js/nucleo/ml-janela.js?v=5e8b77cbb5"></script>
@@ -10616,27 +10616,27 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/escala-home-office.js?v=f0b1a434c8"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
   <script defer src="js/engenharia/construcao-regra.js?v=f39b915cec"></script>
-  <script defer src="js/engenharia/construcao.js?v=66425baf9c"></script>
+  <script defer src="js/engenharia/construcao.js?v=75c3e65599"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=7694553abb"></script>
   <script defer src="js/cobranca/boleto-mes.js?v=b7c5f7b97a"></script>
-  <script defer src="js/cobranca/ficha-nova.js?v=b5dedd8df4"></script>
+  <script defer src="js/cobranca/ficha-nova.js?v=ef1bd064ae"></script>
   <script defer src="js/cobranca/aditamento.js?v=38822fd397"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=b2bde0cb20"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
-  <script defer src="js/relacionamento/base-conhecimento.js?v=fe9c11e28f"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=3bf3df6186"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=e01497b517"></script>
   <script defer src="js/configuracoes/app-cliente.js?v=1db6e87cb7"></script>
   <script defer src="js/nucleo/score-cliente.js?v=4fac2f6236"></script>
-  <script defer src="js/comercial/black-list.js?v=cdfc4e74de"></script>
+  <script defer src="js/comercial/black-list.js?v=be0ff888e5"></script>
   <script defer src="js/sdr/reativacao-carteira.js?v=45d11c0da9"></script>
   <script defer src="js/sdr/lotes-cair.js?v=93a2a35beb"></script>
-  <script defer src="js/sdr/painel-sdr.js?v=b04b2d077d"></script>
+  <script defer src="js/sdr/painel-sdr.js?v=a8a47c4138"></script>
   <script defer src="js/sdr/oportunidades-revenda.js?v=c90e0be872"></script>
   <script defer src="js/sdr/fila-espera.js?v=a7de7c9fcc"></script>
   <script defer src="js/nucleo/parceiro-respostas.js?v=d823890096"></script>
-  <script defer src="js/sdr/lote-reserva.js?v=4c108fc5a2"></script>
-  <script defer src="js/sdr/vendas-sdr.js?v=4c66f7adb7"></script>
+  <script defer src="js/sdr/lote-reserva.js?v=d657d9d9ba"></script>
+  <script defer src="js/sdr/vendas-sdr.js?v=bdf92cb63a"></script>
   <script defer src="js/cobranca/score-config.js?v=6a10318b01"></script>
   <script defer src="js/relacionamento/sdr-popup.js?v=b0ea86ace9"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=286872b5a9"></script>
@@ -10646,7 +10646,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=c8b3d58d17"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
-  <script defer src="js/cobranca/compromissario.js?v=d4a906cc80"></script>
+  <script defer src="js/cobranca/compromissario.js?v=e5f35b8041"></script>
   <script defer src="js/comercial/comercial.js?v=6013cd8be3"></script>
   <script defer src="js/comercial/comercial-abas.js?v=b1ea5940b7"></script>
   <script defer src="js/comercial/comercial-perfil.js?v=41e404fa0a"></script>
@@ -10664,9 +10664,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/comercial/inscricao-unidades.js?v=4cdf846509"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=4501de8761"></script>
   <script defer src="js/financeiro/centros-custo.js?v=7f5f82019a"></script>
-  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=bf1e6d6bdb"></script>
+  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=df3073763d"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=8c81e3c4b8"></script>
+  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=30e4a2c1e2"></script>
   <script defer src="js/financeiro/plano-financeiro.js?v=9b6b497481"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-data.js?v=8871c60b44"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-origem.js?v=69402af372"></script>
@@ -10684,17 +10684,17 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/caixa-indicadores.js?v=9f80360c87"></script>
   <script defer src="js/financeiro/caixa-diario.js?v=7f00cfcf1a"></script>
   <script defer src="js/financeiro/transf-avare.js?v=c14ebc0629"></script>
-  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=ab2b2323ec"></script>
+  <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=a34fa5b47f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=ef7cb63577"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=34f097ac9b"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=3aef1d9786"></script>
   <script defer src="js/financeiro/portal-acessos-config.js?v=80f6d97f39"></script>
-  <script defer src="js/parceiros/portal-painel.js?v=f2325792c1"></script>
+  <script defer src="js/parceiros/portal-painel.js?v=0e0fb7ad5e"></script>
   <script defer src="js/parceiros/portal-parceiro.js?v=53c0c2301c"></script>
   <script defer src="js/contabil/intercompany.js?v=a485dbd590"></script>
-  <script defer src="js/contabil/societario.js?v=4a5fdf5f33"></script>
+  <script defer src="js/contabil/societario.js?v=1ef9cca646"></script>
   <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=231d06a98e"></script>
   <script defer src="js/fiscal/fiscal.js?v=dadb1bdfa7"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-estimativas.js?v=b2b19ecc42"></script>
@@ -10716,7 +10716,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-viabilidade-fotos.js?v=e1a27ff5ec"></script>
   <script defer src="js/orcamento/orion-viabilidade-documentos.js?v=568b8dbb84"></script>
   <script defer src="js/orcamento/orion-viabilidade-tela.js?v=f31dc71d8e"></script>
-  <script defer src="js/orcamento/orion-viabilidade-tela2.js?v=7f4aca4d13"></script>
+  <script defer src="js/orcamento/orion-viabilidade-tela2.js?v=cd0047fda3"></script>
   <script defer src="js/orcamento/orion-viabilidade-relatorio.js?v=a4b1dfc9f8"></script>
   <script defer src="js/fiscal/fiscal-inserir-nota.js?v=5cce74098b"></script>
   <script defer src="js/fiscal/fiscal-enviar-nota.js?v=a5871aa634"></script>
@@ -10725,7 +10725,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/br-calendar.js?v=cae2890bd9"></script>
   <script defer src="js/engenharia/vistoria-regra.js?v=d607c76a73"></script>
   <script defer src="js/engenharia/vistoria-app-ui.js?v=712f48a63f"></script>
-  <script defer src="js/engenharia/verificar-construcao.js?v=4903079a6d"></script>
+  <script defer src="js/engenharia/verificar-construcao.js?v=28f5fc9e5a"></script>
   <script defer src="js/cobranca/financiamento.js?v=c0c1976e9f"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=34a09b99d4"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
@@ -10765,8 +10765,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=d0716c6f9d"></script>
   <script defer src="js/orcamento/orion-obras.js?v=0c3e8db731"></script>
-  <script defer src="js/orcamento/orion-obras-tela.js?v=8025e54bb8"></script>
-  <script defer src="js/orcamento/viabilidade-config.js?v=3180"></script>
+  <script defer src="js/orcamento/orion-obras-tela.js?v=bdf6bd8a37"></script>
+  <script defer src="js/orcamento/viabilidade-config.js?v=3181"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=1e40ae9f92"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=72ae258d49"></script>
   <script defer src="js/orcamento/orion-obras-dfc.js?v=8c1877decc"></script>
@@ -10794,7 +10794,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-novo/orion-novo.js?v=743515e0f3"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=4fa74890ef"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=337c63abfd"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=c78185b73b"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=3e6ee8cd7e"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=253649a117"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=64551550a0"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=efbf8de3fa"></script>
@@ -10805,7 +10805,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=5123d5e380"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=7fe8ad6ff3"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-calc.js?v=7ebdda1d41"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal.js?v=568f46962d"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal.js?v=2a21aad7d6"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-quadro.js?v=dba70b2905"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-detalhe.js?v=70bc587a2e"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-resultado-calc.js?v=4297f11f32"></script>

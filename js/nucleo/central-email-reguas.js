@@ -11,7 +11,7 @@
     { id: "inadimplentes", nome: "Inadimplentes", icone: "alert-triangle", cor: "#dc2626", dica: "Clientes com parcela vencida: os avisos saem pelos dias de atraso.", situacao: "inadimplentes", gatilho: "dias_vencido" },
     { id: "adimplentes", nome: "Adimplentes", icone: "smile", cor: "#16a34a", dica: "Clientes em dia (e todos os ativos): comunicados por disparo manual.", situacao: "adimplentes", gatilho: "manual" },
     { id: "quitados", nome: "Quitados", icone: "badge-check", cor: "#2563eb", dica: "Contratos quitados: comunicados por disparo manual.", situacao: "quitados", gatilho: "manual" },
-    { id: "eventos", nome: "Eventos e avulsos", icone: "zap", cor: "#7c3aed", dica: "Saem quando algo acontece no contrato (CEC, suspensão, compra, quitação) ou numa campanha manual.", situacao: "inadimplentes", gatilho: "manual" }
+    { id: "eventos", nome: "Eventos e avulsos", icone: "zap", cor: "#1b8253", dica: "Saem quando algo acontece no contrato (CEC, suspensão, compra, quitação) ou numa campanha manual.", situacao: "inadimplentes", gatilho: "manual" }
   ];
 
   /** Régua do template (pura). app: funções publicoDe e gatilhoDe da Central. */
@@ -57,8 +57,9 @@
 .crg-res span { display:flex; gap:6px; align-items:center; font-size:.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
 .crg-res strong { display:block; font-size:1.5rem; color:#0f172a; margin-top:4px; }
 .crg-res small { color:#64748b; font-size:.76rem; }
-.crg-grupo td { background:#f5f3ff; color:#4c1d95; font-size:.8rem; padding:8px 12px !important; }
-.crg-grupo small { color:#6b7280; font-weight:400; margin-left:6px; }
+.crg-grupo td { background:#fff; border-top:1px solid #e2e8f0; box-shadow:inset 3px 0 0 #f37021; padding:14px 14px 6px !important; white-space:nowrap; }
+.crg-grupo b { color:#105436; font-size:.7rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
+.crg-grupo small { color:#94a3b8; font-size:.74rem; font-weight:400; margin-left:8px; }
 .crg-card { border:1px solid #e2e8f0; border-radius:14px; background:#fff; margin-bottom:18px; overflow:hidden; }
 .crg-cab { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f1f5f9; flex-wrap:wrap; }
 .crg-cab h3 { margin:0; font-size:1.02rem; display:flex; gap:8px; align-items:center; }
@@ -90,7 +91,7 @@
 .crg-selo { font-size:.66rem; font-weight:800; padding:2px 7px; border-radius:6px; background:#f1f5f9; color:#334155; }
 .crg-selo.k-wesend, .crg-selo.k-email { background:#dbeafe; color:#1e40af; }
 .crg-selo.k-nex { background:#ffedd5; color:#c2410c; } .crg-selo.k-whats { background:#dcfce7; color:#166534; }
-.crg-selo.k-conecta { background:#ede9fe; color:#6d28d9; } .crg-selo.k-boleto { background:#fef3c7; color:#92400e; }
+.crg-selo.k-conecta { background:#e6f2ec; color:#1b8253; } .crg-selo.k-boleto { background:#fef3c7; color:#92400e; }
 .crg-pub { font-size:.76rem; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:1px; }
 .crg-nome strong { display:block; } .crg-nome small { color:#64748b; font-size:.72rem; }
 .crgw-ov { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:10050; display:flex; align-items:center; justify-content:center; padding:16px; }
@@ -211,12 +212,11 @@
       if (r.id === "eventos") {
         const ehCec = (t) => !!(app.ehCec && app.ehCec(t));
         const grupos = [
-          { nome: "Cancelamento pela NEX (CEC)", dica: "Sai ao clicar em Gerar CEC na ficha, com a CEC anexa.", l: lista.filter(ehCec) },
-          { nome: "Suspensão por cláusula suspensiva", dica: "Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa.", l: lista.filter((t) => app.ehSuspensao(t)) },
+          { nome: "Cancelamento pela NEX (CEC)", dica: "Sai ao gerar a CEC na ficha ou ao cancelar no Sienge, com a CEC anexa.", l: lista.filter(ehCec) },
+          { nome: "Suspensão por cláusula suspensiva", dica: "Sai ao efetivar a suspensão, com a carta anexa.", l: lista.filter((t) => app.ehSuspensao(t)) },
           { nome: "Outros eventos e campanhas", dica: "", l: lista.filter((t) => !ehCec(t) && !app.ehSuspensao(t)) }
         ];
-        grupos[2].dica = grupos[2].l.length ? "" : "Nenhuma campanha criada. Use Criar evento.";
-        linhas = grupos.filter((g) => g.l.length || g === grupos[2]).map((g) => `<tr class="crg-grupo"><td colspan="${nCol}"><b>${esc(g.nome)}</b>${g.dica ? ` <small>${esc(g.dica)}</small>` : ""}</td></tr>`
+        linhas = grupos.filter((g) => g.l.length).map((g) => `<tr class="crg-grupo"><td colspan="${nCol}"><b>${esc(g.nome)}</b>${g.dica ? ` <small>${esc(g.dica)}</small>` : ""}</td></tr>`
           + g.l.map(linha).join("")).join("");
       } else linhas = lista.map(linha).join("");
       return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">

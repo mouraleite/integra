@@ -9863,11 +9863,11 @@ window.getFilaQueueGroupMeta = function(group) {
     [G.ZERO_PAGO]: { label: '0% Pago', bg: '#fee2e2', color: '#991b1b' },
     [G.ENTRADA_WEBRO]: { label: 'Pagamento de entrada Webro', bg: '#fff7ed', color: '#c2410c' },
     [G.SUBJUDICE]: { label: 'Sub Judice', bg: '#e2e8f0', color: '#334155' },
-    [G.SUBJUDICE_INTEGRA]: { label: 'Sub judice no Integra', bg: '#fdf4ff', color: '#86198f' },
+    [G.SUBJUDICE_INTEGRA]: { label: 'Sub judice no Integra', bg: '#fdf4ff', color: '#105436' },
     [G.ACORDO_JURIDICO]: { label: 'Acordo Judicial Quebrado', bg: '#fef3c7', color: '#92400e' },
     [G.EXECUTAR_ACORDO_QUEBRADO]: { label: 'Executar Acordo Quebrado', bg: '#ffe4e6', color: '#9f1239' },
-    [G.RECENTE_JURIDICO]: { label: 'Recente Jurídico', bg: '#e0e7ff', color: '#3730a3' },
-    [G.ANALISE_INTERNA_JURIDICO]: { label: 'Análise Interna Jurídico', bg: '#ede9fe', color: '#5b21b6' },
+    [G.RECENTE_JURIDICO]: { label: 'Recente Jurídico', bg: '#e6f2ec', color: '#105436' },
+    [G.ANALISE_INTERNA_JURIDICO]: { label: 'Análise Interna Jurídico', bg: '#e6f2ec', color: '#105436' },
     [G.REENVIAR_JURIDICO]: { label: 'Reenviar para Jurídico - Acordo Judicial Quebrado', bg: '#fee2e2', color: '#991b1b' },
     [G.ALTERAR_SUBJUDICE_SIENGE]: { label: 'Acordo Judicial - Alterar p/ Sub judice Sienge', bg: '#fff7ed', color: '#c2410c' },
     [G.ENVIAR_JURIDICO]: { label: 'Enviar para Jurídico', bg: '#ffedd5', color: '#9a3412' },
@@ -11450,9 +11450,9 @@ window.getRecenteJuridicoAgingHtml = function(client, diffDays) {
   const title = saida !== ""
     ? `Saiu do jurídico há ${saida} dia${saida === 1 ? "" : "s"} sem parcela de acordo (SA/A1…). Lucelia nos primeiros 90 dias; depois volta à carteira com esta tag até 180 dias.`
     : "Saiu do jurídico sem parcela de acordo e voltou a atrasar.";
-  return `<span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #818cf8; background-color: #e0e7ff; color: #3730a3; font-weight: 600;" title="${title}">
+  return `<span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #f37021; background-color: #e6f2ec; color: #105436; font-weight: 600;" title="${title}">
     <i data-lucide="gavel" style="width: 14px; height: 14px;"></i> Recente Jurídico - ${dayLabel}
-    <i data-lucide="trash-2" style="width: 12px; height: 12px; margin-left: 4px; cursor: pointer; color: #4f46e5;" title="Remover marcação" onclick="event.stopPropagation(); window.removerRecenteJuridico(${client.customerId})"></i>
+    <i data-lucide="trash-2" style="width: 12px; height: 12px; margin-left: 4px; cursor: pointer; color: #1b8253;" title="Remover marcação" onclick="event.stopPropagation(); window.removerRecenteJuridico(${client.customerId})"></i>
   </span>`;
 };
 
@@ -11463,7 +11463,7 @@ window.getAnaliseInternaJuridicoAgingHtml = function(client, webro) {
     ? "Análise Interna Jurídico com boleto Webro. Permanece com o operador interno da cidade."
     : "Análise Interna Jurídico: permanece com o operador interno da cidade. O back office (Lucelia) visualiza o grupo ao filtrar pelo próprio nome, sem assumir a tag de responsável.";
   const classe = webro ? ' class="tag-boleto-webro"' : "";
-  const estilo = webro ? "" : ' style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #a78bfa; background-color: #ede9fe; color: #5b21b6; font-weight: 600;"';
+  const estilo = webro ? "" : ' style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #f37021; background-color: #e6f2ec; color: #105436; font-weight: 600;"';
   const icone = webro ? "banknote" : "message-circle";
   return `<span${classe}${estilo} title="${titulo}">
     <i data-lucide="${icone}" style="width: 14px; height: 14px;"></i> Análise Interna Jurídico - ${dayLabel}
@@ -15170,7 +15170,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
         headerRow.className = "fila-group-header";
         const integraGrupo = parte.nome.indexOf("Integra") >= 0;
         const bg = integraGrupo ? "#fdf4ff" : "#f3f4f6";
-        const color = integraGrupo ? "#86198f" : "#334155";
+        const color = integraGrupo ? "#105436" : "#334155";
         const qtd = parte.lista.length === 1 ? "1 título" : parte.lista.length + " títulos";
         headerRow.innerHTML = `<td colspan="11" style="background:${bg};color:${color};font-weight:700;font-size:0.75rem;letter-spacing:0.04em;text-transform:uppercase;padding:8px 12px;border:none;">${parte.nome}<span style="margin-left:8px;letter-spacing:0;text-transform:none;background:rgba(255,255,255,0.7);border:1px solid rgba(0,0,0,0.08);border-radius:999px;padding:2px 8px;font-size:0.72rem;">${qtd}</span></td>`;
         subjudiceBody.appendChild(headerRow);
@@ -15755,7 +15755,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
                 <i data-lucide="scale" style="width: 14px; height: 14px;"></i> Sub judice - ${client.maxDaysDelay} dia${client.maxDaysDelay === 1 ? '' : 's'}
               </span>
               ` : (typeof window.clientIsSubjudiceIntegra === "function" && window.clientIsSubjudiceIntegra(client)) ? `
-              <span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e9d5ff; background-color: #fdf4ff; color: #86198f; font-weight: 600;" title="Sub judice marcado no Integra. Responsável: operador de cobrança back office. No Sienge este título não está sub judice.">
+              <span style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #bfdccb; background-color: #fdf4ff; color: #105436; font-weight: 600;" title="Sub judice marcado no Integra. Responsável: operador de cobrança back office. No Sienge este título não está sub judice.">
                 <i data-lucide="scale" style="width: 14px; height: 14px;"></i> Sub judice no Integra - ${client.maxDaysDelay} dia${client.maxDaysDelay === 1 ? '' : 's'}
               </span>
               ` : (() => {
@@ -20868,15 +20868,15 @@ function renderCustomerOccurrences() {
       card.style.cursor = 'pointer';
     } else if (isReuniaoSemanal) {
       card.style.setProperty('position', 'relative', 'important');
-      card.style.setProperty('background-color', '#eef2ff', 'important');
-      card.style.setProperty('border', '1px solid #c7d2fe', 'important');
-      card.style.setProperty('border-left', '4px solid #4f46e5', 'important');
+      card.style.setProperty('background-color', '#f3f8f5', 'important');
+      card.style.setProperty('border', '1px solid #bfdccb', 'important');
+      card.style.setProperty('border-left', '4px solid #1b8253', 'important');
       card.style.setProperty('box-shadow', '0 0 0 1px rgba(79,70,229,0.10)', 'important');
     } else if (isFollowupGestor) {
       card.style.setProperty('position', 'relative', 'important');
       card.style.setProperty('background-color', '#fdf4ff', 'important');
-      card.style.setProperty('border', '1px solid #f0abfc', 'important');
-      card.style.setProperty('border-left', '4px solid #a21caf', 'important');
+      card.style.setProperty('border', '1px solid #bfdccb', 'important');
+      card.style.setProperty('border-left', '4px solid #1b8253', 'important');
       card.style.setProperty('box-shadow', '0 0 0 1px rgba(162,28,175,0.10)', 'important');
     } else if (isWebroBaixa) {
       card.style.setProperty('position', 'relative', 'important');
@@ -20912,8 +20912,8 @@ function renderCustomerOccurrences() {
       else if (isWebroBaixa) canalIcon = 'banknote';
       else if (isNexLocked) canalIcon = 'mail';
       if (isDommus) canalIcon = 'message-circle';
-      const canalTagBg = isDommus ? '#dcfce7' : (isReuniaoSemanal ? '#e0e7ff' : (isFollowupGestor ? '#fae8ff' : 'rgba(0,0,0,0.05)'));
-      const canalTagColor = isDommus ? '#075e54' : (isReuniaoSemanal ? '#3730a3' : (isFollowupGestor ? '#86198f' : (isWebroBaixa ? '#166534' : 'var(--color-text-muted)')));
+      const canalTagBg = isDommus ? '#dcfce7' : (isReuniaoSemanal ? '#e6f2ec' : (isFollowupGestor ? '#e6f2ec' : 'rgba(0,0,0,0.05)'));
+      const canalTagColor = isDommus ? '#075e54' : (isReuniaoSemanal ? '#105436' : (isFollowupGestor ? '#105436' : (isWebroBaixa ? '#166534' : 'var(--color-text-muted)')));
       const canalTagWeight = (isDommus || isReuniaoSemanal || isWebroBaixa || isFollowupGestor) ? '700' : '400';
       tagsHtml += `<span style="background: ${canalTagBg}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color: ${canalTagColor}; font-weight: ${canalTagWeight};"><i data-lucide="${canalIcon}" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>${occ.canal}</span>`;
     }
@@ -21037,7 +21037,7 @@ function renderCustomerOccurrences() {
       if (isFollowupGestor && occ.followupGestorId && !(occ.replies && occ.replies.length) && window.FollowupGestor) {
           const fgId = String(occ.followupGestorId).replace(/[^A-Za-z0-9_-]/g, "");
           btns.push(`
-            <button class="btn btn-outline btn-sm" style="padding: 2px 6px; font-size: 0.65rem; display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; border-color: #f0abfc; color: #86198f;" onclick="window.FollowupGestor.responderPelaNota('${fgId}')">
+            <button class="btn btn-outline btn-sm" style="padding: 2px 6px; font-size: 0.65rem; display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; border-color: #bfdccb; color: #105436;" onclick="window.FollowupGestor.responderPelaNota('${fgId}')">
               <i data-lucide="message-square" style="width:10px; height:10px;"></i> ${window.FollowupGestor.souAdmin() ? "Ver pedido" : "Responder"}
             </button>
           `);
@@ -50625,7 +50625,7 @@ window.TIMELINE_ACOES_OFICIAIS = [
   { id: 'cob_terceirizada', label: 'Início Terceirizada', color: '#eab308' },
   { id: 'nex_zero', label: 'NEX 0% pago', color: '#0d9488' },
   { id: 'nex', label: 'NEX', color: '#f97316' },
-  { id: 'analise_interna_juridico', label: 'Análise Interna Jurídico', color: '#a855f7' },
+  { id: 'analise_interna_juridico', label: 'Análise Interna Jurídico', color: '#f37021' },
   { id: 'juridico', label: 'Envio Jurídico', color: '#ef4444' }
 ];
 
@@ -50987,7 +50987,7 @@ window.addTimelineAcao = function() {
   const colorInput = document.getElementById('timeline-nova-acao-color');
   if (!input) return;
   const val = input.value.trim();
-  const color = colorInput ? colorInput.value : '#8b5cf6';
+  const color = colorInput ? colorInput.value : '#f37021';
   if (!val) return;
   
   const id = 'acao_' + new Date().getTime();
@@ -51160,7 +51160,7 @@ window.openTimelineNodeModal = function(id) {
       customLabelContainer.style.display = 'block';
       document.getElementById('timeline-modal-custom-label').value = node.label || '';
       const colorInput = document.getElementById('timeline-modal-custom-color');
-      if (colorInput) colorInput.value = node.customColor || '#8b5cf6';
+      if (colorInput) colorInput.value = node.customColor || '#f37021';
     } else {
       customLabelContainer.style.display = 'none';
     }
@@ -51201,7 +51201,7 @@ window.adicionarTimelineNode = function() {
       const labelEl = document.getElementById('timeline-modal-custom-label');
       if(labelEl) labelEl.value = '';
       const colorInput = document.getElementById('timeline-modal-custom-color');
-      if (colorInput) colorInput.value = '#8b5cf6';
+      if (colorInput) colorInput.value = '#f37021';
     }
     
     window.currentModalGatilhos = [];
@@ -65476,17 +65476,17 @@ window.updateSubjudiceIntegraButtonState = async function() {
     : "Marca este título como sub judice só no Integra. No Sienge ele continua fora do sub judice, segue na fila de cobrança e também aparece no menu Sub Judice.";
   if (ativo) {
     btn.className = "btn btn-sm";
-    btn.style.backgroundColor = "#86198f";
-    btn.style.borderColor = "#86198f";
+    btn.style.backgroundColor = "#105436";
+    btn.style.borderColor = "#105436";
     btn.style.color = "#fff";
     if (icon) icon.style.color = "#fff";
     text.textContent = "Sub judice no Integra";
   } else {
     btn.className = "btn btn-sm";
     btn.style.backgroundColor = "#fdf4ff";
-    btn.style.borderColor = "#e9d5ff";
-    btn.style.color = "#86198f";
-    if (icon) icon.style.color = "#86198f";
+    btn.style.borderColor = "#bfdccb";
+    btn.style.color = "#105436";
+    if (icon) icon.style.color = "#105436";
     text.textContent = "Sub judice no Integra";
   }
   if (window.lucide) lucide.createIcons();

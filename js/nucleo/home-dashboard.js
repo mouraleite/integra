@@ -762,7 +762,7 @@ const HomeDashboard = {
         <div style="font-size:0.7rem;font-weight:800;color:#64748b;text-transform:uppercase;margin-bottom:8px;">${title}</div>
         ${showFila ? metric('Fila', s.filaDone, s.capacity, '#105436') : ''}
         ${metric('Ativo', s.ativo, s.capacity, '#2563eb')}
-        ${metric('Receptivo', s.receptivo, s.capacity, '#7c3aed')}
+        ${metric('Receptivo', s.receptivo, s.capacity, '#1b8253')}
         ${metric('Notas internas', s.internas, s.capacity, '#64748b')}
         <div style="font-size:0.72rem;font-weight:700;color:#0f172a;">Total: ${s.total}</div>
       </div>`;

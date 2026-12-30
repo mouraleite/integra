@@ -319,7 +319,7 @@
   .fn-ac{display:inline-flex;align-items:center;gap:6px;flex:none;border-radius:9px;padding:7px 11px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;border:1px solid transparent;}
   .fn-ac svg{width:14px;height:14px;}
   .fn-ac.is-off{background:#f1f5f9;color:#64748b;border-color:#cbd5e1;} .fn-ac.is-on{background:#dcfce7;color:#166534;border-color:#86efac;}
-  .fn-ac.is-sj,.fn-ac.is-pa{background:#fdf4ff;color:#86198f;border-color:#f0abfc;}
+  .fn-ac.is-sj,.fn-ac.is-pa{background:#fdf4ff;color:#105436;border-color:#bfdccb;}
   .fn-ac.is-rn{background:#105436;color:#fff;} .fn-ac.is-ds{background:#f37021;color:#fff;}
   @media (max-width:1366px){.fn-ac span{display:none;}.fn-ac{padding:7px 9px;}}
   /* 28/12/2026: ficha na altura da tela; cada coluna rola por dentro. */

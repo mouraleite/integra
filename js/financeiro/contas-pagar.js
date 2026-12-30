@@ -346,7 +346,7 @@ const ContasPagarApp = {
                       <td style="padding: 16px 12px; text-align: center;"><button type="button" class="btn btn-outline" style="min-width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;" onclick="event.stopPropagation(); ContasPagarApp.removeTitle('${t.id}')" title="Excluir Título"><i data-lucide="trash-2" style="width: 16px; color: #ff4d4f;"></i></button></td>
                     </tr>
                     <tr style="background: #fafbfc; border-bottom: 1px solid #e8e8e8;"
-                        ondragover="event.preventDefault(); this.style.background='#eef2ff'" 
+                        ondragover="event.preventDefault(); this.style.background='#f3f8f5'" 
                         ondragleave="this.style.background='#fafbfc'" 
                         ondrop="event.preventDefault(); this.style.background='#fafbfc'; const attId = event.dataTransfer.getData('text/plain'); if(attId) { ContasPagarApp.linkInlineAttachment('${t.id}', attId); }">
                       <td colspan="8" style="padding: 14px 12px;">

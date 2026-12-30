@@ -13,7 +13,7 @@
   const TIPOS = {
     operador: { nome: "Operador", ic: "👤", cor: "#1d4ed8", fundo: "#eff6ff" },
     sistema: { nome: "Sistema", ic: "⚙️", cor: "#475569", fundo: "#f8fafc" },
-    automacao: { nome: "Automação", ic: "⏱️", cor: "#7c3aed", fundo: "#f5f3ff" },
+    automacao: { nome: "Automação", ic: "⏱️", cor: "#1b8253", fundo: "#f3f8f5" },
     decisao: { nome: "Decisão", ic: "🔀", cor: "#b45309", fundo: "#fffbeb" },
     documento: { nome: "Documento", ic: "📄", cor: "#0891b2", fundo: "#ecfeff" },
     envio: { nome: "Envio", ic: "✉️", cor: "#15803d", fundo: "#f0fdf4" },
