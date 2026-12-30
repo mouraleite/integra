@@ -32,6 +32,8 @@
     if (t && (t.anexarBoletoValido || t.gerarBoleto)) c.push({ k: "boleto", t: "Boleto" });
     return c;
   }
+  // 30/12/2026 (Israel): NEX e boleto vão na coluna Anexos; Canais fica só com e-mail, WhatsApp e Conecta.
+  const ANEXO = { nex: true, boleto: true };
   const estado = (t) => (t.status !== "aprovado" ? "pendente" : t.ativo ? "ligado" : "desligado");
   /** Avisos de controle da régua (puros). */
   function alertas(lista, app) {
@@ -47,6 +49,8 @@
   }
 
   const CSS = `
+.crg-sit { display:flex; justify-content:center; align-items:center; }
+.crg-sem-anexo { color:#94a3b8; }
 .crg-topo { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:14px; }
 .crg-topo p { margin:4px 0 0; color:#64748b; font-size:.84rem; }
 .crg-resumo { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
@@ -174,7 +178,7 @@
       return pontos.map((p) => {
         const st = p.itens.map(estado).sort((a, b) => ordem[a] - ordem[b])[0];
         const nomes = p.itens.map((t) => t.nome);
-        return `<button type="button" class="crg-pt is-${st} ${p.cima ? "em-cima" : "em-baixo"}" style="left:${p.x}%" title="${esc(nomes.join("\n"))}" onclick="CentralReguas.focar('${esc(p.itens[0].id)}')">
+        return `<button type="button" class="crg-pt is-${st} ${p.cima ? "em-cima" : "em-baixo"}" style="left:${p.x}%" title="${esc(nomes.join("\n"))}" onclick="CentralReguas.focar('${esc(p.itens.map((t) => t.id).join(","))}')">
           <span class="crg-bola"></span>${p.itens.length > 1 ? `<span class="crg-pt-n">${p.itens.length}</span>` : ""}
           <span class="crg-pt-rot">${esc(nomes[0].length > 34 ? nomes[0].slice(0, 32) + "…" : nomes[0])}${p.itens.length > 1 ? ` +${p.itens.length - 1}` : ""}<em>${esc(p.rot)}</em></span></button>`;
       }).join("");
@@ -198,15 +202,16 @@
         ${ehEv ? "" : `<td><b>${esc(this.rotuloQuando(app, t))}</b></td>`}
         <td class="crg-pub" title="${esc(this.publicoTxt(app, t))}">${esc(this.publicoTxt(app, t))}</td>
         ${ehEv ? "" : `<td>${esc(freq(t))}</td>`}
-        <td><div class="crg-selos">${canais(t).map((c) => `<span class="crg-selo k-${c.k}">${esc(c.t)}</span>`).join("")}</div></td>
-        <td class="is-center">${situacao(t)}</td>
+        <td><div class="crg-selos">${canais(t).filter((c) => !ANEXO[c.k]).map((c) => `<span class="crg-selo k-${c.k}">${esc(c.t)}</span>`).join("")}</div></td>
+        <td><div class="crg-selos">${canais(t).filter((c) => ANEXO[c.k]).map((c) => `<span class="crg-selo k-${c.k}">${esc(c.t)}</span>`).join("") || `<span class="crg-sem-anexo">—</span>`}</div></td>
+        <td class="is-center"><div class="crg-sit">${situacao(t)}</div></td>
         <td class="is-center">${app.state.envios ? this.enviosHoje(app, t) : "—"}</td>
         <td class="is-center cem-acoes">
           <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
           ${admin && t.status === "aprovado" && !app.ehSuspensao(t) && !(app.ehCec && app.ehCec(t)) ? `<button type="button" class="tvig-ico" title="${app.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora"}" onclick="CentralEmailApp.forcarEnvio('${esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
           ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}
         </td></tr>`;
-      const nCol = ehEv ? 6 : 8;
+      const nCol = ehEv ? 7 : 9;
       // 29/12/2026: em Eventos, a NEX (CEC) e a suspensão por cláusula aparecem como comunicações separadas.
       let linhas;
       if (r.id === "eventos") {
@@ -221,10 +226,10 @@
       } else linhas = lista.map(linha).join("");
       return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">
         ${ehEv
-          ? `<colgroup><col style="width:34%"><col><col style="width:190px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
-        <thead><tr><th>Aviso</th><th>Público</th><th>Canais</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>`
-          : `<colgroup><col style="width:24%"><col style="width:124px"><col><col style="width:110px"><col style="width:170px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
-        <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>`}
+          ? `<colgroup><col style="width:32%"><col><col style="width:150px"><col style="width:110px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
+        <thead><tr><th>Aviso</th><th>Público</th><th>Canais</th><th>Anexos</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>`
+          : `<colgroup><col style="width:23%"><col style="width:110px"><col><col style="width:120px"><col style="width:140px"><col style="width:110px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
+        <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th>Anexos</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>`}
         <tbody>${linhas || `<tr><td colspan="${nCol}" class="crg-sem">Nenhum aviso nesta régua.</td></tr>`}</tbody></table></div>`;
     },
     /** 16/12/2026: régua escolhida nos cartões do topo (só ela mostra os detalhes); guardada na aba do navegador. */
@@ -397,10 +402,12 @@
       div.addEventListener("click", (ev) => { if (ev.target === div) div.remove(); });
       document.body.appendChild(div);
     },
-    focar(id) {
-      const tr = document.getElementById("crg-l-" + id); if (!tr) return;
-      tr.scrollIntoView({ behavior: "smooth", block: "center" });
-      tr.classList.add("crg-foco"); setTimeout(() => tr.classList.remove("crg-foco"), 1800);
+    // 30/12/2026 (Israel): a bolinha com mais de um aviso no mesmo dia destaca todos eles na tabela.
+    focar(ids) {
+      const trs = String(ids || "").split(",").map((id) => document.getElementById("crg-l-" + id)).filter(Boolean);
+      if (!trs.length) return;
+      trs[0].scrollIntoView({ behavior: "smooth", block: "center" });
+      trs.forEach((tr) => { tr.classList.add("crg-foco"); setTimeout(() => tr.classList.remove("crg-foco"), 2400); });
     },
     /* ---------- Criar evento em 4 passos (18/12/2026) ----------
        1. Do que se trata; 2. Disparo; 3. Template (modelo pronto ou IA); 4. Público. No fim abre o editor da
