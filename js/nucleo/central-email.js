@@ -4279,9 +4279,21 @@ const CentralEmailApp = {
     try { await window.hydrateNexHistoryBag(); } catch (e) {}
   },
 
-  async previaTemplate(t) {
+  /** 30/12/2026 (Israel): clientes que a prévia da aprovação deixa escolher (os da tag do template, sem repetir). */
+  candidatosPrevia(t) {
+    const vistos = new Set();
+    return this.clientesDoTemplate(t).concat(this.clientesDaTag(t.tag)).filter((c) => {
+      const k = String(c.customerId) + "-" + String(c.saleId);
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+  },
+
+  async previaTemplate(t, escolhido) {
     try { await this.esperarFila(); } catch (e) {}
     await this.esperarNex(t);
+    if (escolhido) return { titulo: escolhido.customerName || t.nome, html: await this.previaCliente(t, escolhido), cliente: escolhido };
     let c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
     // 28/12/2026: a CEC precisa da data de entrega da NEX e do fim dos 30 dias. A prévia usa o primeiro cliente
     // que já tem NEX entregue registrada (antes pegava qualquer um e as datas saíam em branco "___").
@@ -5070,6 +5082,10 @@ const CentralEmailApp = {
         .cem-acc-head h4{margin:0;}
         .cem-acc-head p{margin:2px 0 0;}
         .cem-acc .cem-aprova-previa{margin:10px 12px 12px;}
+        .cem-aprova-cli{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;background:#f3f8f5;border:1px solid #bfdccb;border-radius:8px;}
+        .cem-aprova-cli label{font-weight:700;color:#105436;font-size:.85rem;white-space:nowrap;}
+        .cem-aprova-cli label small{font-weight:500;color:#64748b;}
+        .cem-aprova-cli select{flex:1;min-width:260px;max-width:100%;}
       </style>
       <div class="cem-head">
         <h3 id="cem-titulo">Aprovar template <small style="font-weight:500;color:#64748b;">${lista.length} pendente(s)</small></h3>
@@ -5090,18 +5106,39 @@ const CentralEmailApp = {
       if (carregados[i]) return;
       carregados[i] = true;
       const t = lista[i];
-      let html;
-      let cliente = null;
-      try { const p = await this.previaTemplate(t); html = p.html; cliente = p.cliente; } catch (e) { html = "Não foi possível montar a prévia agora."; }
-      // Só no pop-up desta abertura (aprovar um fecha e reabre o pop-up com a lista nova).
-      const caixa = pop.isConnected ? pop.querySelector("#cem-aprova-previa-" + i) : null;
-      if (caixa) caixa.innerHTML = html;
-      if (caixa && cliente) this.extrasPrevia(caixa, t, cliente);
-      const ext = pop.isConnected ? pop.querySelector("#cem-aprova-extrato-" + i) : null;
-      if (ext && cliente) {
-        ext.innerHTML = this.botaoExtrato(cliente);
-        if (window.lucide && lucide.createIcons) lucide.createIcons();
-      }
+      // 30/12/2026 (Israel: "não apareceu opção pra eu escolher um cliente que está com a tag"): seletor com os
+      // clientes da tag do template; trocar o cliente remonta a prévia, o anexo e o WhatsApp com os dados dele.
+      const pintar = async (escolhido) => {
+        let html;
+        let cliente = null;
+        try { const p = await this.previaTemplate(t, escolhido); html = p.html; cliente = p.cliente; } catch (e) { html = "Não foi possível montar a prévia agora."; }
+        // Só no pop-up desta abertura (aprovar um fecha e reabre o pop-up com a lista nova).
+        const caixa = pop.isConnected ? pop.querySelector("#cem-aprova-previa-" + i) : null;
+        if (!caixa) return;
+        const cands = this.candidatosPrevia(t);
+        const idx = cliente ? cands.findIndex((c) => c.customerId === cliente.customerId && String(c.saleId) === String(cliente.saleId)) : -1;
+        const rot = (c) => [String(c.customerName || "Cliente").trim(), String(c.unitName || "").trim(), c.saleId ? "título " + c.saleId : "", this.diasAtraso(c, t.tag) ? this.diasAtraso(c, t.tag) + " dias" : ""].filter(Boolean).join(" · ");
+        const seletor = cands.length
+          ? `<div class="cem-aprova-cli"><label for="cem-aprova-cli-${i}">Cliente da prévia <small>(${cands.length} na tag ${this.esc(this.rotuloTag(t.tag))})</small></label>
+              <select id="cem-aprova-cli-${i}" class="cem-campo">${idx < 0 ? `<option value="-1" selected>Escolha um cliente</option>` : ""}${cands.map((c, j) => `<option value="${j}"${j === idx ? " selected" : ""}>${this.esc(rot(c))}</option>`).join("")}</select></div>`
+          : "";
+        caixa.innerHTML = seletor + `<div class="cem-aprova-corpo">${html}</div>`;
+        const sel = caixa.querySelector("select");
+        if (sel) sel.addEventListener("change", () => {
+          const c = cands[Number(sel.value)];
+          if (!c) return;
+          caixa.querySelector(".cem-aprova-corpo").innerHTML = "Montando a prévia com este cliente…";
+          sel.disabled = true;
+          pintar(c);
+        });
+        if (cliente) this.extrasPrevia(caixa, t, cliente);
+        const ext = pop.isConnected ? pop.querySelector("#cem-aprova-extrato-" + i) : null;
+        if (ext) {
+          ext.innerHTML = cliente ? this.botaoExtrato(cliente) : "";
+          if (window.lucide && lucide.createIcons) lucide.createIcons();
+        }
+      };
+      await pintar(null);
     };
     const alternar = (i) => {
       pop.querySelectorAll(".cem-acc").forEach((sec) => {
