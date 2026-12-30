@@ -442,27 +442,15 @@
         "</div>" +
       "</div>" +
       '<div class="alcada-layout">' +
-        ruleCardHtml("dist-alcada-obra", "Sem TVO · obra em andamento", "Aplica quando o empreendimento estiver marcado em obras em andamento.", cfg.workInProgress) +
-        ruleCardHtml("dist-alcada-tvo", "Com TVO · sem obra", "Aplica quando o empreendimento não estiver marcado como obra em andamento.", cfg.withTvo) +
-      "</div>" +
-      '<section class="alcada-card" style="margin-top:14px;">' +
-        '<div class="alcada-card-h">' +
-          "<span>Obras em andamento</span>" +
-        "</div>" +
-        '<div id="dist-alcada-obras-editor"></div>' +
-      "</section>";
-    renderObrasEditor();
+        ruleCardHtml("dist-alcada-obra", "Sem TVO · obra em andamento", "Aplica quando o empreendimento estiver marcado em Obras em andamento, no cadastro da Engenharia (Verificar construção).", cfg.workInProgress) +
+        ruleCardHtml("dist-alcada-tvo", "Com TVO · sem obra", "Aplica quando o empreendimento não estiver marcado em Obras em andamento, no cadastro da Engenharia.", cfg.withTvo) +
+      "</div>";
+    // 30/12/2026 (Israel): a lista de obras em andamento saiu daqui; vem só do cadastro da Engenharia (mesma chave crm_obras_andamento).
     bind();
     if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
   };
 
   window.openDistratoObrasAndamentoConfig = function () {
-    if (typeof window.renderAlcadaDistratoTab === "function") {
-      window.renderAlcadaDistratoTab();
-      const editor = document.getElementById("dist-alcada-obras-editor");
-      if (editor && editor.scrollIntoView) editor.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
     if (window.VerificarConstrucaoApp && typeof window.VerificarConstrucaoApp.abrirModalObrasAndamento === "function") {
       if (typeof window.VerificarConstrucaoApp._ensureModals === "function") {
         window.VerificarConstrucaoApp._ensureModals();
