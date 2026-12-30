@@ -2627,24 +2627,44 @@ tr.tot td{background:#fff7ed!important;font-weight:800;color:#c2410c;border-top:
             pdf.addImage(parte.toDataURL('image/jpeg', 0.92), 'JPEG', margem, margem, largura, h / pxPorMm);
         }
         pdf.save('Sprint Diário - ${dateStr.split("/").join("-")}.pdf');
+        return pdf;
+    }
+    // 30/12/2026: posta direto no chat Cobrança (webhook do Power Automate no servidor). Devolve true se foi.
+    async function postarNoTeams(txt, pdf) {
+        try {
+            const dono = window.opener && !window.opener.closed ? window.opener : window;
+            const auth = dono.MouraAuth;
+            const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers['X-Integra-Token'] = token;
+            let b64 = '';
+            try { if (pdf) b64 = pdf.output('datauristring').split(',')[1] || ''; } catch (e) {}
+            if (b64.length > 3900000) b64 = '';
+            const res = await dono.fetch('/api/sprint-teams', { method: 'POST', headers, body: JSON.stringify({ texto: txt, pdf: b64 }) });
+            const j = await res.json().catch(function () { return {}; });
+            if (res.ok && j.ok) return true;
+            console.warn('[Sprint] Teams', res.status, j.error);
+        } catch (e) { console.warn('[Sprint] Teams', e); }
+        return false;
     }
     async function sendToTeams() {
         const txt = \`${teamsText.replace(/`/g, "\\`").replace(/\\/g, "\\\\")}\`;
-        try { await navigator.clipboard.writeText(txt); } catch (e) { console.error("Erro ao copiar", e); }
-        // Abre a aba do Teams já no clique (aberta depois de gerar o PDF, o navegador bloquearia).
-        const teams = window.open('about:blank', '_blank');
         const botao = document.getElementById('btn-sprint-teams');
         if (botao) { botao.disabled = true; botao.textContent = 'Gerando PDF...'; }
+        let pdf = null;
         try {
-            await baixarPdfSprint();
+            pdf = await baixarPdfSprint();
         } catch (e) {
             console.error("Erro ao gerar o PDF", e);
-            alert("Não consegui gerar o PDF. Use Imprimir e salve como PDF.");
-        } finally {
-            if (botao) { botao.disabled = false; botao.textContent = '💬 Enviar por Teams'; }
         }
-        if (teams) teams.location.href = '${teamsLink}';
-        else window.open('${teamsLink}', '_blank');
+        if (botao) botao.textContent = 'Enviando ao Teams...';
+        const foi = await postarNoTeams(txt, pdf);
+        if (botao) { botao.disabled = false; botao.textContent = '💬 Enviar por Teams'; }
+        if (foi) { alert('Sprint enviado no chat Cobrança do Teams' + (pdf ? ', com o link do PDF.' : '.')); return; }
+        // Sem o envio direto: o jeito antigo (copia o texto e abre o chat).
+        try { await navigator.clipboard.writeText(txt); } catch (e) { console.error("Erro ao copiar", e); }
+        alert('Não consegui postar direto no Teams. O texto foi copiado: cole no chat que vai abrir.');
+        window.open('${teamsLink}', '_blank');
     }
 </script>
 </head><body>
