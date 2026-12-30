@@ -53932,7 +53932,7 @@ window.confirmSuspenderContrato = async function() {
     setStatus("A carta de suspensão não foi emitida.", "erro");
     return;
   }
-  window.mostrarCartaSuspensao(carta.html);
+  // 30/12/2026 (Israel): a carta não abre mais na tela; o andamento fica na própria janela da suspensão.
 
   const toast = (msg, kind) => {
     if (typeof window.nexToast === "function") window.nexToast(msg, kind);
@@ -54041,7 +54041,6 @@ window.confirmSuspenderContrato = async function() {
   }
 
   window.closeSuspenderContratoModal();
-  window.mostrarCartaSuspensao(carta.html);
   toast("Suspensão efetivada. A carta de suspensão foi emitida, o título foi cancelado no Sienge e os documentos foram gravados na unidade.");
   // 30/12/2026 (Israel): aviso interno do distrato por cláusula suspensiva (Teams Comunicação Distratos + e-mail ao
   // comercial, financeiro e SDR). Roda no servidor; falha não desfaz a suspensão.
