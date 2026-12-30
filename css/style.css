@@ -17559,3 +17559,34 @@ button.rel-travado::after { content: " 🔒"; }
 .hg-mp-sat-leg a { margin-left: 4px; }
 .hg-mp-sel.is-lote { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: sticky; top: 0; z-index: 2; }
 .hg-mp-fechar { border: 0; background: #f97316; color: #fff; font-weight: 700; font-size: .75rem; border-radius: 999px; padding: 3px 12px; cursor: pointer; white-space: nowrap; }
+
+/* 30/12/2026: Remessa avulsa › Boletos gerados — faixa do envio automático, cartões que filtram, chips e trilha */
+.remav-rotina { display: flex; align-items: center; gap: 10px; margin: 10px 0 8px; padding: 9px 14px; border-radius: 10px; font-size: .82rem; color: #1e293b; background: #f3f8f5; border: 1px solid #bfdccb; }
+.remav-rotina:empty { display: none; }
+.remav-rotina svg { width: 18px; height: 18px; flex: 0 0 auto; color: #1b8253; }
+.remav-rotina b { color: #105436; }
+.remav-rotina.is-alerta { background: #fff4ea; border-color: #f9b98a; }
+.remav-rotina.is-alerta svg, .remav-rotina.is-alerta b { color: #c2410c; }
+.remav-rotina.is-neutro { background: #f8fafc; border-color: #e2e8f0; }
+.remav-rotina.is-neutro svg { color: #64748b; }
+.remav-kpi-btn { cursor: pointer; text-align: left; font: inherit; transition: box-shadow .15s, border-color .15s; flex: 1 1 170px; }
+.remav-kpi-btn:hover { box-shadow: 0 2px 10px rgba(16, 84, 54, .12); }
+.remav-kpi-btn.is-on { border-color: #1b8253; box-shadow: 0 0 0 2px #bfdccb; }
+.remav-kpi-btn small { display: block; font-size: .68rem; color: #64748b; font-weight: 600; white-space: nowrap; }
+.remav-kpi-btn.is-alerta { border-top-color: #f37021; }
+.remav-kpi-btn.is-alerta .remav-kpi-ico { background: #fff4ea; color: #c2410c; }
+.remav-kpi-btn.is-alerta strong { color: #c2410c; }
+.remav-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 8px; }
+.remav-chips:empty { display: none; }
+.remav-chip { border: 1px solid #e2e8f0; background: #fff; color: #334155; border-radius: 999px; padding: 4px 12px; font-size: .76rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.remav-chip b { color: #105436; margin-left: 2px; }
+.remav-chip:hover { border-color: #bfdccb; background: #f3f8f5; }
+.remav-chip.is-on { background: #105436; border-color: #105436; color: #fff; }
+.remav-chip.is-on b { color: #fff; }
+.remav-ger-tabela td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.remav-cli { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.remav-cli-mail { font-size: .68rem; color: #64748b; overflow: hidden; text-overflow: ellipsis; }
+.remav-trilha { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.remav-trilha-seta { color: #94a3b8; font-weight: 700; font-size: .8rem; }
+.remav-env.is-pago { background: #105436; color: #fff; }
+.remav-ger-tabela .remav-ger-motivo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

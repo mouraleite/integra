@@ -2377,6 +2377,10 @@ async function remessaAvulsaAutoHandler(req, res) {
     est.em = new Date().toISOString();
     est.lockAte = 0;
     if (!falta) est.fim = est.em;
+    // 30/12/2026: resumo da rodada para a tela Boletos gerados (por que saiu ou não saiu boleto).
+    const linhasBat = (bat.linhas || []).length;
+    const vencidasBat = (bat.linhas || []).filter((r) => r && String(r.vencimento || "") < hoje).length;
+    est.resumo = { linhasBatimento: linhasBat, vencidasForaDoAuto: vencidasBat, jaEnviadas: (bat.linhas || []).filter((r) => r && enviado.has(String(r.titulo) + "_" + String(r.parcela))).length, aptosHoje: aptos.length };
     await N.gravarConfig("auto", est, null, "remessa_avulsa_batimento");
     console.log("[remessa-avulsa-auto] " + JSON.stringify({ hoje, aptos: aptos.length, enviados: est.enviados, erros: est.erros, falta }));
     if (falta > 0) dispararUrlAbandonada(req, "/api/remessa-avulsa-auto");

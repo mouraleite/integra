@@ -4281,6 +4281,14 @@ const CentralEmailApp = {
 
   /** 30/12/2026 (Israel): clientes que a prévia da aprovação deixa escolher (os da tag do template, sem repetir). */
   candidatosPrevia(t) {
+    // Suspensão: só quem está com a tag "N dias - Suspender" na Fila (cláusula suspensiva), maior atraso primeiro.
+    if (this.ehSuspensao(t)) {
+      const aplica = window.clientAppliesClausulaSuspensiva, dias = window.clientSuspensivaDias;
+      if (typeof aplica !== "function") return [];
+      return (window.rawClientList || []).filter((c) => { try { return c && aplica(c); } catch (e) { return false; } })
+        .sort((a, b) => ((Number(typeof dias === "function" ? dias(b) : 0) || 0) - (Number(typeof dias === "function" ? dias(a) : 0) || 0)) || String(a.customerName || "").localeCompare(String(b.customerName || ""), "pt-BR"))
+        .slice(0, 400);
+    }
     const vistos = new Set();
     return this.clientesDoTemplate(t).concat(this.clientesDaTag(t.tag)).filter((c) => {
       const k = String(c.customerId) + "-" + String(c.saleId);
@@ -4294,7 +4302,7 @@ const CentralEmailApp = {
     try { await this.esperarFila(); } catch (e) {}
     await this.esperarNex(t);
     if (escolhido) return { titulo: escolhido.customerName || t.nome, html: await this.previaCliente(t, escolhido), cliente: escolhido };
-    let c = this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0];
+    let c = this.ehSuspensao(t) ? this.candidatosPrevia(t)[0] : (this.clientesDoTemplate(t)[0] || this.clientesDaTag(t.tag)[0]);
     // 28/12/2026: a CEC precisa da data de entrega da NEX e do fim dos 30 dias. A prévia usa o primeiro cliente
     // que já tem NEX entregue registrada (antes pegava qualquer um e as datas saíam em branco "___").
     if (c && this.ehCec(t)) {
@@ -5060,7 +5068,7 @@ const CentralEmailApp = {
         <i data-lucide="chevron-right" class="cem-acc-ico" style="width:16px;height:16px;flex:0 0 auto;"></i>
         <div style="flex:1;min-width:0;">
           <h4>${this.esc(t.nome)}</h4>
-          <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " dia(s) depois do pagamento" : ""}${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
+          <p>${this.ehSuspensao(t) ? "Evento: ao efetivar a suspensão (cláusula suspensiva)" : this.ehCec(t) ? "Evento: ao gerar a CEC (NEX)" : this.esc(this.rotuloTag(t.tag)) + " · " + this.esc(t.diasVencido) + " dia(s) depois de vencido" + (Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " dia(s) depois do pagamento" : "")}${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
         </div>
         <div class="cem-aprova-botoes" onclick="event.stopPropagation()">
           <span id="cem-aprova-extrato-${i}"></span>
@@ -5117,11 +5125,13 @@ const CentralEmailApp = {
         if (!caixa) return;
         const cands = this.candidatosPrevia(t);
         const idx = cliente ? cands.findIndex((c) => c.customerId === cliente.customerId && String(c.saleId) === String(cliente.saleId)) : -1;
-        const rot = (c) => [String(c.customerName || "Cliente").trim(), String(c.unitName || "").trim(), c.saleId ? "título " + c.saleId : "", this.diasAtraso(c, t.tag) ? this.diasAtraso(c, t.tag) + " dias" : ""].filter(Boolean).join(" · ");
+        const susp = this.ehSuspensao(t);
+        const diasDe = (c) => susp && typeof window.clientSuspensivaDias === "function" ? Number(window.clientSuspensivaDias(c)) || 0 : this.diasAtraso(c, t.tag);
+        const rot = (c) => [String(c.customerName || "Cliente").trim(), String(c.unitName || "").trim(), c.saleId ? "título " + c.saleId : "", diasDe(c) ? diasDe(c) + " dias" : ""].filter(Boolean).join(" · ");
         const seletor = cands.length
-          ? `<div class="cem-aprova-cli"><label for="cem-aprova-cli-${i}">Cliente da prévia <small>(${cands.length} na tag ${this.esc(this.rotuloTag(t.tag))})</small></label>
+          ? `<div class="cem-aprova-cli"><label for="cem-aprova-cli-${i}">Cliente da prévia <small>(${cands.length} ${susp ? "com a tag Suspender" : "na tag " + this.esc(this.rotuloTag(t.tag))})</small></label>
               <select id="cem-aprova-cli-${i}" class="cem-campo">${idx < 0 ? `<option value="-1" selected>Escolha um cliente</option>` : ""}${cands.map((c, j) => `<option value="${j}"${j === idx ? " selected" : ""}>${this.esc(rot(c))}</option>`).join("")}</select></div>`
-          : "";
+          : (susp ? `<div class="cem-aprova-cli"><label>Nenhum cliente com cláusula suspensiva (tag Suspender) na Fila de hoje.</label></div>` : "");
         caixa.innerHTML = seletor + `<div class="cem-aprova-corpo">${html}</div>`;
         const sel = caixa.querySelector("select");
         if (sel) sel.addEventListener("change", () => {

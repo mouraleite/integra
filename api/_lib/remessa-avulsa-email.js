@@ -690,6 +690,7 @@ module.exports.criarPendenciaVencida = criarPendenciaVencida;
 module.exports.promessaDoCliente = promessaDoCliente;
 module.exports.vencidasSemBoletoValido = vencidasSemBoletoValido;
 module.exports.reavaliarVencidas = reavaliarVencidas;
+module.exports._valorPago = (i) => valorPago(i);
 
 /* 23/12/2026: marca nos envios dos últimos 45 dias se a parcela do boleto já foi paga no Sienge.
    Uma consulta de parcelas por título; para perto de 50 s (a tela chama de novo depois). Nada é gravado no Sienge. */
@@ -699,6 +700,15 @@ function dataPagamento(i) {
   if (datas.length) return datas[datas.length - 1];
   const d = String((i && (i.paymentDate || i.receiptDate || i.lastReceiptDate)) || "").slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : "";
+}
+/** 30/12/2026: valor pago da parcela (soma dos recebimentos; senão o valor da parcela). null quando o Sienge não informa: nunca 0. */
+function valorPago(i) {
+  const num = (x) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : null; };
+  const recs = Array.isArray(i && i.receipts) ? i.receipts : (i && i.receipts ? [i.receipts] : []);
+  const soma = recs.reduce((t, r) => t + (num(r && (r.netAmount ?? r.receiptAmount ?? r.receivedAmount ?? r.amount ?? r.value)) || 0), 0);
+  if (soma > 0) return Math.round(soma * 100) / 100;
+  const v = [i && i.originalAmount, i && i.currentAmount, i && i.amount, i && i.correctedValueWithoutAdditions, i && i.originalValue, i && i.value].map(num).find((x) => x != null);
+  return v != null ? Math.round(v * 100) / 100 : null;
 }
 function parcelaPaga(i) {
   if (!i) return false;
@@ -711,7 +721,9 @@ async function conferirPagos(opts) {
   const limiteMs = (opts && opts.limiteMs) || 50000;
   const desde = Date.now() - 45 * 86400000;
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-  const pendentes = (await listarEnvios()).filter((e) => e.status === "enviado" && !e.pagoEm && e.titulo && e.parcela && Date.parse(e.em || "") >= desde);
+  // Também relê os já pagos com valor 0 (gravados antes de 30/12/2026) para corrigir o valor.
+  const pendentes = (await listarEnvios()).filter((e) => e.status === "enviado" && e.titulo && e.parcela && Date.parse(e.em || "") >= desde
+    && (!e.pagoEm || (e.pagoValor != null && !(Number(e.pagoValor) > 0))));
   const porTitulo = new Map();
   pendentes.forEach((e) => { const t = String(e.titulo); if (!porTitulo.has(t)) porTitulo.set(t, []); porTitulo.get(t).push(e); });
   let conferidos = 0, pagos = 0, faltam = 0;
@@ -729,7 +741,7 @@ async function conferirPagos(opts) {
       const pagoEm = dataPagamento(inst) || hoje;
       const enviadoDia = String(e.em || "").slice(0, 10);
       await gravarCamposEnvio(e.id, {
-        pagoEm, pagoConferidoEm: new Date().toISOString(), pagoValor: Math.round(([inst.correctedValueWithoutAdditions, inst.originalValue, inst.value].map(Number).find((x) => Number.isFinite(x) && x > 0) || 0) * 100) / 100,
+        pagoEm, pagoConferidoEm: new Date().toISOString(), pagoValor: valorPago(inst),
         pagoDepoisDoEnvio: !enviadoDia || pagoEm >= enviadoDia
       });
       pagos++;
