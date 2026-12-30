@@ -29,3 +29,9 @@ test("contrato enviado à mão nos anexos da unidade", () => {
   assert.strictEqual(contratoManual([{ description: "CONTRATO ASSINADO" }], "2026-09-01"), "sem data");
   assert.strictEqual(contratoManual([{ description: "2026.09.02 - AR DIGITAL" }], "2026-09-01"), null);
 });
+
+test("documentos do cliente enviados à mão", () => {
+  const { docsCliente } = require("../api/_lib/anexos-diagnostico")._t;
+  assert.strictEqual(docsCliente([{ description: "2026.08.31 - CNH CLIENTE" }, { description: "2026.08.31 - COMPROVANTE DE ENDEREÇO" }, { description: "2023.01.05 - RG" }], "2026-09-01"), 2);
+  assert.strictEqual(docsCliente([], "2026-09-01"), 0);
+});

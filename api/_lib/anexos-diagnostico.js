@@ -109,6 +109,14 @@ function contratoManual(anexos, dataContrato) {
   }
   return null;
 }
+/** Documentos do cliente enviados à mão no cadastro do Sienge, datados a partir de 15 dias antes do contrato. */
+function docsCliente(anexos, dataContrato) {
+  const min = dataContrato ? new Date(Date.parse(dataContrato) - 15 * 864e5).toISOString().slice(0, 10) : "";
+  return (anexos || []).filter((a) => {
+    const m = String((a && (a.description || a.descricao || a.name)) || "").match(/(\d{4})[.\-/](\d{2})[.\-/](\d{2})/);
+    return m && (!min || m[1] + "-" + m[2] + "-" + m[3] >= min);
+  }).length;
+}
 
 async function siengeGet(caminho, f, prazoMs) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
@@ -145,7 +153,7 @@ async function preparar(o) {
       if (c.cancellationDate || /cancel/i.test(String(c.situation || ""))) return;
       const un = (c.salesContractUnits || c.units || [])[0] || {};
       est.contratos.push({ cc, ccNome: String(c.enterpriseName || ""), id: String(c.id), numero: String(c.number || c.contractNumber || ""),
-        unidade: String(un.name || un.unitName || ""), unitId: String(un.id || un.unitId || ""), data: dia(c.contractDate || c.issueDate) });
+        unidade: String(un.name || un.unitName || ""), unitId: String(un.id || un.unitId || ""), customerId: String(((c.salesContractCustomers || c.customers || []).find((x) => x && x.main) || (c.salesContractCustomers || c.customers || [])[0] || {}).id || ""), data: dia(c.contractDate || c.issueDate) });
     });
     if (res.length < 200) est.fila.shift(); else est.fila[0] = [cc, offset + res.length];
     await salvar();
@@ -172,6 +180,14 @@ async function preparar(o) {
         const a = await siengeGet("/units/" + encodeURIComponent(c.unitId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
         const m = contratoManual((a && a.results) || a || [], c.data);
         if (m) est.manual[c.id] = m;
+        else if (c.customerId) {
+          // 30/12/2026 (Israel): cruza também os anexos do cliente (contrato ou documentos da venda subidos à mão).
+          const b = await siengeGet("/customers/" + encodeURIComponent(c.customerId) + "/attachments?limit=200&offset=0", o.fetch, Math.min(resta - 1500, 15000));
+          const lb = (b && b.results) || b || [];
+          const mc = contratoManual(lb, c.data);
+          if (mc) est.manual[c.id] = mc;
+          else { const n = docsCliente(lb, c.data); if (n) (est.docsCli = est.docsCli || {})[c.id] = n; }
+        }
       } catch (e) { if (e && e.status === 429) break; }
       est.filaUn.shift();
       if (est.filaUn.length % 20 === 0) await salvar();
@@ -191,7 +207,7 @@ async function preparar(o) {
     const nomes = {};
     est.contratos.forEach((c) => { if (c.ccNome) nomes[c.cc] = c.ccNome; });
     await D.from("configuracoes").upsert({ chave: "diagnosticos/anexos_ultimo", valor: { hoje, nomes, campos: ["cc", "unidade", "contrato", "data", "tags"],
-      linhas: est.contratos.map((c) => [c.cc, c.unidade, c.numero || c.id, c.data, (tags[c.id] || []).concat(est.manual && est.manual[c.id] ? ["CONTRATO_MANUAL"] : []).join("|")]) }, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" });
+      linhas: est.contratos.map((c) => [c.cc, c.unidade, c.numero || c.id, c.data, (tags[c.id] || []).concat(est.manual && est.manual[c.id] ? ["CONTRATO_MANUAL"] : []).concat(est.docsCli && est.docsCli[c.id] ? ["DOCS_CLIENTE_" + est.docsCli[c.id]] : []).join("|")]) }, atualizado_em: new Date().toISOString(), atualizado_por: "anexos-diagnostico" }, { onConflict: "chave" });
     await gravar(Object.assign({}, pedido, { estado: undefined, feitoEm: new Date().toISOString(), arquivo: caminho, resumo: { contratos: r.total, pendRecentes: r.pendRecentes } }));
     return { guardado: caminho };
   }
@@ -204,4 +220,4 @@ async function preparar(o) {
   return Object.assign({ enviado: true }, resumo);
 }
 
-module.exports = { preparar, _t: { calcular, montarEmail, faixa, contratoManual } };
+module.exports = { preparar, _t: { calcular, montarEmail, faixa, contratoManual, docsCliente } };
