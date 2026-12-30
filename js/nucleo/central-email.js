@@ -4526,6 +4526,32 @@ const CentralEmailApp = {
     return mapa;
   },
 
+  /* 30/12/2026 (Israel): cadência entre templates da mesma tag (5 → 15 → 25). Ver central-email-cadencia.js. */
+  grupoCadencia(t) {
+    const C = window.CentralEmailCadencia;
+    if (!C) return [];
+    return C.grupo(t, this.state.templates || [], (x) => this.gatilhoDe(x), (x) => this.publicoDe(x).situacao);
+  },
+
+  /** Envios dos últimos dias dos templates de cadência: { "customerId|titulo": [{ templateId, dia }] }. */
+  async historicoCadencia(grupos) {
+    const C = window.CentralEmailCadencia;
+    const ids = [...new Set((grupos || []).flat().map((x) => String(x.id)))];
+    const mapa = {};
+    if (!C || !ids.length || !window.DadosNucleo) return mapa;
+    const desde = new Date(Date.parse(this.hojeIso() + "T12:00:00Z") - C.JANELA_HIST * 864e5).toISOString().slice(0, 10);
+    const envios = await window.DadosNucleo.tabela("central_email_envios").listar({
+      colunas: "template_id,customer_id,titulo,dia,status,extra",
+      filtros: [["template_id", "in", "(" + ids.map((i) => '"' + i + '"').join(",") + ")"], ["dia", "gte", desde], ["status", "eq", "enviado"]]
+    });
+    envios.forEach((v) => {
+      if (!v || v.teste) return;
+      const k = String(v.customerId) + "|" + String(v.titulo);
+      (mapa[k] = mapa[k] || []).push({ templateId: v.templateId, dia: v.dia });
+    });
+    return mapa;
+  },
+
   envioDe(t, c) {
     const m = this.state.envios || {};
     return m[t.id + "|" + String(c.customerId || "") + "|" + String(c.saleId || "")] || null;
@@ -4584,8 +4610,27 @@ const CentralEmailApp = {
       const feitos = await this.lerEnviosDoDia();
       const itens = [];
       const pares = [];
+      // 30/12/2026 (Israel): templates em cadência (ex.: 5 → 15 → 25) esperam 10 dias entre um passo e o próximo e,
+      // depois do Forçar envio, o passo seguinte alcança quem já passou do dia exato. Sem histórico, vale o dia exato.
+      const C = window.CentralEmailCadencia;
+      const grupos = {};
+      ligados.forEach((t) => { const g = this.grupoCadencia(t); if (g.length) grupos[t.id] = g; });
+      let histCad = null;
+      if (Object.keys(grupos).length) {
+        try { histCad = await this.historicoCadencia(Object.values(grupos)); } catch (e) { console.warn("[Central e-mail] cadência", e); }
+      }
+      const clientesDoDia = (t) => {
+        const g = grupos[t.id];
+        if (!g) return this.clientesDoTemplate(t);
+        if (!histCad) return []; // sem o histórico não dá para respeitar o intervalo: espera a próxima rodada
+        const exatos = new Set(this.clientesDoTemplate(t).map((c) => String(c.customerId) + "|" + String(c.saleId)));
+        return this.clientesDoTemplate(t, true).filter((c) => {
+          const k = String(c.customerId) + "|" + String(c.saleId);
+          return C.reguaPode(t, g, this.diasAtraso(c, Number(t.tag)), histCad[k] || [], this.hojeIso(), exatos.has(k));
+        });
+      };
       ligados.forEach((t) => {
-        this.clientesDoTemplate(t).forEach((c) => {
+        clientesDoDia(t).forEach((c) => {
           if (!c || !c.customerId || !c.saleId) return;
           const v = feitos[t.id + "|" + String(c.customerId) + "|" + String(c.saleId)];
           if (v && v.status === "enviado") return;
@@ -4972,9 +5017,21 @@ const CentralEmailApp = {
     if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
     await this.garantirHistoricoNex([t]);
     const feitos = await this.lerEnviosDoDia();
-    const base = soCliente
+    let base = soCliente
       ? (window.rawClientList || []).filter((c) => c && String(c.customerId) === String(soCliente.customerId) && String(c.saleId) === String(soCliente.saleId)).slice(0, 1)
       : this.clientesDoTemplate(t, true);
+    // 30/12/2026 (Israel): template em cadência (ex.: 5 → 15 → 25). Em lote, cada cliente recebe só o passo mais próximo
+    // do atraso dele, e quem recebeu um passo do grupo há menos de 10 dias fica de fora.
+    const grupoCad = soCliente ? [] : this.grupoCadencia(t);
+    let foraCadencia = 0;
+    if (grupoCad.length) {
+      let hist;
+      try { hist = await this.historicoCadencia([grupoCad]); } catch (e) { return avisar("Não consegui ler os envios anteriores da cadência. Tente de novo."); }
+      const C = window.CentralEmailCadencia;
+      const antes = base.length;
+      base = base.filter((c) => C.forcarPode(t, grupoCad, this.diasAtraso(c, Number(t.tag)), hist[String(c.customerId) + "|" + String(c.saleId)] || [], this.hojeIso()));
+      foraCadencia = antes - base.length;
+    }
     const pares = base
       .filter((c) => c && c.customerId && c.saleId)
       // Um cliente só (botão da prévia): pode reenviar quantas vezes quiser (testes); em lote, quem já recebeu fica de fora.
@@ -4985,7 +5042,8 @@ const CentralEmailApp = {
     if (!pares.length) {
       return avisar(soCliente
         ? "Este cliente não está mais na fila."
-        : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora.");
+        : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora."
+          + (foraCadencia ? " " + foraCadencia + " cliente(s) ficaram de fora pela cadência (recebem outro comunicado do grupo ou receberam um há menos de 10 dias)." : ""));
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
     const comCanais = !!(soCliente && t.wesend && t.wesendWhats);
@@ -4997,7 +5055,9 @@ const CentralEmailApp = {
       : this.textoConfirmacaoEnvio(t, pares.length, {
         publico: "tag " + this.rotuloTag(t.tag) + ", com " + t.diasVencido + " dias ou mais de atraso",
         semEmail: t.destino === "fixo" ? 0 : pares.filter((p) => !this.destinatarios(t, p[1]).para.length).length,
-        repeticao: "Quem já recebeu este template antes não recebe de novo.",
+        repeticao: "Quem já recebeu este template antes não recebe de novo."
+          + (grupoCad.length ? " Cadência " + grupoCad.map((x) => x.diasVencido).join(" → ") + " dias: cada cliente recebe só o comunicado mais próximo do atraso dele"
+            + (foraCadencia ? " (" + foraCadencia + " ficaram de fora: recebem outro do grupo ou receberam um há menos de 10 dias)" : "") + "." : ""),
         regua: regua.trim()
       });
     let canais = null;
