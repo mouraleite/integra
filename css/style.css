@@ -17590,3 +17590,5 @@ button.rel-travado::after { content: " 🔒"; }
 .remav-trilha-seta { color: #94a3b8; font-weight: 700; font-size: .8rem; }
 .remav-env.is-pago { background: #105436; color: #fff; }
 .remav-ger-tabela .remav-ger-motivo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.remav-ger-tabela td.remav-mail-col { font-size: .74rem; color: #475569; }
+.remav-ger-tabela td .remav-env { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }

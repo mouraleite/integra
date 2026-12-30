@@ -1421,8 +1421,8 @@ const RemessaAvulsaApp = {
       <div id="remav-ger-chips" class="remav-chips"></div>
       <div class="cc-scroll remav-scroll">
         <table class="cc-table remav-tabela remav-ger-tabela">
-          <colgroup><col style="width:10%"><col style="width:8%"><col><col style="width:8%"><col style="width:11%"><col style="width:25%"><col style="width:10%"><col style="width:11%"></colgroup>
-          <thead><tr><th>Enviado em</th><th class="is-center">Título · parcela</th><th>Cliente</th><th class="is-center">Vencimento</th><th>Boleto</th><th title="Entrega devolvida pelo servidor do cliente, abertura pela imagem de rastreio e pagamento conferido no Sienge">Acompanhamento</th><th>Por</th><th class="is-center">Situação</th></tr></thead>
+          <colgroup><col style="width:8%"><col style="width:6%"><col style="width:14%"><col style="width:13%"><col style="width:6%"><col style="width:9%"><col style="width:23%"><col style="width:8%"><col style="width:13%"></colgroup>
+          <thead><tr><th>Enviado em</th><th class="is-center">Título · parcela</th><th>Cliente</th><th>E-mail</th><th class="is-center">Vencimento</th><th>Boleto</th><th title="Entrega devolvida pelo servidor do cliente, abertura pela imagem de rastreio e pagamento conferido no Sienge">Acompanhamento</th><th>Por</th><th class="is-center">Situação</th></tr></thead>
           <tbody id="remav-ger-body"></tbody>
         </table>
       </div>
@@ -1455,12 +1455,12 @@ const RemessaAvulsaApp = {
   erroCurto(txt) {
     const t = String(txt || "");
     if (!t.trim()) return "";
-    if (/sem e-?mail/i.test(t)) return "Cliente sem e-mail no cadastro do Sienge";
-    if (/\b422\b/.test(t)) return "O Sienge recusou gerar o boleto (422)";
-    if (/\b(429|50\d)\b|rate limit|timeout|fetch failed/i.test(t)) return "Sienge sobrecarregado: nova tentativa automática";
-    if (/boleto válido/i.test(t)) return "Já tinha boleto válido da parcela";
-    if (/administrador/i.test(t)) return "Não enviado pelo administrador";
-    return t.split(/(?<=\.)\s/)[0].slice(0, 90);
+    if (/sem e-?mail/i.test(t)) return "sem e-mail no Sienge";
+    if (/\b422\b/.test(t)) return "Sienge recusou (422)";
+    if (/\b(429|50\d)\b|rate limit|timeout|fetch failed/i.test(t)) return "Sienge ocupado";
+    if (/boleto válido/i.test(t)) return "já tinha boleto válido";
+    if (/administrador/i.test(t)) return "não enviado pelo ADM";
+    return t.split(/(?<=\.)\s/)[0].slice(0, 28);
   },
 
   porCurto(por) {
@@ -1518,12 +1518,12 @@ const RemessaAvulsaApp = {
     const chips = document.getElementById("remav-ger-chips");
     this.pintarRotinaGerados();
     if (g.carregando) {
-      body.innerHTML = `<tr><td colspan="8" class="remav-vazio">Carregando os boletos gerados…</td></tr>`;
+      body.innerHTML = `<tr><td colspan="9" class="remav-vazio">Carregando os boletos gerados…</td></tr>`;
       if (kpis) kpis.innerHTML = "";
       return;
     }
     if (g.erro) {
-      body.innerHTML = `<tr><td colspan="8" class="remav-vazio">${this.esc(g.erro)}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="9" class="remav-vazio">${this.esc(g.erro)}</td></tr>`;
       return;
     }
     const quando = (iso) => {
@@ -1583,7 +1583,7 @@ const RemessaAvulsaApp = {
       }
     }
     if (!rows.length) {
-      body.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;">Nenhum boleto nesse filtro e período.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:30px;">Nenhum boleto nesse filtro e período.</td></tr>`;
       if (window.lucide) window.lucide.createIcons();
       return;
     }
@@ -1606,23 +1606,23 @@ const RemessaAvulsaApp = {
           ? tag("Aberto" + (Number(e.aberturas) > 1 ? " " + e.aberturas + "×" : ""), "ok", "Primeira abertura " + quando(e.primeiraAbertura) + (e.leituraConfirmadaEm ? " · leitura confirmada " + quando(e.leituraConfirmadaEm) : ""))
           : e.naoEntregueEm ? "" : e.rastreio ? tag("Não aberto", "", "A imagem de rastreio ainda não foi carregada.") : "";
         const pg = e.pagoEm ? tag("Pago " + dataBr(e.pagoEm).slice(0, 5) + (Number(e.pagoValor) > 0 ? " · " + brl(e.pagoValor) : ""), "pago", "Parcela paga no Sienge em " + dataBr(e.pagoEm) + (e.pagoDepoisDoEnvio ? " (depois do envio)" : "")) : "";
-        trilha = `<div class="remav-trilha">${[ent, abr, pg].filter(Boolean).join(seta)}</div>`
-          + (e.naoEntregueEm ? `<div class="remav-ger-motivo">${this.esc(this.motivoNaoEntregue(e.naoEntregueMotivo))}</div>` : "");
+        trilha = `<div class="remav-trilha">${[ent, abr, pg].filter(Boolean).join(seta)}</div>`;
       }
-      const motivo = !ok && e.erro ? `<div class="remav-ger-motivo" title="${this.esc(e.erro)}">${this.esc(this.erroCurto(e.erro))}</div>` : "";
+      const motivo = "";
       const promessa = dataBr(e.promessa && e.promessa.data).slice(0, 5);
       const sit = ok
         ? tag("Enviado", "ok")
         : e.status === "aguardando_ok"
           ? (adm ? `<button type="button" class="remav-env-btn is-texto" onclick="RemessaAvulsaApp.decidirDaLista('${this.esc(e.id)}')">Aguardando OK · decidir</button>` : tag("Aguardando OK", "", "Só sai com o OK do administrador."))
           : e.status === "promessa_ativa" ? (adm ? `<button type="button" class="remav-env-btn is-texto" onclick="RemessaAvulsaApp.decidirDaLista('${this.esc(e.id)}')">Promessa ${this.esc(promessa)} · ver</button>` : tag("Promessa " + promessa, "", "O operador registrou promessa de pagamento."))
-          : e.status === "descartado" ? tag("Não enviado", "", e.erro || "")
-          : e.status === "fora_regra" ? tag("Fora da regra", "vencido", e.erro || "")
-          : tag(e.status === "enviando" ? "Enviando" : "Erro", "vencido", e.erro || "");
+          : e.status === "descartado" ? tag("Não enviado", "", this.erroCurto(e.erro) || "")
+          : e.status === "fora_regra" ? tag("Fora da regra", "vencido", this.erroCurto(e.erro) || "")
+          : tag(e.status === "enviando" ? "Enviando" : "Erro: " + (this.erroCurto(e.erro) || "ver detalhe"), "vencido", e.erro || "");
       return `<tr>
         <td>${this.esc(quando(e.em))}</td>
         <td class="is-center"><b>${this.esc(e.titulo || "")}</b> · ${this.esc(e.parcela || "")}</td>
-        <td title="${this.esc((e.cliente || "") + (e.para ? " · " + e.para : ""))}"><div class="remav-cli">${this.esc(String(e.cliente || "").toUpperCase() || "—")}</div>${e.para ? `<div class="remav-cli-mail">${this.esc(e.para)}</div>` : ""}</td>
+        <td title="${this.esc(e.cliente || "")}"><div class="remav-cli">${this.esc(String(e.cliente || "").toUpperCase() || "—")}</div></td>
+        <td class="remav-mail-col" title="${this.esc(e.para || "")}">${this.esc(e.para || "—")}</td>
         <td class="is-center">${this.esc(dataBr(e.vencimento))}</td>
         <td title="${this.esc(boleto)}">${this.esc(boleto)}</td>
         <td>${trilha}</td>
