@@ -287,7 +287,7 @@
           <td style="white-space:nowrap;">E-mail · Teams${e.teamsConfigurado ? "" : ` <span title="Falta o webhook do grupo Comunicação Distratos (TEAMS_DISTRATOS_WEBHOOK na Vercel)" style="color:#c2410c;font-weight:700;">(sem webhook)</span>`}</td>
           <td class="is-center">${admin ? `<button type="button" class="tvig-ico" title="${e.ligado ? "Desligar" : "Ligar"}" onclick="CentralReguas.ligarAvisoInterno(${e.ligado ? "false" : "true"})">${sit}</button>` : sit}</td>
           <td class="is-center">${e.hoje}</td>
-          <td class="is-center"><button type="button" class="tvig-ico" title="Ver prévia" onclick="CentralReguas.previaAvisoInterno()"><i data-lucide="eye" style="width:15px;height:15px;"></i></button></td>
+          <td class="is-center"><button type="button" class="tvig-ico" title="Ver prévia" onclick="CentralReguas.previaAvisoInterno()"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>${admin ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralReguas.editarAvisoInterno()"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}</td>
         </tr></tbody></table></div>`;
     },
     async chamarAvisoInterno(corpo) {
@@ -301,7 +301,50 @@
     async ligarAvisoInterno(ligado) {
       const app = window.CentralEmailApp;
       const j = await this.chamarAvisoInterno({ acao: "config", ligado });
-      if (j && j.error) { alert(j.error); return; }
+      if (j && j.error) { (window.mouraAlert || alert)(j.error); return; }
+      this._avInt = null;
+      if (app) app.render();
+    },
+    /* 30/12/2026 (Israel): edição do aviso interno (destinatários fixos, assunto, Teams, e-mail e assinatura). */
+    editarAvisoInterno(padrao) {
+      const app = window.CentralEmailApp, e = this._avInt;
+      if (!app || !e || e.erro) return;
+      const esc = (x) => app.esc(x);
+      const t = padrao ? e.padrao : e.textos;
+      const emails = (padrao ? e.emailsPadrao : e.fixos).join("\n");
+      document.getElementById("crg-av-ed")?.remove();
+      const div = document.createElement("div");
+      div.id = "crg-av-ed";
+      div.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;";
+      const campo = (id, rot, val, linhas, dica) => `<label style="display:block;margin:0 0 12px;"><span style="display:block;font-size:.78rem;font-weight:700;color:#475569;margin-bottom:4px;">${rot}</span>
+        ${linhas > 1 ? `<textarea id="${id}" rows="${linhas}" class="form-control" style="width:100%;resize:vertical;font-size:.88rem;">${esc(val)}</textarea>` : `<input id="${id}" class="form-control" style="width:100%;font-size:.88rem;" value="${esc(val)}">`}
+        ${dica ? `<small style="color:#64748b;font-size:.72rem;">${dica}</small>` : ""}</label>`;
+      div.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><h3 style="margin:0;color:#105436;font-size:1.05rem;">Editar aviso: distrato por cláusula suspensiva</h3>
+          <button type="button" class="btn" style="background:#f37021;color:#fff;border:0;" onclick="document.getElementById('crg-av-ed').remove()">Fechar</button></div>
+        <p style="margin:0 0 12px;font-size:.8rem;color:#64748b;">Variáveis: ${e.variaveis.map((v) => `<code style="background:#e6f2ec;color:#105436;padding:1px 6px;border-radius:6px;">{{${v}}}</code>`).join(" ")}. No Teams, *texto* sai em negrito. A saudação (Bom dia / Boa tarde / Boa noite) é pelo horário.</p>
+        ${campo("crg-av-emails", "E-mails fixos (um por linha)", emails, 4, "Os usuários com perfil SDR no Integra entram sempre, além destes.")}
+        ${campo("crg-av-assunto", "Assunto do e-mail", t.assunto, 1)}
+        ${campo("crg-av-teams", "Mensagem do Teams (grupo Comunicação Distratos)", t.teams, 7)}
+        ${campo("crg-av-abertura", "E-mail: texto antes do quadro", t.abertura, 3)}
+        ${campo("crg-av-fechamento", "E-mail: texto depois do quadro", t.fechamento, 3)}
+        ${campo("crg-av-assinatura", "Assinatura", t.assinatura, 2)}
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="CentralReguas.editarAvisoInterno(true)">Voltar ao padrão</button>
+          <button type="button" class="btn btn-primary btn-sm" id="crg-av-salvar" onclick="CentralReguas.salvarAvisoInterno()">Salvar</button>
+        </div></div>`;
+      document.body.appendChild(div);
+    },
+    async salvarAvisoInterno() {
+      const app = window.CentralEmailApp;
+      const val = (id) => (document.getElementById(id) || {}).value || "";
+      const btn = document.getElementById("crg-av-salvar");
+      if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
+      const j = await this.chamarAvisoInterno({ acao: "config",
+        emails: val("crg-av-emails").split(/[\s,;]+/).filter(Boolean),
+        textos: { assunto: val("crg-av-assunto"), teams: val("crg-av-teams"), abertura: val("crg-av-abertura"), fechamento: val("crg-av-fechamento"), assinatura: val("crg-av-assinatura") } });
+      if (j && j.error) { if (btn) { btn.disabled = false; btn.textContent = "Salvar"; } (window.mouraAlert || alert)(j.error); return; }
+      document.getElementById("crg-av-ed")?.remove();
       this._avInt = null;
       if (app) app.render();
     },

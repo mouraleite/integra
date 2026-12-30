@@ -54,3 +54,11 @@ test("rota: sem webhook manda só o e-mail e não repete no mesmo título", asyn
   assert.strictEqual(r2.jaEnviado, true);
   assert.strictEqual(mails.length, 1);
 });
+
+test("textos editáveis: variáveis preenchidas e vazio volta ao padrão", () => {
+  const d = core.normalizar({ empreendimentoId: "9999", empreendimento: "X", unidade: "A-1", titulo: "123", cliente: "F" });
+  const cfg = { textos: { teams: "{{saudacao}} · {{cliente}} · {{titulo}}", assinatura: "Equipe Z", assunto: "" } };
+  assert.match(core.textoTeams(d, new Date("2026-12-30T12:00:00Z"), cfg), /^Bom dia · F · 123$/);
+  assert.match(core.htmlEmail(d, null, cfg), /Equipe Z/);
+  assert.strictEqual(core.assunto(d, cfg), "Distrato realizado por cláusula suspensiva · 9999 - A-1");
+});

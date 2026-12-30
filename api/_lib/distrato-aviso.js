@@ -50,7 +50,7 @@ async function enviar(o) {
   const hook = String(process.env.TEAMS_DISTRATOS_WEBHOOK || "");
   if (!reg.teamsEm) {
     if (/^https:\/\//.test(hook)) {
-      const st = await postar(hook, teamsCore.corpoWebhook(core.textoTeams(d, agora), ""), o.fetch);
+      const st = await postar(hook, teamsCore.corpoWebhook(core.textoTeams(d, agora, cfg), ""), o.fetch);
       if (st) reg.teamsErro = "O Teams recusou (" + st + ")"; else { reg.teamsEm = new Date().toISOString(); delete reg.teamsErro; }
     } else { reg.semTeams = true; reg.teamsErro = "Webhook do grupo Comunicação Distratos ainda não configurado."; }
   }
@@ -59,7 +59,7 @@ async function enviar(o) {
     const para = core.destinatarios(cfg.emails, await usuariosAtivos(sb));
     try {
       const { sendMail } = require("../../lib/graph-mail");
-      await (o.sendMail || sendMail)({ to: para.join(","), subject: core.assunto(d), html: core.htmlEmail(d, agora) });
+      await (o.sendMail || sendMail)({ to: para.join(","), subject: core.assunto(d, cfg), html: core.htmlEmail(d, agora, cfg) });
       reg.emailEm = new Date().toISOString(); reg.emailPara = para.length; delete reg.emailErro;
     } catch (e) { reg.emailErro = String((e && e.message) || e).slice(0, 200); }
   }
@@ -82,9 +82,13 @@ async function estado(sb) {
     totalDestinatarios: para.length,
     hoje: lista.filter((v) => String(v.em || "").slice(0, 10) === hoje || String(v.emailEm || "").slice(0, 10) === hoje).length,
     total: lista.length,
-    previaTeams: core.textoTeams(exemplo),
-    previaAssunto: core.assunto(exemplo),
-    previaHtml: core.htmlEmail(exemplo)
+    textos: core.textos(cfg),
+    padrao: core.TEXTOS_PADRAO,
+    variaveis: core.VARIAVEIS,
+    emailsPadrao: core.EMAILS_PADRAO,
+    previaTeams: core.textoTeams(exemplo, null, cfg),
+    previaAssunto: core.assunto(exemplo, cfg),
+    previaHtml: core.htmlEmail(exemplo, null, cfg)
   };
 }
 
@@ -105,6 +109,17 @@ module.exports = async function handler(req, res, o) {
       if (!cad.some((x) => ehPerfilAdmin(x.perfil))) return responder(res, 403, { error: "Só o administrador muda este aviso." });
       const cfg = (await lerCfg(sb, CFG)) || {};
       if (typeof corpo.ligado === "boolean") cfg.ligado = corpo.ligado;
+      // 30/12/2026: textos e destinatários fixos editáveis (vazio = volta ao padrão).
+      if (corpo.textos && typeof corpo.textos === "object") {
+        cfg.textos = {};
+        Object.keys(core.TEXTOS_PADRAO).forEach((k) => { const v = String(corpo.textos[k] == null ? "" : corpo.textos[k]).slice(0, 3000).trim(); if (v && v !== core.TEXTOS_PADRAO[k]) cfg.textos[k] = v; });
+      }
+      if (Array.isArray(corpo.emails)) {
+        const l = [...new Set(corpo.emails.map((e) => String(e || "").trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].slice(0, 30);
+        if (!l.length) return responder(res, 400, { error: "Informe ao menos um e-mail válido." });
+        cfg.emails = l;
+      }
+      cfg.editadoPor = req.integraEmail; cfg.editadoEm = new Date().toISOString();
       await gravarCfg(sb, CFG, cfg);
       return responder(res, 200, { ok: true, ligado: cfg.ligado !== false });
     }
