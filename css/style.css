@@ -17721,3 +17721,12 @@ button.rel-travado::after { content: " 🔒"; }
 .uo-dur b { font-size: .8rem; color: #0f172a; white-space: nowrap; }
 .uo-dica { display: flex; align-items: center; gap: 8px; padding: 14px; border: 1px dashed #bfdccb; border-radius: 12px; color: #64748b; font-size: .84rem; background: #fff; }
 .uo-dica svg { width: 16px; height: 16px; color: #1b8253; }
+
+/* 30/12/2026: botão Atualizar confirmações com largura fixa e ícone girando enquanto roda. */
+.cem-atualizar .cem-atualizar-txt { display: inline-grid; }
+.cem-atualizar .cem-atualizar-txt > span { grid-area: 1 / 1; text-align: center; }
+.cem-atualizar.is-rodando { opacity: 1 !important; cursor: progress; }
+.cem-atualizar.is-rodando svg { animation: cem-girar 0.9s linear infinite; }
+@keyframes cem-girar { to { transform: rotate(360deg); } }
+.cem-rodando { color: #105436; }
+.cem-rodando::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 2px solid #bfdccb; border-top-color: #105436; border-radius: 50%; animation: cem-girar 0.8s linear infinite; }
