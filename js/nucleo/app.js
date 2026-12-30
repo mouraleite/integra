@@ -68340,12 +68340,15 @@ window.gerarMapaZeropaidPDF = async function(opts) {
     const soPreparar = !!(opts && opts.soPreparar);
     // 07/12/2026: { formato: "excel" } = mesmos dados, mas sai a planilha agrupada (empresa › empreendimento › cliente).
     const soExcel = !soPreparar && !!(opts && opts.formato === "excel");
+    // 30/12/2026: { servidor: true } = rotina das segundas (api/inicio-servidor.js): devolve as páginas em HTML e o
+    // texto-resumo, sem baixar arquivo nem copiar; o Chromium do servidor faz o PDF.
+    const servidor = !soPreparar && !soExcel && !!(opts && opts.servidor);
     if (!soPreparar && window._prepRelInicio) {
         try { await window._prepRelInicio; } catch (e) {}
     }
     // 01/12/2026: reserva a área de transferência ainda no clique (o navegador só deixa copiar logo após o clique);
     // o texto-resumo entra nela quando o relatório termina. Sem isso, a cópia falhava e abria o pop-up.
-    if (!soPreparar && !soExcel && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
+    if (!soPreparar && !soExcel && !servidor && typeof window.reservarCopiaInicioContratos === "function") window.reservarCopiaInicioContratos();
     // A entrada Webro vem da lista da Fila de Cobrança (rawClientList). Quem abre o 0% pago direto não passou pela
     // Fila e a lista ficava vazia: o relatório saía com "Entrada Webro 0" (30/11/2026). Monta a Fila por baixo antes.
     if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof loadDashboardData === "function") {
@@ -68425,6 +68428,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
     }));
     if (!zeroList.length && !webroList.length) {
         if (soPreparar) return false;
+        if (servidor) return { erro: "sem-clientes" };
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         alert("Não há clientes 0% pago nem pagando entrada Webro para gerar o relatório de início de contratos.");
         return;
@@ -68835,10 +68839,12 @@ window.gerarMapaZeropaidPDF = async function(opts) {
         `;
 
         // No modo Excel o PDF não é montado (nem precisa da biblioteca).
-        const pdf = soExcel ? null : new window.jspdf.jsPDF("l", "mm", "a4");
+        const pdf = (soExcel || servidor) ? null : new window.jspdf.jsPDF("l", "mm", "a4");
+        const paginas = [];
         const pdfWidth = pdf ? pdf.internal.pageSize.getWidth() : 0;
         const pdfHeight = pdf ? pdf.internal.pageSize.getHeight() : 0;
         const fotografar = async (el, novaPagina) => {
+            if (servidor) { paginas.push({ css: String((el.style && el.style.cssText) || ""), html: String(el.innerHTML || "") }); return; }
             document.body.appendChild(el);
             await yieldUI();
             // Fonte que não termina de carregar travava o html2canvas: espera 2 s e segue sem ela.
@@ -69191,7 +69197,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
             } catch (e) { console.warn("Relatório de início de contratos: texto-resumo", e); }
             // 02/12/2026: copia o resumo assim que ele fica pronto, antes de montar as páginas do PDF (com a espera
             // longa e o download, o navegador deixava de aceitar a cópia e o texto não ia para o Ctrl+C).
-            if (textoResumo && typeof window.copiarTextoInicioContratos === "function") {
+            if (!servidor && textoResumo && typeof window.copiarTextoInicioContratos === "function") {
                 window.copiarTextoInicioContratos(textoResumo);
                 resumoCopiado = true;
             }
@@ -69329,6 +69335,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
                 await fotografar(pg, true);
             }
         }
+        if (servidor) return { paginas, textoResumo };
         // 01/12/2026: nome com a data de geração; o arquivo fica salvo no Integra para o envio semanal (segunda, 7h).
         const p2 = (n) => String(n).padStart(2, "0");
         const dataArq = p2(now.getDate()) + "-" + p2(now.getMonth() + 1) + "-" + now.getFullYear();
@@ -69346,6 +69353,7 @@ window.gerarMapaZeropaidPDF = async function(opts) {
     } catch (e) {
         if (typeof window.cancelarCopiaInicioContratos === "function") window.cancelarCopiaInicioContratos();
         console.error("Erro ao gerar o relatório de início de contratos:", e);
+        if (servidor) return { erro: "falha-ao-montar", detalhe: String((e && e.message) || e).slice(0, 300) };
         alert("Ocorreu um erro ao gerar o " + (soExcel ? "Excel" : "PDF") + ". " + ((e && e.message) || ""));
     } finally {
         if (container && container.parentNode) document.body.removeChild(container);

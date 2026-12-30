@@ -56,6 +56,92 @@ async function pdfDoHtml(html) {
   }
 }
 
+/** PDF de várias páginas A4 deitado (relatório de Início de contratos). */
+async function pdfDasPaginas(paginas) {
+  const padrao = (m) => (m && m.default) || m;
+  const puppeteer = padrao(await import("puppeteer-core"));
+  let b;
+  if (process.env.DIAG_CHROME_PATH) {
+    b = await puppeteer.launch({ executablePath: process.env.DIAG_CHROME_PATH, headless: true, args: ["--no-sandbox"] });
+  } else {
+    const chromium = padrao(await import("@sparticuz/chromium"));
+    for (const f of FONTES) { try { await chromium.font(f); } catch (e) {} }
+    b = await puppeteer.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
+  }
+  try {
+    const page = await b.newPage();
+    await page.setViewport({ width: 1122, height: 793 });
+    await page.setContent(core.htmlDasPaginas(paginas, ORIGEM), { waitUntil: "networkidle0", timeout: 30000 }).catch(() => {});
+    const pdf = await page.pdf({ width: "1122px", height: "793px", printBackground: true, preferCSSPageSize: true });
+    return Buffer.from(pdf);
+  } finally {
+    await b.close().catch(() => {});
+  }
+}
+
+const INICIO_CFG = "cobranca/inicio_teams_config";
+const INICIO_ULT = "cobranca/inicio_teams_ultimo";
+const INICIO_ENSAIO = "cobranca/inicio_servidor_ensaio";
+
+/** Início de contratos: monta no motor de telas (a mesma função do botão) e devolve páginas + texto. */
+async function montarInicio(o) {
+  process.env.TZ = "America/Sao_Paulo";
+  const D = require("../lib/dados-servidor");
+  const T = require("../lib/telas-servidor");
+  const { supabaseAdmin } = require("../lib/supabase-admin");
+  const bloqueios = [];
+  const sbLeitura = D.somenteLeitura(o.sb || supabaseAdmin(), { tabelas: [], bloqueios });
+  const t0 = Date.now();
+  const w = await T.criar({ scripts: T.scriptsDoIndex(), dados: D.montar(sbLeitura), tolerante: true, usuario: "Início de contratos automático" });
+  if (typeof w.gerarMapaZeropaidPDF !== "function") return { erro: "o relatório de início de contratos não carregou no servidor", scriptsComErro: Object.keys(w._telasErros || {}) };
+  const r = (await w.gerarMapaZeropaidPDF({ servidor: true })) || {};
+  return Object.assign({}, r, { ms: Date.now() - t0, bloqueios: bloqueios.slice(0, 30), scriptsComErro: Object.keys(w._telasErros || {}) });
+}
+
+async function rodarInicio(o) {
+  o = o || {};
+  const { supabaseAdmin } = require("../lib/supabase-admin");
+  const ST = require("./_lib/sprint-teams");
+  const sb = o.sb || supabaseAdmin();
+  const agora = new Date();
+  const hoje = cal.todayIsoSP(agora);
+  const horaSP = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false }).format(agora));
+  const cfg = (await ST.lerCfg(sb, INICIO_CFG)) || {};
+  const modo = core.modoDe(cfg);
+  const ult = await ST.lerCfg(sb, INICIO_ULT);
+  const ens = await ST.lerCfg(sb, INICIO_ENSAIO);
+  const seg = core.segundaDaSemana(hoje);
+  let jaUtil = false;
+  for (let d = seg; d < hoje; d = new Date(Date.parse(d + "T12:00:00Z") + 86400000).toISOString().slice(0, 10)) {
+    if (cal.isBusinessDaySP(new Date(d + "T15:00:00Z"))) { jaUtil = true; break; }
+  }
+  const dec = o.forcar ? { acao: "gerar", semana: seg } : core.decidirInicio({
+    modo, diaUtil: cal.isBusinessDaySP(agora), horaSP, hoje, jaUtilNaSemana: jaUtil,
+    ultSemana: ult && ult.semana, ensaioSemana: ens && ens.semana
+  });
+  if (dec.acao !== "gerar") return { rel: "inicio", modo, acao: dec.acao, motivo: dec.motivo };
+  const r = await montarInicio({ sb });
+  if (r.erro || !Array.isArray(r.paginas) || !r.paginas.length) {
+    return { rel: "inicio", modo, acao: "falhou", erro: r.erro || "sem páginas", detalhe: r.detalhe || "", scriptsComErro: r.scriptsComErro };
+  }
+  const pdf = await pdfDasPaginas(r.paginas);
+  const texto = String(r.textoResumo || "📊 *Início de contratos · " + hoje.split("-").reverse().join("/") + "*");
+  if (modo !== "ligado") {
+    const caminho = "sprint/ensaio/inicio-" + hoje + ".pdf";
+    const up = await sb.storage.from("arquivos").upload(caminho, pdf, { contentType: "application/pdf", upsert: true });
+    if (up.error) throw new Error(up.error.message);
+    await ST.gravarCfg(sb, INICIO_ENSAIO, { semana: seg, dia: hoje, quando: new Date().toISOString(), arquivo: caminho, texto, ms: r.ms,
+      paginas: r.paginas.length, bytes: pdf.length, bloqueios: r.bloqueios, scriptsComErro: r.scriptsComErro });
+    return { rel: "inicio", modo, acao: "ensaio", arquivo: caminho, paginas: r.paginas.length, ms: r.ms };
+  }
+  const hook = String(process.env.TEAMS_SPRINT_WEBHOOK || "");
+  if (!/^https:\/\//.test(hook)) return { rel: "inicio", modo, acao: "falhou", erro: "webhook do Teams não configurado" };
+  const pub = await ST.publicar({ sb, hook, texto, pdf, prefixo: "inicio-contratos", rotulo: "Abrir o relatório (PDF)", marcar: false, por: "servidor", auto: true, servidor: true });
+  if (pub.recusado) throw new Error("O Teams recusou a mensagem (" + pub.recusado + ")");
+  await ST.gravarCfg(sb, INICIO_ULT, { semana: seg, dia: hoje, quando: new Date().toISOString(), por: "servidor" });
+  return { rel: "inicio", modo, acao: "enviado", paginas: r.paginas.length, ms: r.ms };
+}
+
 /** Monta o Sprint no motor de telas. gravar=true libera só a base do dia (inadimplencia_snapshots). */
 async function montar(o) {
   process.env.TZ = "America/Sao_Paulo";
@@ -128,7 +214,8 @@ async function handler(req, res) {
   try {
     if (!cronAutorizado(req)) return res.status(401).json({ error: "unauthorized" });
     const q = req.query || {};
-    const r = await rodar({ forcar: q.forcar === "1" || q.forcar === "true" });
+    const forcar = q.forcar === "1" || q.forcar === "true";
+    const r = q.rel === "inicio" ? await rodarInicio({ forcar }) : await rodar({ forcar });
     console.log("[sprint-servidor] " + JSON.stringify(r).slice(0, 600));
     return res.status(200).json(r);
   } catch (e) {
