@@ -175,6 +175,14 @@ async function handler(req, res) {
         const rt = await require("./_lib/distrato-aviso").reenviarTeams({ sb: supabaseAdmin(), por: "rotina" });
         if (rt.tentados) console.log("[distrato-aviso] reenvio Teams " + JSON.stringify({ tentados: rt.tentados, enviados: rt.enviados, erros: rt.erros.length }));
       } catch (eT) { console.warn("[distrato-aviso] reenvio Teams: " + eT.message); }
+      // 30/12/2026 (Israel): selos da WeSend sobem para a unidade no Sienge aqui no servidor (o que as rodadas
+      // anteriores já confirmaram), sem depender de alguém abrir o Acompanhamento. Até 40 s; falha não derruba a rotina.
+      const t0 = Date.now();
+      try {
+        const rs = await require("./_lib/selos-sienge").rodar({ prazoMs: 40000 });
+        if (rs.candidatos || rs.erros.length) console.log("[selos-sienge] " + JSON.stringify({ candidatos: rs.candidatos, enviados: rs.enviados, erros: rs.erros }).slice(0, 1500));
+      } catch (eS) { console.warn("[selos-sienge] " + String((eS && eS.message) || eS).slice(0, 300)); }
+      req.prazoCentralEmailMs = Math.max(150000, 240000 - (Date.now() - t0));
       return require("./_lib/central-email-confirmacoes")(req, res);
     }
     let por = "Rotina automática";

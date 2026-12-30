@@ -1065,6 +1065,8 @@ module.exports.janelaEvento = janelaEvento;
 // Para as rotas de acompanhamento (abertura e confirmações).
 module.exports.lerDoc = lerDoc;
 module.exports.gravarCampos = gravarCampos;
+module.exports.lerEnvio = lerEnvio;
+module.exports.rotuloUnidadeDoTitulo = rotuloUnidadeDoTitulo;
 module.exports.enviosDoPeriodo = enviosDoPeriodo;
 module.exports.tokenAbertura = tokenAbertura;
 module.exports.montarAssunto = montarAssunto;

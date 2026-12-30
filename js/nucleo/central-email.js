@@ -1903,11 +1903,11 @@ const CentralEmailApp = {
     // 30/12/2026: a leitura automática (em segundo plano) já pode estar rodando: o clique passa a mostrar isso
     // e o resultado aparece no fim, em vez de o botão parecer não responder.
     if (a.atualizando) {
-      if (!silencioso) { a.pediuVer = true; a.msg = "Lendo as confirmações na caixa de envio…"; this.render(); }
+      if (!silencioso) { a.pediuVer = true; a.msg = ""; this.render(); }
       return;
     }
     a.atualizando = true;
-    if (!silencioso) a.msg = "Lendo as confirmações na caixa de envio…";
+    if (!silencioso) a.msg = "";
     this.render();
     try {
       const auth = window.MouraAuth;
@@ -2203,7 +2203,7 @@ const CentralEmailApp = {
         <label>Situação<select class="cem-campo" onchange="CentralEmailApp.filtroAcomp('situacao', this.value)">${sit}</select></label>
         <button type="button" class="btn btn-primary cc-atualizar cem-atualizar${a.atualizando ? " is-rodando" : ""}" onclick="CentralEmailApp.atualizarConfirmacoes(false)"${a.atualizando ? " disabled" : ""} title="${a.atualizando ? "Atualizando: lendo as confirmações e subindo os selos" : "Ler entregas, leituras e selos agora"}"><i data-lucide="refresh-cw"></i><span class="cem-atualizar-txt"><span${a.atualizando ? ' style="visibility:hidden"' : ""}>Atualizar confirmações</span><span class="cem-atualizar-alt"${a.atualizando ? "" : ' style="visibility:hidden"'}>Atualizando…</span></span></button>
       </div>
-      <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} <span title="Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.">Como funciona?</span>${a.msg ? ` <strong class="${a.atualizando ? "cem-rodando" : ""}">${this.esc(a.msg)}</strong>` : ""}</p>
+      <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} <span title="Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.">Como funciona?</span>${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
         <colgroup><col style="width:100px"><col style="width:28%"><col style="width:96px"><col style="width:22%"><col style="width:150px"><col style="width:100px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.canal === "wesend" && (e.nex || e.carta)) ? 26 : 0)}px"></colgroup>
         <thead><tr><th>Enviado em</th><th>Cliente e template</th><th>Canal</th><th>Para</th><th title="Situação mais avançada: Enviado, Entregue, Lido, Respondeu, Não entregue ou Erro">Situação</th><th title="Carimbos do tempo da WeSend. Com os selos, o arquivo sobe para a unidade no Sienge.">Selos</th><th class="is-right">Ações</th></tr></thead>
