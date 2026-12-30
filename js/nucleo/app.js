@@ -45490,7 +45490,8 @@ window.nexSincronizarWesend = async function(lista) {
       mudou = true;
       if (arquivo && item.arDigital) {
         try {
-          const sent = await window.nexUploadToSiengeUnit(ctx.customerId, ctx.saleId, arquivo, ["AR DIGITAL", "AR Digital"], item, "nex-ar");
+          // 30/12/2026 (Israel): o laudo da WeSend da NEX sobe como "SELO E-MAIL WESEND NEX" (continua valendo como AR Digital).
+          const sent = await window.nexUploadToSiengeUnit(ctx.customerId, ctx.saleId, arquivo, ["=SELO E-MAIL WESEND NEX"], item, "nex-ar");
           Object.assign(item.arDigital, { siengeSent: true, siengeFileName: sent && sent.fileName, siengeDescription: sent && sent.description, siengeAt: Date.now() });
           await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
           if (typeof window.nexToast === "function") window.nexToast("Laudo da WeSend (AR Digital) do título " + ctx.saleId + " gravado na unidade no Sienge.");

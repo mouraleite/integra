@@ -4822,7 +4822,7 @@ const CentralEmailApp = {
       const lista = (this.acomp().lista || []).filter((e) => e && (e.evento === "suspensao" || e.evento === "cec") && e.canal === "wesend" && (e.entregaEm || (e.naoEntregueEm && comSelos(e))) && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
       const listaW = typeof JSZip === "undefined" ? [] : (this.acomp().lista || []).filter((e) => {
         const w = e && e.whats;
-        if (!w || !(e.evento === "suspensao" || e.evento === "cec") || e.whatsSiengeEm || !e.customerId || !e.titulo || !(Number(w.selos) > 0)) return false;
+        if (!w || !(e.evento === "suspensao" || e.evento === "cec" || (e.canal === "wesend" && e.nex)) || e.whatsSiengeEm || !e.customerId || !e.titulo || !(Number(w.selos) > 0)) return false;
         return !!w.lidoEm || (w.entregueEm && Date.now() - new Date(w.entregueEm).getTime() > 24 * 3600 * 1000);
       });
       for (const e of listaW) {
@@ -4832,11 +4832,13 @@ const CentralEmailApp = {
           if (!arqs.length) continue;
           const zip = new JSZip();
           arqs.forEach((f) => zip.file(f.nome, f.base64, { base64: true }));
-          const cec = e.evento === "cec";
-          const nome = "Selos WhatsApp " + (cec ? "CEC " : "suspensao ") + e.titulo + ".zip";
+          // 30/12/2026 (Israel): nome no Sienge "SELO WHATSAPP WESEND CEC-SUSPENSAO" (ou "... NEX" quando é notificação).
+          const ehNex = !(e.evento === "suspensao" || e.evento === "cec");
+          const compl = ehNex ? "NEX" : "CEC-SUSPENSAO";
+          const nome = "SELO WHATSAPP WESEND " + compl + " " + e.titulo + ".zip";
           const file = new File([await zip.generateAsync({ type: "blob" })], nome, { type: "application/zip" });
           const item = r.body.unidade ? { titulo: String(e.titulo), unitLabel: r.body.unidade } : null;
-          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["SELOS WHATSAPP", "CEC"] : ["SELOS WHATSAPP", "CARTA DE SUSPENSAO"], item, cec ? "cec-whats" : "suspensao-whats");
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, ["=SELO WHATSAPP WESEND " + compl], item, ehNex ? "nex-whats" : "suspensao-whats");
           await this.chamarApi({ laudoSienge: String(e.id), canal: "whats", nome: String((sent && sent.fileName) || nome) });
           e.whatsSiengeEm = new Date().toISOString();
         } catch (err) { console.warn("[Central e-mail] selos do WhatsApp no Sienge", err); }
@@ -4845,12 +4847,12 @@ const CentralEmailApp = {
         try {
           const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo);
           const cec = e.evento === "cec";
-          const nome = "Laudo WeSend " + (cec ? "CEC " : "suspensao ") + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
+          const nome = "SELO E-MAIL WESEND CEC-SUSPENSAO " + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
           const file = new File([arq], nome, { type: arq.type });
           // Sem a Fila carregada o navegador não sabe a unidade: o servidor devolve a do aviso do distrato.
           const ru = await this.chamarApi({ unidadeEnvio: String(e.id) }).catch(() => null);
           const un = ru && ru.ok && ru.body && ru.body.unidade;
-          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["LAUDO WESEND", "CEC"] : ["LAUDO WESEND", "CARTA DE SUSPENSAO"], un ? { titulo: String(e.titulo), unitLabel: un } : null, cec ? "cec-laudo" : "suspensao-laudo");
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, ["=SELO E-MAIL WESEND CEC-SUSPENSAO"], un ? { titulo: String(e.titulo), unitLabel: un } : null, cec ? "cec-laudo" : "suspensao-laudo");
           await this.chamarApi({ laudoSienge: String(e.id), nome: String((sent && sent.fileName) || nome) });
           e.laudoSiengeEm = new Date().toISOString();
         } catch (err) { console.warn("[Central e-mail] laudo da suspensão no Sienge", err); }
