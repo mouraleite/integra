@@ -65,6 +65,19 @@ async function enviar(o) {
       reg.emailEm = new Date().toISOString(); reg.emailPara = para.length; delete reg.emailErro;
     } catch (e) { reg.emailErro = String((e && e.message) || e).slice(0, 200); }
   }
+  // 30/12/2026 (Israel): lote cancelado com cliente na fila de espera do SDR → aviso (pop-up) na hora para quem
+  // incluiu o cliente na fila, sem esperar o estoque do Sienge voltar a "Disponível". Mesmo registro do batimento
+  // (sdr_fila_alertas, um por cliente da fila e unidade), então não duplica quando o lote voltar ao estoque.
+  if (!reg.sdrFilaEm && !o.semSdrFila) {
+    try {
+      const u = await sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, name")
+        .eq("enterprise_id", String(d.empreendimentoId || "")).eq("name", d.unidade).limit(1).maybeSingle();
+      if (u && u.data && u.data.id) {
+        const fr = await require("./sdr-fila").cruzar(sb, [{ id: u.data.id, enterpriseId: u.data.enterprise_id, enterpriseName: u.data.enterprise_name, name: u.data.name }]);
+        reg.sdrFilaEm = new Date().toISOString(); reg.sdrFilaAvisos = Number(fr && fr.alertas) || 0;
+      }
+    } catch (e) { console.warn("[distrato-aviso] fila SDR: " + String((e && e.message) || e).slice(0, 160)); }
+  }
   await gravarCfg(sb, chave, reg);
   return { ok: !!reg.emailEm, teams: !!reg.teamsEm, teamsErro: reg.teamsErro || "", email: !!reg.emailEm, emailPara: reg.emailPara || 0, emailErro: reg.emailErro || "" };
 }
