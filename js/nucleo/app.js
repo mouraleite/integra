@@ -2395,14 +2395,35 @@ window.clientSinalVencimentoBr = function(client) {
   let menor = "";
   insts.forEach((inst) => {
     if (typeof window.installmentIsSinalSI === "function" && !window.installmentIsSinalSI(inst)) return;
-    const iso = String(inst.dueDate || inst.due || "").slice(0, 10);
+    // 30/12/2026: aceita data em qualquer formato (dd/mm/aaaa vinha caindo na conta de dias, com 1 dia de diferença).
+    const iso = typeof window.installmentDueIsoDate === "function" ? window.installmentDueIsoDate(inst) : String(inst.dueDate || inst.due || "").slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && (!menor || iso < menor)) menor = iso;
   });
+  if (!menor) {
+    const titulos = typeof window.clientTitleIdSet === "function" ? window.clientTitleIdSet(client) : new Set();
+    const norm = (v) => String(v == null ? "" : v).replace(/^B-/i, "").split("-")[0].trim();
+    ((typeof AppState !== "undefined" && AppState.defaultersBills) || []).forEach((b) => {
+      if (!b || !b._cachedSinalDue || String(b.customerId) !== String(client.customerId)) return;
+      if (![b.id, b.saleId, b.receivableBillId].some((v) => titulos.has(norm(v)))) return;
+      if (!menor || b._cachedSinalDue < menor) menor = b._cachedSinalDue;
+    });
+  }
   if (!menor) {
     const d = typeof window.clientSinalOverdueDays === "function" ? window.clientSinalOverdueDays(client) : 0;
     if (!(d > 0)) return "";
     const dt = new Date(); dt.setHours(12, 0, 0, 0); dt.setDate(dt.getDate() - Math.round(d));
     menor = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+    // 30/12/2026: a conta de dias erra por 1-3 dias (mora conta do dia útil seguinte). Se houver parcela vencida com
+    // vencimento nessa janela, usa o vencimento real dela.
+    const alvo = new Date(menor + "T12:00:00").getTime();
+    let melhor = "", dist = 4;
+    insts.forEach((inst) => {
+      const iso = typeof window.installmentDueIsoDate === "function" ? window.installmentDueIsoDate(inst) : "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+      const dd = Math.abs(Math.round((new Date(iso + "T12:00:00").getTime() - alvo) / 86400000));
+      if (dd < dist || (dd === dist && iso < melhor)) { dist = dd; melhor = iso; }
+    });
+    if (melhor) menor = melhor;
   }
   return menor.split("-").reverse().join("/");
 };
@@ -2622,6 +2643,8 @@ window.applyCachedParcelaTiposToBill = function(bill) {
         ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(inicio + "T12:00:00")) / 86400000))
         : (typeof window.sinalInstallmentOverdueDays === "function" ? window.sinalInstallmentOverdueDays(inst, bill) : 0));
     if (Number(d) > cachedSiDelay) cachedSiDelay = Number(d) || 0;
+    // 30/12/2026: guarda o vencimento real do sinal (a carta e os templates usam a data, não a conta de dias).
+    if (due && (!bill._cachedSinalDue || due < bill._cachedSinalDue)) bill._cachedSinalDue = due;
   });
   if (cachedSiDelay > 0) {
     bill._hasCachedOverdueSi = true;
