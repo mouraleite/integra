@@ -17763,3 +17763,7 @@ button.rel-travado::after { content: " 🔒"; }
 .susp-passos li.is-aviso .susp-passo-ico { background: #f37021; border-color: #f37021; }
 .susp-passos li.is-erro { color: #b91c1c; font-weight: 700; }
 .susp-passos li.is-erro .susp-passo-ico { background: #b91c1c; border-color: #b91c1c; }
+
+/* 30/12/2026: Acompanhamento — comunicado sem recebimento em 3 dias úteis */
+.cem-ac-alerta { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid #f5c2a8; background: #fff4ec; color: #9a3412; border-radius: 8px; font-size: 0.85rem; }
+.cem-ac-alerta svg { width: 16px; height: 16px; color: #f37021; flex: none; }

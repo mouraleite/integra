@@ -1950,6 +1950,24 @@ const CentralEmailApp = {
   },
 
   /** Administrador: apaga o envio (ex.: e-mail de teste) e a ocorrência automática dele, pelo servidor. */
+  // 30/12/2026 (Israel): comunicado da WeSend que o cliente não recebeu por nenhum canal em 3 dias úteis.
+  faixaSemRecebimento(lista) {
+    const C = window.BrCalendar;
+    if (!C || typeof C.addBusinessDaysIso !== "function") return "";
+    const hoje = C.todayIsoSP(new Date());
+    const itens = (lista || []).filter((e) => {
+      if (!e || e.teste || !e.titulo || !(e.evento === "suspensao" || e.evento === "cec" || e.nex)) return false;
+      const w = e.whats || null;
+      if (!(e.canal === "wesend" || w)) return false;
+      if (e.entregaEm || e.primeiraAbertura || e.leituraConfirmadaEm || (w && (w.entregueEm || w.lidoEm))) return false;
+      const env = e.em || (w && w.enviadoEm);
+      return !!env && hoje >= C.addBusinessDaysIso(C.todayIsoSP(new Date(env)), 3);
+    });
+    if (!itens.length) return "";
+    const tit = itens.map((e) => this.esc(String(e.titulo)));
+    return `<div class="cem-ac-alerta" role="alert"><i data-lucide="alert-triangle"></i><span><strong>${itens.length === 1 ? "1 comunicado sem recebimento" : itens.length + " comunicados sem recebimento"}</strong> há 3 dias úteis: o cliente não recebeu nem o e-mail nem o WhatsApp. Título${itens.length > 1 ? "s" : ""} ${tit.slice(0, 12).join(", ")}${tit.length > 12 ? " e mais " + (tit.length - 12) : ""}.</span></div>`;
+  },
+
   async excluirEnvio(id) {
     if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
     const a = this.acomp();
@@ -2204,6 +2222,7 @@ const CentralEmailApp = {
         <label>Situação<select class="cem-campo" onchange="CentralEmailApp.filtroAcomp('situacao', this.value)">${sit}</select></label>
         <button type="button" class="btn btn-primary cc-atualizar cem-atualizar${a.atualizando ? " is-rodando" : ""}" onclick="CentralEmailApp.atualizarConfirmacoes(false)"${a.atualizando ? " disabled" : ""} title="${a.atualizando ? "Atualizando: lendo as confirmações e subindo os selos" : "Ler entregas, leituras e selos agora"}"><i data-lucide="refresh-cw"></i><span class="cem-atualizar-txt"><span${a.atualizando ? ' style="visibility:hidden"' : ""}>Atualizar confirmações</span><span class="cem-atualizar-alt"${a.atualizando ? "" : ' style="visibility:hidden"'}>Atualizando…</span></span></button>
       </div>
+      ${this.faixaSemRecebimento(a.lista || [])}
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} <span title="Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.">Como funciona?</span>${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
       <div class="cc-scroll cem-ac-scroll"><table class="cc-table cem-tabela cem-tabela-ac">
         <colgroup><col style="width:100px"><col style="width:28%"><col style="width:96px"><col style="width:22%"><col style="width:150px"><col style="width:100px"><col style="width:${(this.souAdmin() ? 98 : 70) + (lista.some((e) => e.wesendEmailId) ? 26 : 0) + (lista.some((e) => e.canal === "wesend" && (e.nex || e.carta)) ? 26 : 0)}px"></colgroup>
@@ -4837,11 +4856,17 @@ const CentralEmailApp = {
       // 30/12/2026 (Israel): com os selos, sobem dois arquivos — o laudo do e-mail (mesmo se não entregue: o selo da
       // devolução é prova) e os carimbos do WhatsApp (quando lido, ou entregue há mais de 24 h).
       const comSelos = (e) => (Array.isArray(e.carimbos) ? e.carimbos : []).some((x) => x && x.carimbo);
-      const lista = (this.acomp().lista || []).filter((e) => e && (e.evento === "suspensao" || e.evento === "cec") && e.canal === "wesend" && (e.entregaEm || (e.naoEntregueEm && comSelos(e))) && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
+      // 30/12/2026 (Israel): sobe com os 3 selos (lido) ou, sem leitura, 3 dias úteis depois da entrega.
+      const tresUteis = (iso) => {
+        const C = window.BrCalendar;
+        if (!iso || !C || typeof C.addBusinessDaysIso !== "function") return !!iso && Date.now() - new Date(iso).getTime() > 5 * 86400000;
+        return C.todayIsoSP(new Date()) >= C.addBusinessDaysIso(C.todayIsoSP(new Date(iso)), 3);
+      };
+      const lista = (this.acomp().lista || []).filter((e) => e && (e.evento === "suspensao" || e.evento === "cec") && e.canal === "wesend" && (e.primeiraAbertura || e.leituraConfirmadaEm || tresUteis(e.entregaEm) || (e.naoEntregueEm && comSelos(e))) && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
       const listaW = typeof JSZip === "undefined" ? [] : (this.acomp().lista || []).filter((e) => {
         const w = e && e.whats;
         if (!w || !(e.evento === "suspensao" || e.evento === "cec" || (e.canal === "wesend" && e.nex)) || e.whatsSiengeEm || !e.customerId || !e.titulo || !(Number(w.selos) > 0)) return false;
-        return !!w.lidoEm || (w.entregueEm && Date.now() - new Date(w.entregueEm).getTime() > 24 * 3600 * 1000);
+        return !!w.lidoEm || tresUteis(w.entregueEm);
       });
       for (const e of listaW) {
         if (!pode("w:" + e.id)) continue;

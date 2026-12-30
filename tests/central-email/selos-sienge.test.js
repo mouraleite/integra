@@ -23,8 +23,13 @@ test("zip: monta e lê de volta, inclusive deflate", () => {
 });
 
 test("seleção: e-mail entregue de suspensão sem selo no Sienge; NEX só pelo WhatsApp", () => {
-  const base = { evento: "suspensao", canal: "wesend", wesendEmailId: "w1", titulo: "1001", entregaEm: "2026-12-30T12:00:00Z" };
-  assert.strictEqual(S.precisaEmail(base), true);
+  const base = { evento: "suspensao", canal: "wesend", wesendEmailId: "w1", titulo: "1001", entregaEm: "2026-12-30T12:00:00Z", primeiraAbertura: "2026-12-30T13:00:00Z" };
+  assert.strictEqual(S.precisaEmail(base, AGORA.getTime()), true);
+  // entregue e não lido: só depois de 3 dias úteis (30/12 → 05/01, com o feriado de 01/01)
+  const so = Object.assign({}, base, { primeiraAbertura: undefined });
+  assert.strictEqual(S.precisaEmail(so, AGORA.getTime()), false);
+  assert.strictEqual(S.precisaEmail(so, new Date("2027-01-04T15:00:00Z").getTime()), false);
+  assert.strictEqual(S.precisaEmail(so, new Date("2027-01-05T15:00:00Z").getTime()), true);
   assert.strictEqual(S.precisaEmail(Object.assign({}, base, { laudoSiengeEm: "x" })), false);
   assert.strictEqual(S.precisaEmail(Object.assign({}, base, { evento: undefined, nex: true })), false);
   const w = { canal: "wesend", nex: true, titulo: "1002", whats: { selos: 2, lidoEm: "2026-12-30T10:00:00Z" } };
@@ -49,8 +54,8 @@ test("nomes no padrão da unidade", () => {
 
 test("rodada: sobe e-mail e WhatsApp, grava os campos e registra falha", async () => {
   const linhas = [
-    { id: "env1", titulo: "1001", customer_id: "9", extra: { evento: "suspensao", canal: "wesend", wesendEmailId: "w1", entregaEm: "2026-12-30T12:00:00Z", whats: { selos: 2, lidoEm: "2026-12-30T12:05:00Z" } } },
-    { id: "env2", titulo: "1002", customer_id: "8", extra: { evento: "cec", canal: "wesend", wesendEmailId: "w2", entregaEm: "2026-12-30T12:00:00Z" } }
+    { id: "env1", titulo: "1001", customer_id: "9", extra: { evento: "suspensao", canal: "wesend", wesendEmailId: "w1", entregaEm: "2026-12-30T12:00:00Z", primeiraAbertura: "2026-12-30T12:10:00Z", whats: { selos: 2, lidoEm: "2026-12-30T12:05:00Z" } } },
+    { id: "env2", titulo: "1002", customer_id: "8", extra: { evento: "cec", canal: "wesend", wesendEmailId: "w2", entregaEm: "2026-12-30T12:00:00Z", primeiraAbertura: "2026-12-30T12:10:00Z" } }
   ];
   const gravados = {}, posts = [];
   const sb = {
@@ -62,7 +67,7 @@ test("rodada: sobe e-mail e WhatsApp, grava os campos e registra falha", async (
   };
   const laudoZip = zip.montar([{ nome: "x.txt", dados: Buffer.from("x") }, { nome: "Laudo.pdf", dados: Buffer.from("%PDF laudo") }]);
   const deps = {
-    sb, agora: AGORA,
+    sb, agora: AGORA, avisar: async () => {},
     lerEnvio: async (id) => Object.assign({}, linhas.find((l) => l.id === id).extra, gravados[id] || {}),
     gravarCampos: async (id, obj) => { gravados[id] = Object.assign(gravados[id] || {}, obj); return true; },
     rotuloUnidade: async (t) => (t === "1001" ? "1001 - D-29" : "1002 - C-31"),
@@ -79,4 +84,14 @@ test("rodada: sobe e-mail e WhatsApp, grava os campos e registra falha", async (
   assert.match(gravados.env1.whatsSiengeArquivo, /SELO WHATSAPP WESEND CEC-SUSPENSAO 30\.12\.2026\.zip$/);
   assert.strictEqual(gravados.env2.selosSienge.email.falhas, 1);
   assert.ok(posts.every((p) => /^\/units\/555\/attachments\?description=2026\.12\.30/.test(p.caminho)));
+});
+
+test("sem recebimento: nada entregue em nenhum canal depois de 3 dias úteis", () => {
+  const e = { evento: "cec", canal: "wesend", titulo: "1003", enviadoEm: "2026-12-30T12:00:00Z", whats: { enviadoEm: "2026-12-30T12:01:00Z" } };
+  assert.strictEqual(S.semRecebimento(e, new Date("2027-01-04T15:00:00Z").getTime()), false);
+  assert.strictEqual(S.semRecebimento(e, new Date("2027-01-05T15:00:00Z").getTime()), true);
+  assert.strictEqual(S.semRecebimento(Object.assign({}, e, { whats: { entregueEm: "x" } }), new Date("2027-01-05T15:00:00Z").getTime()), false);
+  assert.strictEqual(S.semRecebimento(Object.assign({}, e, { entregaEm: "x" }), new Date("2027-01-05T15:00:00Z").getTime()), false);
+  assert.strictEqual(S.semRecebimento(Object.assign({}, e, { teste: true }), new Date("2027-01-05T15:00:00Z").getTime()), false);
+  assert.strictEqual(S.semRecebimento(Object.assign({}, e, { alertaSemRecebimentoEm: "x" }), new Date("2027-01-05T15:00:00Z").getTime()), false);
 });

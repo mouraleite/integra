@@ -12109,7 +12109,8 @@ window.nexAgingSpecialHtml = function(client) {
   }
   // 21/12/2026: NEX entregue que perdeu validade por pagamento (sem NEX válida mais nova): o cliente volta à régua
   // e a tag pede uma nova NEX.
-  const perdida = !hasNex && typeof window.nexPerdidaPorPagamento === "function" ? window.nexPerdidaPorPagamento(client) : null;
+  // 30/12/2026 (Israel): "NEX sem validade" não aparece na Fila (poluía demais). A informação continua na aba NEX do cliente.
+  const perdida = false && !hasNex && typeof window.nexPerdidaPorPagamento === "function" ? window.nexPerdidaPorPagamento(client) : null;
   if (perdida) {
     const cidP = Number(client.customerId) || 0;
     const sidP = String(client.saleId || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
@@ -15756,7 +15757,7 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <span class="badge" style="${getOperatorBadgeStyle(client.assignedOperator)}">${client.assignedOperator}</span>
           </td>
           <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
-            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;">
+            <div style="display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 4px; white-space: nowrap;">
               ${typeof window.renegTagFilaHtml === "function" ? window.renegTagFilaHtml(client) : ""}
               ${(() => {
                   // 23/12/2026: a etiqueta 🤝 Reneg é complementar: a do grupo (Sub judice, Acordo quebrado...) continua ao lado.

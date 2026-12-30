@@ -16,15 +16,34 @@ const POR_RODADA = 10;
 const ehSuspCec = (e) => e.evento === "suspensao" || e.evento === "cec";
 const comCarimbo = (e) => (Array.isArray(e.carimbos) ? e.carimbos : []).some((x) => x && x.carimbo);
 
-function precisaEmail(e) {
+// 30/12/2026 (Israel): envio + entrega já valem juridicamente; a leitura reforça. Sobe com os 3 selos (lido) ou,
+// sem leitura, 3 dias úteis depois da entrega. O mesmo prazo vale para o alerta de "nada recebido".
+const DIAS_UTEIS = 3;
+function passouDiasUteis(iso, agora, n) {
+  if (!iso) return false;
+  const Cal = require("../../lib/br-calendar");
+  const dia = Cal.todayIsoSP(new Date(iso));
+  return Cal.todayIsoSP(new Date(agora || Date.now())) >= Cal.addBusinessDaysIso(dia, n == null ? DIAS_UTEIS : n);
+}
+const emailLido = (e) => !!(e.primeiraAbertura || e.leituraConfirmadaEm);
+function precisaEmail(e, agora) {
   return !!(e && ehSuspCec(e) && e.canal === "wesend" && e.wesendEmailId && !e.laudoSiengeEm && e.titulo
-    && (e.entregaEm || (e.naoEntregueEm && comCarimbo(e))));
+    && (emailLido(e) || passouDiasUteis(e.entregaEm, agora) || (e.naoEntregueEm && comCarimbo(e))));
 }
 function precisaWhats(e, agora) {
   const w = e && e.whats;
   if (!w || e.whatsSiengeEm || !e.titulo || !(Number(w.selos) > 0)) return false;
   if (!(ehSuspCec(e) || (e.canal === "wesend" && e.nex))) return false;
-  return !!w.lidoEm || !!(w.entregueEm && (agora || Date.now()) - new Date(w.entregueEm).getTime() > 24 * H);
+  return !!w.lidoEm || passouDiasUteis(w.entregueEm, agora);
+}
+// Comunicado da WeSend que o cliente não recebeu por nenhum canal (nem e-mail nem WhatsApp) em 3 dias úteis.
+function semRecebimento(e, agora) {
+  if (!e || e.teste || e.alertaSemRecebimentoEm || !e.titulo) return false;
+  const w = e.whats || null;
+  if (!(e.canal === "wesend" || w)) return false;
+  if (!(ehSuspCec(e) || e.nex)) return false;
+  const recebeu = e.entregaEm || emailLido(e) || (w && (w.entregueEm || w.lidoEm));
+  return !recebeu && passouDiasUteis(e.enviadoEm || (w && w.enviadoEm), agora);
 }
 // Trava: no máximo uma tentativa a cada 2 h e até 5 falhas por canal.
 function podeTentar(e, canal, agora) {
@@ -106,12 +125,13 @@ async function rodar(opcoes) {
   const agora = d.agora ? d.agora.getTime() : Date.now();
   const inicio = Date.now(), prazo = Number(o.prazoMs) || 60000;
   const desde = new Date(agora - 30 * 24 * H).toISOString().slice(0, 10);
-  const q = await d.sb.from("central_email_envios").select("id, titulo, customer_id, extra").gte("dia", desde).limit(2000);
+  const q = await d.sb.from("central_email_envios").select("id, titulo, customer_id, em, extra").gte("dia", desde).limit(2000);
   if (q.error) throw new Error(q.error.message);
-  const fila = [];
+  const fila = [], alertas = [];
   for (const r of (q.data || [])) {
-    const e = Object.assign({}, r.extra || {}, { id: r.id, titulo: r.titulo || (r.extra && r.extra.titulo), customerId: r.customer_id });
-    if (precisaEmail(e) && podeTentar(e, "email", agora)) fila.push([e, "email"]);
+    const e = Object.assign({}, r.extra || {}, { id: r.id, titulo: r.titulo || (r.extra && r.extra.titulo), customerId: r.customer_id, enviadoEm: r.em });
+    if (semRecebimento(e, agora)) alertas.push(e);
+    if (precisaEmail(e, agora) && podeTentar(e, "email", agora)) fila.push([e, "email"]);
     if (precisaWhats(e, agora) && podeTentar(e, "whats", agora)) fila.push([e, "whats"]);
   }
   const res = { candidatos: fila.length, enviados: [], erros: [] };
@@ -136,7 +156,27 @@ async function rodar(opcoes) {
       res.erros.push({ id: e.id, titulo: e.titulo, canal, erro: msg });
     }
   }
+  // Alerta ao ADMINISTRADOR PRINCIPAL (push), uma vez por envio.
+  if (alertas.length) {
+    res.semRecebimento = alertas.map((e) => e.titulo);
+    try {
+      const avisar = d.avisar || avisarAdminPrincipal;
+      await avisar(alertas);
+      const quando = new Date(agora).toISOString();
+      for (const e of alertas) { try { await d.gravarCampos(e.id, { alertaSemRecebimentoEm: quando }); } catch (e2) {} }
+    } catch (eA) { res.erroAlerta = String((eA && eA.message) || eA).slice(0, 200); }
+  }
   return res;
 }
 
-module.exports = { rodar, precisaEmail, precisaWhats, podeTentar, nomes, _subir: subir };
+async function avisarAdminPrincipal(alertas) {
+  const VS = require("../../lib/vistoria-servidor");
+  const emails = require("../../lib/integra-auth").emailsAvisoAdmin(await VS.usuarios());
+  const P = require("../../lib/push");
+  const tit = alertas.map((e) => e.titulo);
+  const corpo = (alertas.length === 1 ? "Título " + tit[0] : "Títulos " + tit.slice(0, 6).join(", ") + (tit.length > 6 ? " e mais " + (tit.length - 6) : ""))
+    + ": o cliente não recebeu o comunicado da WeSend nem por e-mail nem por WhatsApp em 3 dias úteis. Veja Central de Comunicados › Acompanhamento.";
+  for (const em of emails) await P.enviar(em, { titulo: alertas.length === 1 ? "Comunicado sem recebimento" : alertas.length + " comunicados sem recebimento", corpo, url: "/", tag: "wesend-sem-recebimento-" + new Date().toISOString().slice(0, 10) });
+}
+
+module.exports = { rodar, precisaEmail, precisaWhats, semRecebimento, passouDiasUteis, podeTentar, nomes, _subir: subir };
