@@ -110,6 +110,17 @@ function lerDoc(caminho) {
 }
 
 // Atualiza só os campos informados de um envio que já existe (fusão com o que está gravado).
+// Unidade do título gravada no aviso interno do distrato (empreendimentoId + unidade). Vazio se não houver.
+async function rotuloUnidadeDoTitulo(titulo) {
+  const t = String(titulo || "").replace(/\D/g, "");
+  if (!t) return "";
+  try {
+    const { data } = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", "comunicados/distrato_aviso_enviados/" + t).maybeSingle();
+    const v = (data && data.valor) || {};
+    return v.empreendimentoId && v.unidade ? String(v.empreendimentoId) + " - " + String(v.unidade) : "";
+  } catch (e) { return ""; }
+}
+
 async function gravarCampos(caminho, obj) {
   const id = String(caminho).split("/").pop();
   const atual = await lerEnvio(id);
@@ -620,6 +631,11 @@ module.exports = async function handler(req, res) {
     return responder(res, 200, { emails, celular: celular ? telefoneMascarado(celular) : "", erros });
   }
 
+  // 30/12/2026: unidade do título ("16103 - D-21") para subir laudo/selos sem a Fila carregada no navegador.
+  if (typeof corpo.unidadeEnvio === "string" && corpo.unidadeEnvio) {
+    const e = await lerEnvio(String(corpo.unidadeEnvio)).catch(() => null);
+    return responder(res, 200, { unidade: await rotuloUnidadeDoTitulo(e && e.titulo) });
+  }
   if (typeof corpo.laudoSienge === "string" && corpo.laudoSienge) {
     try {
       const e = await lerEnvio(String(corpo.laudoSienge));
@@ -654,7 +670,8 @@ module.exports = async function handler(req, res) {
         arquivos.push({ nome: f.name, base64: Buffer.from(await d.data.arrayBuffer()).toString("base64") });
       }
       if (!arquivos.length) return responder(res, 404, { error: "Ainda não há carimbos do WhatsApp para este envio." });
-      return responder(res, 200, { arquivos });
+      const e = await lerEnvio(String(corpo.carimbosWhats)).catch(() => null);
+      return responder(res, 200, { arquivos, unidade: await rotuloUnidadeDoTitulo(e && e.titulo) });
     } catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   // Cota mensal da WeSend: ler (qualquer usuário da Central) e gravar (só administrador).

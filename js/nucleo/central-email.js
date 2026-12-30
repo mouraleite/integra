@@ -4827,7 +4827,8 @@ const CentralEmailApp = {
           const cec = e.evento === "cec";
           const nome = "Selos WhatsApp " + (cec ? "CEC " : "suspensao ") + e.titulo + ".zip";
           const file = new File([await zip.generateAsync({ type: "blob" })], nome, { type: "application/zip" });
-          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["SELOS WHATSAPP", "CEC"] : ["SELOS WHATSAPP", "CARTA DE SUSPENSAO"], null, cec ? "cec-whats" : "suspensao-whats");
+          const item = r.body.unidade ? { titulo: String(e.titulo), unitLabel: r.body.unidade } : null;
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["SELOS WHATSAPP", "CEC"] : ["SELOS WHATSAPP", "CARTA DE SUSPENSAO"], item, cec ? "cec-whats" : "suspensao-whats");
           await this.chamarApi({ laudoSienge: String(e.id), canal: "whats", nome: String((sent && sent.fileName) || nome) });
           e.whatsSiengeEm = new Date().toISOString();
         } catch (err) { console.warn("[Central e-mail] selos do WhatsApp no Sienge", err); }
@@ -4838,7 +4839,10 @@ const CentralEmailApp = {
           const cec = e.evento === "cec";
           const nome = "Laudo WeSend " + (cec ? "CEC " : "suspensao ") + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
           const file = new File([arq], nome, { type: arq.type });
-          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["LAUDO WESEND", "CEC"] : ["LAUDO WESEND", "CARTA DE SUSPENSAO"], null, cec ? "cec-laudo" : "suspensao-laudo");
+          // Sem a Fila carregada o navegador não sabe a unidade: o servidor devolve a do aviso do distrato.
+          const ru = await this.chamarApi({ unidadeEnvio: String(e.id) }).catch(() => null);
+          const un = ru && ru.ok && ru.body && ru.body.unidade;
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["LAUDO WESEND", "CEC"] : ["LAUDO WESEND", "CARTA DE SUSPENSAO"], un ? { titulo: String(e.titulo), unitLabel: un } : null, cec ? "cec-laudo" : "suspensao-laudo");
           await this.chamarApi({ laudoSienge: String(e.id), nome: String((sent && sent.fileName) || nome) });
           e.laudoSiengeEm = new Date().toISOString();
         } catch (err) { console.warn("[Central e-mail] laudo da suspensão no Sienge", err); }
