@@ -216,8 +216,8 @@
           { nome: "Suspensão por cláusula suspensiva", dica: "Sai ao efetivar a suspensão, com a carta anexa.", l: lista.filter((t) => app.ehSuspensao(t)) },
           { nome: "Outros eventos e campanhas", dica: "", l: lista.filter((t) => !ehCec(t) && !app.ehSuspensao(t)) }
         ];
-        linhas = grupos.filter((g) => g.l.length).map((g) => `<tr class="crg-grupo"><td colspan="${nCol}"><b>${esc(g.nome)}</b>${g.dica ? ` <small>${esc(g.dica)}</small>` : ""}</td></tr>`
-          + g.l.map(linha).join("")).join("");
+        // 30/12/2026 (Israel): sem as faixas de grupo, só a ordem (CEC, suspensão, outros); o "quando sai" fica na linha.
+        linhas = grupos.map((g) => g.l.map(linha).join("")).join("");
       } else linhas = lista.map(linha).join("");
       return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">
         ${ehEv
