@@ -4192,11 +4192,20 @@ const CentralEmailApp = {
     }
     const p = await this.previaTemplate(t);
     this.abrirLeitura(p.titulo, p.html, this.botaoExtrato(p.cliente) + this.botaoEnviarUm(t, p.cliente), this.seletorPrevia(t, p.cliente));
+    // 30/12/2026 (Israel): o olhinho mostra também o anexo e o WhatsApp, igual à prévia da aprovação.
+    const cx = document.getElementById("cem-leitura");
+    if (cx && p.cliente) this.extrasPrevia(cx, t, p.cliente);
   },
 
   /* Clientes que se encaixam no template para escolher na prévia (olhinho): quem entra no Forçar envio
      (atraso igual ou maior que os dias do template); sem ninguém, os da mesma tag. Maior atraso primeiro. */
   listaPrevia(t) {
+    // 30/12/2026 (Israel): suspensão e CEC usam a mesma lista da prévia da aprovação (antes vinha a categoria do atraso).
+    if (this.ehSuspensao(t) || this.ehCec(t)) {
+      const susp = this.ehSuspensao(t), dias = window.clientSuspensivaDias;
+      return this.candidatosPrevia(t).filter((c) => c && c.customerId && c.saleId)
+        .map((c) => ({ c, dias: susp && typeof dias === "function" ? (Number(dias(c)) || 0) : (Number(this.diasAtraso(c, t.tag)) || 0) }));
+    }
     const tagDe = (c) => (t.tag === "todas" && typeof window.getFilaQueueGroup === "function" ? Number(window.getFilaQueueGroup(c)) : Number(t.tag));
     let lista = this.clientesDoTemplate(t, true).filter((c) => c && c.customerId && c.saleId);
     if (!lista.length && t.tag !== "todas") lista = this.clientesDaTag(t.tag).filter((c) => c && c.customerId && c.saleId);
@@ -4215,7 +4224,7 @@ const CentralEmailApp = {
     const sel = atual ? chave(atual) : "";
     const opts = lista.map((x, i) => `<option value="${i}"${chave(x.c) === sel ? " selected" : ""}>${this.esc((x.c.customerName || "Sem nome") + " · título " + x.c.saleId + " · " + x.dias + " dias")}</option>`).join("");
     return `<div class="cem-previa-escolha" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;">
-      <label style="font-size:12px;font-weight:700;color:#105436;">Ver com o cliente (${lista.length} na categoria)</label>
+      <label style="font-size:12px;font-weight:700;color:#105436;">Ver com o cliente (${lista.length} ${this.ehSuspensao(t) ? "com a tag Suspender" : "na categoria"})</label>
       <input type="search" class="cem-campo" placeholder="Buscar nome ou título" style="flex:1;min-width:160px;max-width:240px;" oninput="CentralEmailApp.filtrarPrevia(this)">
       <select class="cem-campo" style="flex:2;min-width:240px;" onchange="CentralEmailApp.trocarClientePrevia(this.value)">${opts}</select>
     </div>`;
@@ -4247,6 +4256,7 @@ const CentralEmailApp = {
     const html = await this.previaCliente(t, c);
     if (!document.getElementById("cem-leitura")) return;
     document.getElementById("cem-leitura").innerHTML = html;
+    this.extrasPrevia(document.getElementById("cem-leitura"), t, c);
     const tit = document.getElementById("cem-titulo");
     if (tit) tit.textContent = c.customerName || t.nome;
     const foot = document.querySelector("#cem-modal .cem-foot");
