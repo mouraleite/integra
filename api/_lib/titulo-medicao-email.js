@@ -260,10 +260,11 @@ async function enviarMedicao(k, opcoes) {
     html,
     attachments: (assinatura.anexo ? [assinatura.anexo] : []).concat(anexos.map((a) => ({ name: a.name, contentType: a.contentType, contentBytes: a.contentBytes })))
   };
-  // Cópia para quem mediu e para quem pediu o envio (ex.: o gestor que autorizou), só e-mails da Moura Leite.
-  const copia = teste ? [] : Array.from(new Set([reg.criadoPorEmail, opcoes && opcoes.quem]
+  // Cópia para a própria financeiro@, para quem mediu e para quem pediu o envio (ex.: o gestor que autorizou),
+  // só e-mails da Moura Leite.
+  const copia = teste ? [] : Array.from(new Set([FINANCEIRO, reg.criadoPorEmail, opcoes && opcoes.quem]
     .map((e) => String(e || "").trim().toLowerCase())
-    .filter((e) => EMAIL_EMPRESA.test(e) && e !== FISCAL && e !== FINANCEIRO)));
+    .filter((e) => EMAIL_EMPRESA.test(e) && e !== FISCAL)));
   if (copia.length) msg.cc = copia.join(";");
   let remetente = FINANCEIRO;
   let cc = msg.cc || "";
@@ -273,7 +274,7 @@ async function enviarMedicao(k, opcoes) {
     // financeiro@ ainda não liberada para o Integra: sai pela caixa padrão com a financeiro@ em cópia.
     if (!(e && (e.status === 403 || /liberada|ErrorAccessDenied|403/.test(String(e.message || e))))) throw e;
     remetente = "caixa padrão do Integra";
-    cc = teste ? "" : [FINANCEIRO].concat(copia).join(";");
+    cc = teste ? "" : copia.join(";");
     await sendMail(Object.assign({}, msg, { cc }));
   }
   if (pausado) await gravarRegistro(id, Object.assign({}, k, { emailTesteEm: new Date().toISOString(), emailTestePara: msg.to }));
