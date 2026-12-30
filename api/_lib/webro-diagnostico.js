@@ -63,14 +63,14 @@ function montar(d) {
   <h2 style="color:#105436;margin:0 0 4px;">Diagnóstico diário da Webro · ${dataBr(d.hoje)}</h2>
   <p style="margin:0 0 12px;color:#475569;">Relatório detalhado da Webro subido em ${esc(d.relEm)}${d.relPor ? " por " + esc(d.relPor) : ""} · ${d.nLinhas} linhas.</p>
   ${tab(["Indicador", "", "", "Linhas", "Valor"], [
-    ["Repasse atrasado na Webro (mais de 3 dias úteis)", "", "", d.repasse.length, brl(soma(d.repasse, (x) => Number(x.w.disponivel) || Number(x.w.comissao)))],
+    ["Repasse atrasado na Webro e parcela em aberto no Sienge", "", "", d.repasse.length, brl(soma(d.repasse, (x) => Number(x.w.disponivel) || Number(x.w.comissao)))],
     ["Baixa atrasada no Sienge (mais de 1 dia útil após o repasse)", "", "", d.baixa.length, brl(soma(d.baixa, (x) => Number(x.w.disponivel) || Number(x.w.comissao)))],
     ["Retido na Webro: comissão", "", "", T.comissao.n, brl(T.comissao.valor)],
     ["Retido na Webro: parcela do cliente (não é comissão)", "", "", T.parcela.n, brl(T.parcela.valor)],
     ["Retido na Webro: verificar", "", "", T.verificar.n, brl(T.verificar.valor)],
   ], "")}
   <h3 style="color:#105436;margin:8px 0 2px;">1. Repasse atrasado na Webro</h3>
-  <p style="margin:0;color:#475569;font-size:12.5px;">A Webro recebeu do cliente e não repassou em 3 dias úteis.</p>
+  <p style="margin:0;color:#475569;font-size:12.5px;">A Webro recebeu do cliente, não repassou em 3 dias úteis e a parcela continua em aberto no Sienge (parcela já baixada não entra).</p>
   ${tab(["Cliente", "Empreendimento · unidade", "Parcela", "Pago na Webro", "Prazo do repasse", "Dias", "Valor"], d.repasse.map((x) => [x.w.pagador, un(x.w), x.w.parcela, dataBr(x.w.pagamento), dataBr(x.limite), x.dias, brl(Number(x.w.disponivel) || Number(x.w.comissao))]), "Nenhum repasse atrasado.")}
   <h3 style="color:#105436;margin:8px 0 2px;">2. Baixa atrasada no Sienge</h3>
   <p style="margin:0;color:#475569;font-size:12.5px;">A Webro já repassou e a parcela do mesmo vencimento segue em aberto no Sienge (lista de inadimplentes de ${dataBr(d.inadDia)}). Só confere parcelas já vencidas.</p>
@@ -106,7 +106,7 @@ async function rodar(o) {
   let retidos;
   try { retidos = core.classificarRetidos(await lerSituacao(o)); } catch (e) { console.warn("[webro-diagnostico] CV", e && e.message); retidos = core.retidosSemCv(linhas); }
   const d = { hoje, relEm: rel.quando ? new Date(rel.quando).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "", relPor: rel.por || "", nLinhas: linhas.length,
-    repasse: core.repasseAtrasado(linhas, hoje, 3), baixa: core.baixaAtrasada(linhas, inad.lista, hoje, { prazo: 1 }), inadDia: inad.dia, retidos };
+    repasse: core.repasseAtrasado(linhas, hoje, 3, inad.lista && inad.lista.length ? inad.lista : null), baixa: core.baixaAtrasada(linhas, inad.lista, hoje, { prazo: 1 }), inadDia: inad.dia, retidos };
   const { html, csv } = montar(d);
   const T = retidos.totais;
   const assunto = "Webro " + hoje.split("-").reverse().join("/") + ": " + (d.repasse.length + d.baixa.length) + " baixas fora do prazo e " + brl(T.comissao.valor + T.parcela.valor + T.verificar.valor) + " retidos";

@@ -14,6 +14,18 @@ test("repasse atrasado: 3 dias úteis contados do pagamento", () => {
   assert.strictEqual(r[0].w.pagamento, "2026-12-21");
 });
 
+test("repasse atrasado: com inadimplência do Sienge, só o que continua em aberto", () => {
+  const l = [
+    { status: "disponivel", repassado: false, pagamento: "2026-12-01", vencimento: "2026-11-30", empreendimento: "ITU - ALTAVISTA - 15300", unidade: "BLOCO 01 - A15-360", comissao: 100 },
+    { status: "disponivel", repassado: false, pagamento: "2026-12-01", vencimento: "2026-11-30", empreendimento: "ITU - ALTAVISTA - 15300", unidade: "BLOCO 01 - A16-400", comissao: 100 }, // já baixada
+  ];
+  const inad = [{ costCenterId: "15300", units: "A15-360", saleId: "777", defaulterInstallments: [{ dueDate: "2026-11-30" }] }];
+  const r = core.repasseAtrasado(l, "2026-12-29", 3, inad);
+  assert.strictEqual(r.length, 1);
+  assert.strictEqual(r[0].titulo, "777");
+  assert.strictEqual(core.repasseAtrasado(l, "2026-12-29", 3, []).length, 0);
+});
+
 test("baixa atrasada: repassado e parcela do mesmo vencimento aberta no Sienge", () => {
   const l = [
     { status: "pago", repassado: true, dataRepasse: "2026-12-20", vencimento: "2026-12-10", empreendimento: "ITU - ALTAVISTA - 15300", unidade: "BLOCO 01 - A15-360", comissao: 50 },
