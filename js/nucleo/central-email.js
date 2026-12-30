@@ -4815,6 +4815,8 @@ const CentralEmailApp = {
     if (typeof window.nexLaudoWesendArquivo !== "function" || typeof window.nexUploadToSiengeUnit !== "function") return;
     if (this._laudosSusp) return;
     this._laudosSusp = true;
+    const tent = (this._tentLaudo = this._tentLaudo || {});
+    const pode = (k) => { if (tent[k] && Date.now() - tent[k] < 10 * 60 * 1000) return false; tent[k] = Date.now(); return true; };
     try {
       // 30/12/2026 (Israel): com os selos, sobem dois arquivos — o laudo do e-mail (mesmo se não entregue: o selo da
       // devolução é prova) e os carimbos do WhatsApp (quando lido, ou entregue há mais de 24 h).
@@ -4826,6 +4828,7 @@ const CentralEmailApp = {
         return !!w.lidoEm || (w.entregueEm && Date.now() - new Date(w.entregueEm).getTime() > 24 * 3600 * 1000);
       });
       for (const e of listaW) {
+        if (!pode("w:" + e.id)) continue;
         try {
           const r = await this.chamarApi({ carimbosWhats: String(e.id) });
           const arqs = (r.ok && r.body && r.body.arquivos) || [];
@@ -4844,6 +4847,7 @@ const CentralEmailApp = {
         } catch (err) { console.warn("[Central e-mail] selos do WhatsApp no Sienge", err); }
       }
       for (const e of lista) {
+        if (!pode("e:" + e.id)) continue;
         try {
           const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo);
           const cec = e.evento === "cec";
@@ -4865,12 +4869,14 @@ const CentralEmailApp = {
   // Sincroniza os laudos da WeSend (NEX e suspensão) no máximo a cada 30 min por navegador.
   sincronizarLaudosWesend(forcar) {
     const chave = "crm_cem_laudos_sync";
+    // 30/12/2026: selos de suspensão/CEC pendentes sobem sempre que a lista abre (não esperam os 30 min);
+    // cada envio é tentado no máximo a cada 10 min (laudosSuspensaoParaSienge).
+    this.laudosSuspensaoParaSienge();
     try {
       if (!forcar && Number(localStorage.getItem(chave) || 0) > Date.now() - 30 * 60 * 1000) return;
       localStorage.setItem(chave, String(Date.now()));
     } catch (e) {}
     this.nexWesendEntregues();
-    this.laudosSuspensaoParaSienge();
   },
 
   /* NEX enviadas pela WeSend já entregues: marca ENTREGUE na NEX do cliente, o laudo vira o AR Digital e sobe
