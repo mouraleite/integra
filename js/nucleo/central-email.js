@@ -1838,7 +1838,6 @@ const CentralEmailApp = {
     this.render();
     if (this.state.aba === "reguas") this.lerEnviosDoDia().then(() => { if (this.state.aba === "reguas") this.render(); }).catch(() => {});
     if (this.state.aba === "wesend") {
-      this.carregarAcompanhamento();
       this.lerCota().then(() => { if (this.state.aba === "wesend") this.render(); });
     }
     if (this.state.aba === "fila") this.lerEnviosDoDia().then(() => { if (this.state.aba === "fila") this.render(); });
@@ -2221,6 +2220,16 @@ const CentralEmailApp = {
         <label>Template<select class="cem-campo" onchange="CentralEmailApp.filtroAcomp('template', this.value)"><option value="">Todos</option>${opcoesTemplate}</select></label>
         <label>Situação<select class="cem-campo" onchange="CentralEmailApp.filtroAcomp('situacao', this.value)">${sit}</select></label>
         <button type="button" class="btn btn-primary cc-atualizar cem-atualizar${a.atualizando ? " is-rodando" : ""}" onclick="CentralEmailApp.atualizarConfirmacoes(false)"${a.atualizando ? " disabled" : ""} title="${a.atualizando ? "Atualizando: lendo as confirmações e subindo os selos" : "Ler entregas, leituras e selos agora"}"><i data-lucide="refresh-cw"></i><span class="cem-atualizar-txt"><span${a.atualizando ? ' style="visibility:hidden"' : ""}>Atualizar confirmações</span><span class="cem-atualizar-alt"${a.atualizando ? "" : ' style="visibility:hidden"'}>Atualizando…</span></span></button>
+        ${(() => {
+          // 30/12/2026 (Israel): o que ficava na aba WeSend (laudos em lote, Excel, testar caixa) agora fica aqui.
+          const ws = this.enviosWesend();
+          const temLaudo = ws.some((e) => e.wesendEmailId || (e.whats && Number(e.whats.selos) > 0));
+          return `<details class="cem-ws-mais"><summary class="btn btn-outline" title="Mais ações"><i data-lucide="more-horizontal"></i></summary><div class="cem-ws-menu">
+            <button type="button" onclick="this.closest('details').open=false; CentralEmailApp.laudosEmLote(this)"${temLaudo ? "" : " disabled"}><i data-lucide="archive"></i> Baixar laudos da WeSend</button>
+            <button type="button" onclick="this.closest('details').open=false; CentralEmailApp.exportarWesend()"${ws.length ? "" : " disabled"}><i data-lucide="file-spreadsheet"></i> Exportar Excel (WeSend)</button>
+            ${this.souAdmin() ? `<button type="button" onclick="this.closest('details').open=false; CentralEmailApp.testarCaixa()" title="Confere se o Integra lê a Entrada, as pastas e os Itens Enviados da caixa recebimentos@"><i data-lucide="inbox"></i> Testar caixa</button>` : ""}
+          </div></details>`;
+        })()}
       </div>
       ${this.faixaSemRecebimento(a.lista || [])}
       <p class="cem-ac-info">${a.carregando ? "Carregando…" : `${lista.length} de ${total} envio(s) no período.`} <span title="Entrega e leitura chegam por e-mail na caixa de envio e dependem do servidor e do leitor do cliente; a abertura vem da imagem de rastreio e não aparece se o cliente bloquear imagens.">Como funciona?</span>${a.msg ? ` <strong>${this.esc(a.msg)}</strong>` : ""}</p>
@@ -2364,48 +2373,8 @@ const CentralEmailApp = {
   },
 
   wesendHtml() {
-    const a = this.acomp();
-    const filtroCanal = this.state.wesendCanal || "todos";
-    const lista = this.enviosWesend().filter((e) => {
-      if (filtroCanal === "todos") return true;
-      const k = this.canaisEnvio(e);
-      return filtroCanal === "email" ? k.email : k.whats;
-    });
     const c = this.state.cota || {};
     const admin = this.souAdmin();
-    const dt = (v) => (v ? this.dataHora(v) : "—");
-    const linhas = lista.map((e) => {
-      const selos = (Array.isArray(e.carimbos) ? e.carimbos : []).filter((x) => x && x.carimbo).length;
-      const w = e.whats || null;
-      const k = this.canaisEnvio(e);
-      const etq = (txt, bg, cor, dica) => `<span style="display:inline-block;margin:1px 3px 1px 0;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:${bg};color:${cor};"${dica ? ` title="${this.esc(dica)}"` : ""}>${txt}</span>`;
-      const canal = (k.email ? etq("E-mail", "#dcfce7", "#166534", "Notificação por e-mail (WeSend)") : "")
-        + (k.whats ? etq("WhatsApp", "#ccfbf1", "#0f766e", "Notificação por WhatsApp (WeSend)") : "")
-        + (e.teste ? etq("Teste", "#fef3c7", "#92400e", "Teste do administrador: não conta como notificação") : "");
-      const na = `<span style="color:#94a3b8;font-size:12px;">não se aplica</span>`;
-      const soW = !k.email;
-      let wTxt = "—";
-      if (w) {
-        if (w.erro || w.status === "erro") wTxt = `<span style="color:#b91c1c;font-weight:700;" title="${this.esc(w.erro || "")}">Erro: rejeitado no WhatsApp</span>`;
-        else if (w.lidoEm) wTxt = this.esc("Lido " + dt(w.lidoEm));
-        else if (w.entregueEm) wTxt = this.esc("Entregue " + dt(w.entregueEm));
-        else if (w.enviadoEm) wTxt = this.esc("Enviado " + dt(w.enviadoEm));
-        else if (w.emitidoEm) wTxt = this.esc("Emitido " + dt(w.emitidoEm)) + `<small class="cem-cc" style="display:block;">aguardando o retorno da WeSend</small>`;
-        if (w.telefone) wTxt += `<small class="cem-cc" style="display:block;">${this.esc(String(w.telefone).replace(/^55(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3"))}</small>`;
-      }
-      return `<tr>
-        <td class="cem-quebra" title="${this.esc(e.clienteNome || "")}">${this.esc(e.clienteNome || "—")}<small class="cem-cc" style="display:block;">${this.esc(e.templateNome || "")}</small></td>
-        <td>${this.esc(e.titulo || "—")}</td>
-        <td>${canal || "—"}</td>
-        <td>${this.esc(dt(e.em))}</td>
-        <td>${soW ? na : this.esc(dt(e.entregaEm))}</td>
-        <td>${soW ? na : this.esc(dt(e.primeiraAbertura))}</td>
-        <td title="${this.esc(e.naoEntregueMotivo || e.wesendErro || "")}">${soW ? na : (e.naoEntregueEm ? `<span class="cem-env erro">${this.esc(dt(e.naoEntregueEm))}</span>` : (e.wesendErro ? `<span class="cem-env erro">Erro</span>` : "—"))}</td>
-        <td class="is-center">${soW ? na : (selos || "—")}</td>
-        <td class="cem-quebra">${k.whats ? wTxt : na}</td>
-        <td class="cem-acoes" style="text-align:right;padding-right:12px;"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">${this.botaoNexEnvio(e)}${e.wesendEmailId ? `<button type="button" class="tvig-ico" title="Baixar o laudo com os carimbos do tempo" onclick="CentralEmailApp.baixarLaudo('${this.esc(e.id)}', this)"><i data-lucide="file-badge" style="width:15px;height:15px;"></i></button>` : ""}${w && Number(w.selos) > 0 ? `<button type="button" class="tvig-ico" title="Baixar os carimbos do WhatsApp (envio, entrega e leitura)" onclick="CentralEmailApp.baixarCarimbosWhats('${this.esc(e.id)}', this)"><i data-lucide="message-circle" style="width:15px;height:15px;"></i></button>` : ""}</div></td>
-      </tr>`;
-    }).join("");
     const cfg = admin && c.email ? (this.state.cotaCfgAberta ? `<div class="cem-cota-cfg">
         <div class="cem-ws-cfg-tit"><b>Cota da WeSend</b><button type="button" class="tvig-ico" title="Fechar" onclick="CentralEmailApp.state.cotaCfgAberta=false; CentralEmailApp.render()"><i data-lucide="x" style="width:15px;height:15px;"></i></button></div>
         <div class="cem2-grade cem2-g3">
@@ -2420,33 +2389,14 @@ const CentralEmailApp = {
         <p class="cem2-nota">Cada envio conta 1, com quantos destinatários e CCs tiver. Ao chegar no limite, os envios pela WeSend param até a virada do mês ou até o limite subir. Limite 0 = sem limite.</p>
         <button type="button" class="btn btn-primary" onclick="CentralEmailApp.gravarCota()">Salvar cota</button>
       </div>` : "") : "";
-    // 30/12/2026 (Israel: "muita coisa, tá poluído"): cota numa linha com engrenagem; filtros e ações numa barra só;
-    // Exportar Excel e Testar caixa no menu "Mais".
-    const seg = [["todos", "Todos"], ["email", "E-mail"], ["whats", "WhatsApp"]].map(([v, r]) => `<button type="button" class="${filtroCanal === v ? "is-on" : ""}" onclick="CentralEmailApp.state.wesendCanal='${v}'; CentralEmailApp.render()">${r}</button>`).join("");
-    const mais = `<details class="cem-ws-mais"><summary class="btn btn-outline" title="Mais ações"><i data-lucide="more-horizontal"></i></summary><div class="cem-ws-menu">
-        <button type="button" onclick="this.closest('details').open=false; CentralEmailApp.exportarWesend()"${lista.length ? "" : " disabled"}><i data-lucide="file-spreadsheet"></i> Exportar Excel</button>
-        ${admin ? `<button type="button" onclick="this.closest('details').open=false; CentralEmailApp.testarCaixa()" title="Confere se o Integra lê a Entrada, as pastas e os Itens Enviados da caixa recebimentos@"><i data-lucide="inbox"></i> Testar caixa</button>` : ""}
-      </div></details>`;
+    // 30/12/2026 (Israel): a aba WeSend fica só com o consumo do mês; os envios, laudos, Excel e Testar caixa
+    // estão no Acompanhamento (a tabela daqui repetia a de lá).
     return `<div class="cem-wesend-topo cem-ws-topo">
         <div class="cem-ws-cota">${this.cotaBarraHtml(false) || `<p class="cem-vazio">Lendo a cota da WeSend…</p>`}</div>
         ${admin && c.email ? `<button type="button" class="tvig-ico" title="Configurar a cota (administrador)" onclick="CentralEmailApp.state.cotaCfgAberta=!CentralEmailApp.state.cotaCfgAberta; CentralEmailApp.render()"><i data-lucide="settings" style="width:16px;height:16px;"></i></button>` : ""}
       </div>
       ${cfg}
-      <div class="cem-ws-barra">
-        <div class="cem-ws-periodo"><input type="date" class="cem-campo" title="De" value="${this.esc(a.de)}" onchange="CentralEmailApp.acomp().de=this.value; CentralEmailApp.carregarAcompanhamento()"><span>até</span><input type="date" class="cem-campo" title="Até" value="${this.esc(a.ate)}" onchange="CentralEmailApp.acomp().ate=this.value; CentralEmailApp.carregarAcompanhamento()"></div>
-        <input class="cem-campo cem-ws-busca" type="search" placeholder="Buscar cliente, título ou template" value="${this.esc(a.busca || "")}" onchange="CentralEmailApp.acomp().busca=this.value; CentralEmailApp.render()">
-        <div class="cem-ws-seg" role="group" aria-label="Canal">${seg}</div>
-        <span class="cem-ws-esp"></span>
-        <button type="button" class="btn btn-outline" onclick="CentralEmailApp.atualizarConfirmacoes()" title="Busca na WeSend as confirmações de entrega, abertura e os carimbos"${a.atualizando ? " disabled" : ""}><i data-lucide="refresh-cw"></i> Atualizar</button>
-        <button type="button" class="btn btn-primary" onclick="CentralEmailApp.laudosEmLote(this)"${lista.some((e) => e.wesendEmailId) ? "" : " disabled"}><i data-lucide="archive"></i> Baixar laudos</button>
-        ${mais}
-      </div>
-      ${a.msg ? `<p class="cem2-nota">${this.esc(a.msg)}</p>` : ""}
-      <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela">
-        <colgroup><col style="width:19%"><col style="width:72px"><col style="width:150px"><col style="width:118px"><col style="width:118px"><col style="width:118px"><col style="width:110px"><col style="width:84px"><col><col style="width:120px"></colgroup>
-        <thead><tr><th>Cliente</th><th>Título</th><th>Canal</th><th>Enviado</th><th>Entregue</th><th>Aberto</th><th>Devolução</th><th class="is-center">Selos</th><th>WhatsApp</th><th class="is-right">Laudo e NEX</th></tr></thead>
-        <tbody>${a.carregando ? `<tr><td colspan="10" style="text-align:center;padding:30px;">Carregando…</td></tr>` : (linhas || `<tr><td colspan="10" style="text-align:center;padding:30px;">Nenhum envio pela WeSend no período.</td></tr>`)}</tbody>
-      </table></div>`;
+      <p class="cem2-nota">Os envios, os selos, os laudos e o Excel da WeSend ficam em <a href="#" onclick="event.preventDefault(); CentralEmailApp.setAba('acompanhamento')">Acompanhamento</a>.</p>`;
   },
 
   async gravarCota() {
