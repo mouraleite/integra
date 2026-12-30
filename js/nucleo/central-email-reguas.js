@@ -258,7 +258,6 @@
               ${pode ? (r.id === "eventos"
                 ? `<button type="button" class="btn btn-primary btn-sm" onclick="CentralReguas.criarEvento()"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Criar evento</button>`
                 : `<button type="button" class="btn btn-outline btn-sm" onclick="CentralReguas.novo('${r.id}')"><i data-lucide="plus" style="width:14px;height:14px;"></i> Novo aviso</button>`) : ""}</div></div>
-          ${r.id === "inadimplentes" ? `<div class="crg-alertas" style="background:#f8fafc;border-color:#e2e8f0;color:#475569">Acordo judicial quebrado: o e-mail sai aos 31 dias de atraso; depois do envio, a tag da fila passa a <b>Acordo Judicial - Alterar p/ Sub judice Sienge</b>. O envio sai quando o template está aprovado e a régua ligada.</div>` : ""}
           ${al.length ? `<div class="crg-alertas">${al.map((a) => `<div>⚠ ${esc(a)}</div>`).join("")}</div>` : ""}
           ${r.id === "eventos" ? "" : this.linhaHtml(app, r, l)}
           ${l.length && r.id !== "eventos" ? `<div class="crg-leg"><span><i style="background:#16a34a"></i>Ligado</span><span><i style="background:#94a3b8"></i>Desligado</span><span><i style="background:#f97316"></i>Aguardando aprovação</span></div>` : ""}
