@@ -59,7 +59,7 @@ test("envia só uma vez por dia e só com relatório de hoje", () => {
   assert.strictEqual(core.deveEnviar(rel, { dia: "2026-12-29" }, "2026-12-30", true), true);
 });
 
-test("rodar: monta e envia o e-mail com CSV, sem CV cai em verificar", async () => {
+test("rodar: monta e envia o e-mail com a planilha, sem CV cai em verificar", async () => {
   const cfg = { "comercial/webro_diag_config": { para: ["a@x.com"] }, "config/webro_relatorio_detalhado": { quando: "2026-12-29T11:00:00Z", linhas: [
     { status: "disponivel", repassado: false, pagamento: "2026-12-01", comissao: 10, pagador: "Fulano", empreendimento: "X - 15300", unidade: "A1" }] } };
   const gravados = {};
@@ -74,7 +74,10 @@ test("rodar: monta e envia o e-mail com CSV, sem CV cai em verificar", async () 
   assert.strictEqual(r.enviado, true);
   assert.strictEqual(r.repasse, 1);
   assert.strictEqual(r.semCv, true);
-  assert.match(mail.subject, /1 baixas fora do prazo/);
+  assert.match(mail.subject, /1 repasses atrasados/);
   assert.strictEqual(mail.attachments.length, 1);
+  assert.match(mail.attachments[0].name, /\.xlsx$/);
+  assert.strictEqual(Buffer.from(mail.attachments[0].contentBytes, "base64").slice(0, 2).toString(), "PK");
+  assert.match(mail.html, /O que fazer hoje/);
   assert.strictEqual(gravados["comercial/webro_diag_ultimo"].dia, "2026-12-29");
 });
