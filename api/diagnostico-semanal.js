@@ -77,12 +77,15 @@ async function operadoresInternos(sb) {
 let navegador = null;
 async function abrirNavegador() {
   if (navegador) return navegador;
-  const puppeteer = require("puppeteer-core");
+  // 30/12/2026: puppeteer-core e @sparticuz/chromium são ESM nas versões atuais: require() dá ERR_REQUIRE_ESM
+  // (o mesmo erro do Sprint). Caminhos literais para o empacotador da Vercel incluir os módulos.
+  const padrao = (m) => (m && m.default) || m;
+  const puppeteer = padrao(await import("puppeteer-core"));
   if (process.env.DIAG_CHROME_PATH) {
     navegador = await puppeteer.launch({ executablePath: process.env.DIAG_CHROME_PATH, headless: true, args: ["--no-sandbox"] });
     return navegador;
   }
-  const chromium = require("@sparticuz/chromium");
+  const chromium = padrao(await import("@sparticuz/chromium"));
   for (const f of FONTES) { try { await chromium.font(f); } catch (e) { console.warn("[diagnostico-semanal] fonte", e && e.message); } }
   navegador = await puppeteer.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true, defaultViewport: { width: 1240, height: 1754 } });
   return navegador;

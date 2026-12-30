@@ -2958,6 +2958,8 @@ const SiengeApiService = {
             console.log('%c[Supabase] PaidMap atualizado no cache diário.', 'color:#3b82f6;');
         }
     } catch(e) {
+        // No servidor (motor de telas) a gravação é bloqueada de propósito: não é erro.
+        if (/^Somente leitura no servidor/.test(String((e && e.message) || ""))) return;
         console.error("[Supabase] Erro ao atualizar PaidMap no cache:", e);
     }
   },
