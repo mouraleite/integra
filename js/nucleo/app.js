@@ -53921,7 +53921,8 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
   const esc = window.suspenderEsc;
   const detalhe = [ctx.unit ? ("Unidade " + ctx.unit) : "", "Título " + saleId].filter(Boolean).join(" · ");
   const iptuBloco = ctx.obraAndamento
-    ? `<p class="susp-ok">${esc(ctx.obraMotivo || "Obra em andamento")}: IPTU e CND dispensados.</p>`
+    // 30/12/2026 (Israel): uma frase só para a obra em andamento (antes eram duas: IPTU/CND e taxa associativa).
+    ? `<p class="susp-ok">${esc(ctx.obraMotivo || "Obra em andamento")}: ${ctx.loteamentoFechado ? "IPTU, CND e taxa associativa dispensados" : "IPTU e CND dispensados"}.</p>`
     : `<div class="susp-bloco">
         <h4>IPTU e CND</h4>
         <label class="moura-switch" style="margin-bottom:8px;">
@@ -53948,9 +53949,7 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
           <input type="text" id="suspender-taxa-valor" inputmode="decimal" placeholder="0,00" style="width:160px;height:36px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:0.88rem;">
         </div>
       </div>`
-    : (ctx.loteamentoFechado
-      ? `<p class="susp-ok">Obra em andamento: taxa associativa dispensada.</p>`
-      : "");
+    : "";
   const webroTexto = ctx.zero
     ? "Contrato 0% pago. Ao efetivar, este print sobe nos anexos da unidade."
     : "Cliente com boleto Webro. A carta só é emitida com este print, e ele sobe nos anexos da unidade.";
@@ -53973,7 +53972,6 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
   if (body) {
     body.innerHTML = `
       <div class="susp-quem"><strong>${esc(ctx.name || "Cliente")}</strong><span>${esc(detalhe)}</span></div>
-      <p class="susp-efeito">A carta de suspensão sobe no cadastro da unidade e <strong>o título será cancelado no Sienge</strong>.</p>
       ${iptuBloco}
       ${taxaBloco}
       ${webroBloco}
