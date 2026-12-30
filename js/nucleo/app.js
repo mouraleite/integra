@@ -43854,6 +43854,9 @@ window.nexLostValidityByPayment = function(item) {
   let pays = [];
   if (fichaInsts) pays = pays.concat(window.nexInstallmentPayIsos(fichaInsts));
   if (stored && stored.dates) pays = pays.concat(stored.dates);
+  // 30/12/2026 (Israel): parcela paga registrada nos boletos gerados (boletos_pagamentos) também tira a validade.
+  const boletoPagos = key && window._nexBoletoPagos ? window._nexBoletoPagos.get(key) : null;
+  if (boletoPagos && boletoPagos.length) pays = pays.concat(boletoPagos);
   if (!evidence) {
     const stamped = window.nexParseIso(item.lostPayIso);
     if (stamped) pays.push(stamped);
@@ -43967,7 +43970,52 @@ window.nexScheduleCumpridaCheck = function() {
   return window._nexCumpridaPromise;
 };
 
+// 30/12/2026 (Israel): lê uma vez por sessão as parcelas pagas dos boletos gerados (boletos_pagamentos) dos clientes
+// do follow-up de NEX. Pagamento depois da data da NEX tira a carta da lista (perdeu a validade).
+window.nexCarregarBoletosPagos = function() {
+  if (window._nexBoletoPagosPromise || window._nexBoletoPagos) return window._nexBoletoPagosPromise || Promise.resolve(false);
+  const DN = window.DadosNucleo;
+  if (!DN || typeof DN.tabela !== "function" || typeof window.nexCollectAll !== "function") return Promise.resolve(false);
+  const cids = Array.from(new Set(window.nexCollectAll().filter((it) => it && !it.testeWesend && !String(it.status || "").trim())
+    .map((it) => String(it.customerId || "")).filter(Boolean)));
+  if (!cids.length) return Promise.resolve(false);
+  window._nexBoletoPagosPromise = (async () => {
+    const mapa = new Map();
+    try {
+      const tab = DN.tabela({ tabela: "boletos_pagamentos", campos: { customerId: ["customer_id", "texto"], billId: ["bill_id", "texto"], parcelas: ["parcelas", "json"] } });
+      for (let i = 0; i < cids.length; i += 150) {
+        const lote = cids.slice(i, i + 150);
+        const linhas = await tab.listar({ colunas: "id, customer_id, bill_id, parcelas", filtros: [["customer_id", "in", "(" + lote.join(",") + ")"]] });
+        (linhas || []).forEach((r) => {
+          const key = window.nexPayKey(r.customerId || r.customer_id, r.billId || r.bill_id);
+          if (!key) return;
+          const lista = mapa.get(key) || [];
+          (Array.isArray(r.parcelas) ? r.parcelas : []).forEach((pa) => {
+            const d = pa && pa.paid && Number(pa.paidValue || 0) > 0.01 ? window.nexParseIso(pa.paidAt) : "";
+            if (d && lista.indexOf(d) < 0) lista.push(d);
+          });
+          if (lista.length) mapa.set(key, lista);
+        });
+      }
+    } catch (e) {
+      console.warn("[NEX] boletos pagos do follow-up", e);
+    }
+    window._nexBoletoPagos = mapa;
+    window._nexBoletoPagosPromise = null;
+    window._nexCumpridaSet = null;
+    if (window._nexLook && window._nexLook.lost) window._nexLook.lost = new WeakMap();
+    return mapa.size > 0;
+  })();
+  return window._nexBoletoPagosPromise;
+};
+
 window.nexScheduleFollowupPayCheck = function() {
+  if (!window._nexBoletoPagos && typeof window.nexCarregarBoletosPagos === "function") {
+    window.nexCarregarBoletosPagos().then((achou) => {
+      window._nexCollectCache = null;
+      if (achou && typeof window.renderNexFollowup === "function") window.renderNexFollowup();
+    });
+  }
   if (window._nexFollowPayChecking || typeof window.nexCollectAll !== "function") return;
   if (!window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatements !== "function") return;
   if (!window._nexPayAttempted) window._nexPayAttempted = new Set();
