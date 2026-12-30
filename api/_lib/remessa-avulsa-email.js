@@ -705,9 +705,9 @@ function dataPagamento(i) {
 function valorPago(i) {
   const num = (x) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : null; };
   const recs = Array.isArray(i && i.receipts) ? i.receipts : (i && i.receipts ? [i.receipts] : []);
-  const soma = recs.reduce((t, r) => t + (num(r && (r.netAmount ?? r.receiptAmount ?? r.receivedAmount ?? r.amount ?? r.value)) || 0), 0);
+  const soma = recs.reduce((t, r) => t + (num(r && (r.netAmount ?? r.netReceiptValue ?? r.receiptValue ?? r.receiptAmount ?? r.receivedAmount ?? r.amount ?? r.value)) || 0), 0);
   if (soma > 0) return Math.round(soma * 100) / 100;
-  const v = [i && i.originalAmount, i && i.currentAmount, i && i.amount, i && i.correctedValueWithoutAdditions, i && i.originalValue, i && i.value].map(num).find((x) => x != null);
+  const v = [i && i.receiptValue, i && i.originalAmount, i && i.originalValue, i && i.installmentValue, i && i.currentAmount, i && i.amount, i && i.correctedValueWithoutAdditions, i && i.value, i && i.baseValue].map(num).find((x) => x != null);
   return v != null ? Math.round(v * 100) / 100 : null;
 }
 function parcelaPaga(i) {
@@ -716,14 +716,59 @@ function parcelaPaga(i) {
   const saldo = [i.balanceDue, i.currentBalance, i.balance].map(Number).find((x) => Number.isFinite(x));
   return saldo != null && saldo <= 0.009;
 }
+async function buscarRecebimentos(ini, fim, prof, ateMs) {
+  if (Date.now() > ateMs) throw new Error("sem tempo para os recebimentos");
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const r = await fetch("https://api.sienge.com.br/mouraleite/public/api/bulk-data/v1/income?startDate=" + encodeURIComponent(ini) + "&endDate=" + encodeURIComponent(fim) + "&selectionType=P",
+    { headers: { Authorization: auth, Accept: "application/json" }, signal: AbortSignal.timeout(Math.max(5000, Math.min(40000, ateMs - Date.now()))) });
+  if ((r.status === 507 || r.status === 504) && prof < 5 && ini < fim) {
+    const a = Date.parse(ini + "T12:00:00Z"), b = Date.parse(fim + "T12:00:00Z");
+    const meio = new Date(a + Math.floor((b - a) / 2)).toISOString().slice(0, 10);
+    const prox = new Date(Date.parse(meio + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+    return (await buscarRecebimentos(ini, meio, prof + 1, ateMs)).concat(await buscarRecebimentos(prox, fim, prof + 1, ateMs));
+  }
+  if (!r.ok) throw new Error("Sienge income " + r.status);
+  const t = await r.text();
+  const j = t ? JSON.parse(t) : {};
+  return Array.isArray(j.data) ? j.data : (Array.isArray(j.results) ? j.results : []);
+}
+/** Título|parcela -> { data do último pagamento, valor líquido somado } (só recebimento em dinheiro, operação 2). */
+function indexarRecebimentos(rows) {
+  const m = new Map();
+  (rows || []).forEach((x) => {
+    if (!x || x.billId == null || x.installmentId == null) return;
+    (x.receipts || []).forEach((r) => {
+      if (!r || !r.paymentDate || (r.operationTypeId != null && Number(r.operationTypeId) !== 2)) return;
+      const v = Number(r.netAmount != null ? r.netAmount : (r.netReceiptValue != null ? r.netReceiptValue : r.receiptValue)) || 0;
+      if (!(v > 0)) return;
+      const k = String(x.billId) + "|" + String(x.installmentId);
+      const cur = m.get(k) || { data: "", valor: 0 };
+      const d = String(r.paymentDate).slice(0, 10);
+      if (d > cur.data) cur.data = d;
+      cur.valor = Math.round((cur.valor + v) * 100) / 100;
+      m.set(k, cur);
+    });
+  });
+  return m;
+}
 async function conferirPagos(opts) {
   const inicio = Date.now();
   const limiteMs = (opts && opts.limiteMs) || 50000;
   const desde = Date.now() - 45 * 86400000;
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-  // Também relê os já pagos com valor 0 (gravados antes de 30/12/2026) para corrigir o valor.
-  const pendentes = (await listarEnvios()).filter((e) => e.status === "enviado" && e.titulo && e.parcela && Date.parse(e.em || "") >= desde
-    && (!e.pagoEm || (e.pagoValor != null && !(Number(e.pagoValor) > 0))));
+  // Também relê os pagos sem valor ou sem data confirmada pelo Sienge, para completar.
+  const envios0 = await listarEnvios();
+  const pendentes = envios0.filter((e) => e.status === "enviado" && e.titulo && e.parcela && Date.parse(e.em || "") >= desde
+    && (!e.pagoEm || !(Number(e.pagoValor) > 0) || !e.pagoDataConfirmada));
+  // 30/12/2026: data e valor pagos vêm dos recebimentos do Sienge (bulk income por data de pagamento): a lista de
+  // parcelas do título não traz o recibo. Uma consulta por rodada cobre todos os envios.
+  let recebimentos = null;
+  if (pendentes.length) {
+    try {
+      const ini = new Date(Math.max(desde, Math.min(...pendentes.map((e) => Date.parse(e.em || "") || Date.now())))).toISOString().slice(0, 10);
+      recebimentos = indexarRecebimentos(await buscarRecebimentos(ini, hoje, 0, inicio + limiteMs - 15000));
+    } catch (e) { console.warn("[remessa-avulsa] recebimentos", e && e.message); }
+  }
   const porTitulo = new Map();
   pendentes.forEach((e) => { const t = String(e.titulo); if (!porTitulo.has(t)) porTitulo.set(t, []); porTitulo.get(t).push(e); });
   let conferidos = 0, pagos = 0, faltam = 0;
@@ -738,19 +783,23 @@ async function conferirPagos(opts) {
       conferidos++;
       const inst = (Array.isArray(lista) ? lista : []).find((i) => String(i.installmentId) === String(e.parcela));
       if (!inst || !parcelaPaga(inst)) continue;
-      const pagoEm = dataPagamento(inst) || hoje;
+      const rec = recebimentos && recebimentos.get(String(titulo) + "|" + String(e.parcela));
+      const dataReal = (rec && rec.data) || dataPagamento(inst);
+      // Nunca troca uma data já gravada por "hoje": sem data real, mantém a anterior (ou hoje só na primeira vez).
+      const pagoEm = dataReal || e.pagoEm || hoje;
+      const valor = (rec && rec.valor) || valorPago(inst);
       const enviadoDia = String(e.em || "").slice(0, 10);
-      await gravarCamposEnvio(e.id, {
-        pagoEm, pagoConferidoEm: new Date().toISOString(), pagoValor: valorPago(inst),
-        pagoDepoisDoEnvio: !enviadoDia || pagoEm >= enviadoDia
-      });
-      pagos++;
+      const campos = { pagoEm, pagoConferidoEm: new Date().toISOString(), pagoDataConfirmada: !!dataReal, pagoDepoisDoEnvio: !enviadoDia || pagoEm >= enviadoDia };
+      if (valor != null) campos.pagoValor = valor;
+      if (e.pagoEm && e.pagoDataConfirmada && Number(e.pagoValor) > 0) continue;
+      await gravarCamposEnvio(e.id, campos);
+      if (!e.pagoEm) pagos++;
     }
   }
   return { conferidos, pagos, faltam };
 }
 module.exports.conferirPagos = conferirPagos;
-module.exports._paga = { parcelaPaga, dataPagamento };
+module.exports._paga = { parcelaPaga, dataPagamento, indexarRecebimentos };
 module.exports.proporVencida = proporVencida;
 module.exports.enviarVencida = enviarVencida;
 module.exports.PADRAO = PADRAO;

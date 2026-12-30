@@ -1389,6 +1389,7 @@ const RemessaAvulsaApp = {
       if (g.situacao === "aguardando_ok" && e.status !== "aguardando_ok") return false;
       if (g.situacao === "vencida" && e.tipo !== "vencida") return false;
       if (g.situacao === "pago" && !e.pagoEm) return false;
+      if (g.situacao === "vencida_paga" && !(e.tipo === "vencida" && e.status === "enviado" && e.pagoEm && e.pagoDepoisDoEnvio)) return false;
       if (g.situacao === "pago_auto" && !(e.pagoEm && e.pagoDepoisDoEnvio && e.por === "batimento-automatico")) return false;
       if (g.situacao === "atencao" && !this.precisaAtencao(e)) return false;
       if (g.situacao === "promessa" && e.status !== "promessa_ativa") return false;
@@ -1548,6 +1549,10 @@ const RemessaAvulsaApp = {
     const somaPagos = pagos.reduce((t, e) => t + (Number(e.pagoValor) || 0), 0);
     const semValor = pagos.some((e) => !(Number(e.pagoValor) > 0));
     const atencao = base.filter((e) => this.precisaAtencao(e)).length;
+    // 30/12/2026: boleto da parcela VENCIDA enviado como sugestão (OK do ADM) e pago pelo cliente depois do envio.
+    const vencEnv = env.filter((e) => e.tipo === "vencida");
+    const vencPagas = vencEnv.filter((e) => e.pagoEm && e.pagoDepoisDoEnvio);
+    const somaVenc = vencPagas.reduce((t, e) => t + (Number(e.pagoValor) || 0), 0);
     if (kpis) {
       const card = (rot, valor, sub, ico, filtro, tom) => `<button type="button" class="remav-kpi remav-kpi-btn${tom ? " is-" + tom : ""}${g.situacao === filtro ? " is-on" : ""}" onclick="RemessaAvulsaApp.filtroGerados('situacao', '${g.situacao === filtro ? "" : filtro}')" title="Filtrar a tabela"><span class="remav-kpi-ico"><i data-lucide="${ico}"></i></span><div><label>${rot}</label><strong>${valor}</strong>${sub ? `<small>${this.esc(sub)}</small>` : ""}</div></button>`;
       const subPagos = !pagos.length ? "" : (somaPagos ? brl(somaPagos) : "") + (semValor ? (somaPagos ? " · parte em conferência" : "valor em conferência no Sienge") : "");
@@ -1555,6 +1560,7 @@ const RemessaAvulsaApp = {
         + card("Entregues ou sem retorno", entregues.toLocaleString("pt-BR"), pct(entregues), "inbox", "entregue")
         + card("Abertos pelo cliente", abertos.toLocaleString("pt-BR"), pct(abertos), "mail-open", "aberto")
         + card("Pagos após o envio", pagos.length.toLocaleString("pt-BR"), subPagos, "badge-dollar-sign", "pago")
+        + card("Vencidas pagas", vencPagas.length.toLocaleString("pt-BR"), vencEnv.length ? "de " + vencEnv.length + " vencida(s) enviada(s)" + (somaVenc ? " · " + brl(somaVenc) : "") : "nenhuma vencida enviada", "rotate-ccw", "vencida_paga", vencPagas.length ? "ok" : "")
         + card("Precisam de atenção", atencao.toLocaleString("pt-BR"), atencao ? "erro, não entregue ou OK" : "tudo em ordem", "alert-triangle", "atencao", atencao ? "alerta" : "");
     }
     if (chips) {
