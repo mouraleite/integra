@@ -324,7 +324,7 @@ function money(n) {
   return "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao", "dias_atraso", "data_entrega_nex", "data_fim_prazo", "data_cancelamento", "prazo_dias", "vencimento_sinal"];
+const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "contrato", "data_compra", "data_quitacao", "dias_atraso", "data_entrega_nex", "data_fim_prazo", "data_cancelamento", "prazo_dias", "vencimento_sinal"];
 const TEXTO_EXTRATO = "Segue em anexo o extrato financeiro atualizado.";
 
 function quadroHtml(parcelas) {
@@ -490,13 +490,15 @@ async function whatsSuspensao() {
   }
   return (_whatsTplCache.lista || []).find((x) => /suspens/.test(semAcento(x.template))) || null;
 }
-function mapaPadraoWhats(codigos) {
+function mapaPadraoWhats(codigos, suspensao) {
   const m = {};
   (codigos || []).forEach((cod) => {
     const n = semAcento(cod).replace(/[^a-z]/g, "");
-    m[cod] = /loteamento|empreendimento|emp$/.test(n) && n !== "emp" ? "empreendimento"
+    m[cod] = /^emp|loteamento/.test(n) ? "empreendimento"
       : /lote|unidade/.test(n) ? "unidade"
-      : /prazo/.test(n) ? "prazo_dias"
+      : /prazo|^dias?$/.test(n) ? "prazo_dias"
+      : /contrato/.test(n) ? "contrato"
+      : /venc/.test(n) && !/proxim/.test(n) ? (suspensao ? "vencimento_sinal" : "vencimento")
       : /cidade/.test(n) ? "cidade"
       : /titulo/.test(n) ? "titulo"
       : /primeiro/.test(n) ? "primeiro_nome"
@@ -516,7 +518,7 @@ async function enviarWhatsNex(o) {
     let mapaAuto = null;
     if (!w.templateId && gatilhoDe(t) === "suspensao") {
       const sug = await whatsSuspensao();
-      if (sug) { w.templateId = String(sug.templateId); mapaAuto = mapaPadraoWhats(sug.variaveis); }
+      if (sug) { w.templateId = String(sug.templateId); mapaAuto = mapaPadraoWhats(sug.variaveis, true); }
     }
     if (!w.templateId) throw new Error("Escolha o template de WhatsApp no template da Central.");
     w.telefone = await celularDoCliente(o.customerId);
@@ -528,7 +530,10 @@ async function enviarWhatsNex(o) {
       wesendCota.avisar("whatsapp", "esgotada", vaga.usados, vaga.limite).catch(() => {});
       return w;
     }
-    const mapa = mapaAuto || (t.wesendWhatsVars && typeof t.wesendWhatsVars === "object" ? t.wesendWhatsVars : {});
+    const mapa = Object.assign({}, mapaAuto || (t.wesendWhatsVars && typeof t.wesendWhatsVars === "object" ? t.wesendWhatsVars : {}));
+    // 30/12/2026: variável deixada em "(vazio)" no editor: tenta achar o campo pelo nome do código.
+    const vazios = Object.keys(mapa).filter((k) => !mapa[k]);
+    if (vazios.length) { const pad = mapaPadraoWhats(vazios, gatilhoDe(t) === "suspensao"); vazios.forEach((k) => { if (pad[k]) mapa[k] = pad[k]; }); }
     const variaveis = {};
     Object.keys(mapa).forEach((codigo) => { variaveis[codigo] = o.v[mapa[codigo]] != null ? o.v[mapa[codigo]] : ""; });
     try {

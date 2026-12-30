@@ -11358,7 +11358,7 @@ window.enviarCancelamentoContrato = async function() {
     // 30/12/2026: NEX cumprida, sem construção e menos de 10% pago (avaliação "pode seguir"): a CEC sai ao cliente.
     if (avalOk && aval.nexCumprida && typeof window.cecAutomaticaAposCancelar === "function") {
       if (aviso) { aviso.style.color = "#475569"; aviso.textContent = "Enviando a CEC ao cliente…"; }
-      try { await window.cecAutomaticaAposCancelar(client); } catch (errCec) { console.warn("[CEC] após cancelar", errCec); if (window.showToast) window.showToast("Contrato cancelado, mas a CEC não saiu ao cliente: " + ((errCec && errCec.message) || errCec), "warning"); }
+      try { await window.cecAutomaticaAposCancelar(client, { contrato: contract && (contract.number || contract.contractNumber) }); } catch (errCec) { console.warn("[CEC] após cancelar", errCec); if (window.showToast) window.showToast("Contrato cancelado, mas a CEC não saiu ao cliente: " + ((errCec && errCec.message) || errCec), "warning"); }
     }
     // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
     if (window._cancelIptu && window.IptuCancelamento) {
@@ -47973,7 +47973,7 @@ window.gerarDocumentoFisicoNEX = async function(customerId, saleId) {
    Avaliar cancelamento, a CEC sai sozinha (sem precisar clicar em Gerar CEC): gera e guarda a CEC no histórico da NEX,
    grava na unidade no Sienge (se ainda não havia CEC) e manda ao cliente pelo template de CEC aprovado e ligado
    (e-mail WeSend e WhatsApp). Falha aqui não desfaz o cancelamento: só avisa. */
-window.cecAutomaticaAposCancelar = async function(client) {
+window.cecAutomaticaAposCancelar = async function(client, opts) {
     const customerId = client && client.customerId;
     const saleId = client && client.saleId;
     const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
@@ -48009,7 +48009,7 @@ window.cecAutomaticaAposCancelar = async function(client) {
         }
     }
     if (!window.CentralEmailApp || typeof window.CentralEmailApp.enviarCec !== "function") return { status: "sem-central" };
-    const em = await window.CentralEmailApp.enviarCec({ customerId, saleId, cartaFile: pdfFile, cliente: client });
+    const em = await window.CentralEmailApp.enviarCec({ customerId, saleId, cartaFile: pdfFile, cliente: client, contrato: (opts && opts.contrato) || client.contractNumber || "" });
     if (em.status === "enviado") avisar("CEC enviada ao cliente pela WeSend" + (em.whats ? " (e-mail e WhatsApp)" : " (e-mail)") + ", template \"" + em.template + "\".");
     else if (em.status === "sem-template") avisar("Contrato cancelado, mas a CEC não saiu ao cliente: aprove e ligue o template de CEC na Central de e-mail (Réguas › Eventos).", "erro");
     else avisar("Contrato cancelado, mas a CEC não saiu ao cliente: " + (em.erro || "erro"), "erro");
@@ -54025,7 +54025,8 @@ window.confirmSuspenderContrato = async function() {
     try {
       const em = await window.CentralEmailApp.enviarSuspensao({
         customerId: customerId, saleId: saleId, cartaFile: cartaFile,
-        cliente: { customerName: st.name, costCenterId: st.cc, unitName: st.unit, saleId: saleId }
+        cliente: { customerName: st.name, costCenterId: st.cc, unitName: st.unit, saleId: saleId },
+        contrato: (contract && (contract.number || contract.contractNumber)) || client.contractNumber || ""
       });
       if (em.status === "enviado") toast("E-mail de suspensão enviado ao cliente pela WeSend (template \"" + em.template + "\"), com a carta anexa.");
       else if (em.status === "sem-template") toast("Suspensão sem e-mail ao cliente: " + em.erro, "erro");

@@ -432,6 +432,7 @@ const CentralEmailApp = {
       vencimento_proxima: "—",
       ultimo_pagamento: this.ultimoPagamentoDe(client),
       titulo: String((client && client.saleId) || "").trim() || "—",
+      contrato: String((client && (client.contractNumber || client.contractId)) || "").trim() || "—",
       dias_atraso: Number(client && client.maxDaysDelay) > 0 ? String(Math.round(Number(client.maxDaysDelay))) : "—",
       data_entrega_nex: (this.datasNexDe(client) || {}).entrega || "—",
       data_fim_prazo: (this.datasNexDe(client) || {}).fim || "—",
@@ -1291,7 +1292,7 @@ const CentralEmailApp = {
   /* ---------- WhatsApp da WeSend no editor ---------- */
   CAMPOS_WHATS: [
     ["primeiro_nome", "Primeiro nome"], ["nome", "Nome completo"], ["unidade", "Unidade"], ["empreendimento", "Empreendimento"],
-    ["cidade", "Cidade"], ["titulo", "Título"], ["vencimento", "Vencimento"], ["texto_abertas", "Parcelas em aberto"], ["saudacao", "Bom dia / Boa tarde"],
+    ["cidade", "Cidade"], ["titulo", "Título"], ["contrato", "Contrato"], ["vencimento", "Vencimento"], ["texto_abertas", "Parcelas em aberto"], ["saudacao", "Bom dia / Boa tarde"],
     ["data_entrega_nex", "NEX recebida em"], ["data_fim_prazo", "Fim do prazo de 30 dias"], ["data_cancelamento", "Data do cancelamento"],
     ["prazo_dias", "Prazo da cláusula suspensiva (dias)"], ["vencimento_sinal", "Vencimento do sinal"]
   ],
@@ -1346,6 +1347,18 @@ const CentralEmailApp = {
   },
 
   // Cada variável do template da WeSend recebe um dado do Integra (padrão: o de nome parecido).
+  /* 30/12/2026: acha o campo do Integra pelo código da variável da WeSend (DIA, LOTE, EMP, CONTRATO, VENCIMENTO...). */
+  palpiteWhats(cod, susp) {
+    const n = this.norm(cod).replace(/[^a-z]/g, "");
+    if (/^dias?$|prazo/.test(n)) return "prazo_dias";
+    if (/contrato/.test(n)) return "contrato";
+    if (/^emp|loteamento/.test(n)) return "empreendimento";
+    if (/lote|unidade/.test(n)) return "unidade";
+    if (/venc/.test(n) && !/proxim/.test(n)) return susp ? "vencimento_sinal" : "vencimento";
+    const achou = this.CAMPOS_WHATS.find(([k, rot]) => n.indexOf(this.norm(k).replace(/_/g, "")) >= 0 || n === this.norm(rot));
+    return achou ? achou[0] : (/nome/.test(n) ? "nome" : "");
+  },
+
   pintarVarsWhats() {
     const box = document.getElementById("cem-whats-vars");
     if (!box) return;
@@ -1353,11 +1366,8 @@ const CentralEmailApp = {
     if (!t) { box.innerHTML = ""; return; }
     const semAnexo = t.temAnexo ? "" : `<p class="cem2-nota" style="color:#b45309;">⚠️ Na WeSend este template está sem anexo: a NEX em PDF pode não ir junto no WhatsApp. Confira o cadastro do template na WeSend.</p>`;
     const vars = this.whatsEd.vars;
-    const palpite = (cod) => {
-      const n = this.norm(cod);
-      const achou = this.CAMPOS_WHATS.find(([k, rot]) => n.indexOf(this.norm(k).replace(/_/g, "")) >= 0 || n === this.norm(rot));
-      return achou ? achou[0] : (/nome/.test(n) ? "nome" : "");
-    };
+    const susp = this.gatilhoForm() === "suspensao";
+    const palpite = (cod) => this.palpiteWhats(cod, susp);
     (t.variaveis || []).forEach((cod) => { if (!vars[cod]) vars[cod] = palpite(cod); });
     box.innerHTML = semAnexo + (t.layout ? `<pre class="cem3-whats-layout">${this.esc(t.layout)}</pre>` : "")
       + (t.variaveis || []).map((cod) => `<label class="cem3-inline">${this.esc(cod)} ←
@@ -4639,6 +4649,7 @@ const CentralEmailApp = {
       || Object.assign({ customerId: cid, saleId: sid }, o.cliente || {});
     const ctx = this.contextoCliente(c);
     delete ctx.titulo;
+    if (o.contrato) ctx.contrato = String(o.contrato);
     let cartaPdf = "";
     if (o.cartaFile) {
       cartaPdf = await new Promise((ok) => {
@@ -4684,6 +4695,7 @@ const CentralEmailApp = {
     try { await this.garantirDatasNex(c); } catch (e) {}
     const ctx = this.contextoCliente(c);
     delete ctx.titulo;
+    if (o.contrato) ctx.contrato = String(o.contrato);
     let cartaPdf = "";
     if (o.cartaFile) {
       cartaPdf = await new Promise((ok) => {
@@ -5190,7 +5202,9 @@ const CentralEmailApp = {
       ctx.titulo = String(c.saleId || ctx.titulo || "");
       const h = new Date().getHours();
       ctx.saudacao = h < 12 ? "Bom dia" : (h < 18 ? "Boa tarde" : "Boa noite");
-      const mapa = t.wesendWhatsVars || {};
+      const mapa = Object.assign({}, t.wesendWhatsVars || {});
+      const susp = typeof this.ehSuspensao === "function" && this.ehSuspensao(t);
+      (w.variaveis || []).concat(Object.keys(mapa)).forEach((cod) => { if (!mapa[cod]) mapa[cod] = this.palpiteWhats(cod, susp); });
       let txt = String(w.layout);
       Object.keys(mapa).forEach((cod) => {
         const v = ctx[mapa[cod]] != null ? String(ctx[mapa[cod]]) : "";
