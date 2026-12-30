@@ -284,7 +284,7 @@
         <tbody><tr>
           <td><b>Distrato realizado por cláusula suspensiva</b><div style="font-size:.74rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sai sozinho ao efetivar a suspensão, uma vez por título</div></td>
           <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(e.fixos.join(", "))} + perfil SDR">${esc(e.fixos.join(", "))} + perfil SDR (${e.totalDestinatarios} e-mails)</td>
-          <td style="white-space:nowrap;">E-mail · Teams${e.teamsConfigurado ? "" : ` <span title="Falta o webhook do grupo Comunicação Distratos (TEAMS_DISTRATOS_WEBHOOK na Vercel)" style="color:#c2410c;font-weight:700;">(sem webhook)</span>`}</td>
+          <td style="white-space:nowrap;">E-mail · Teams${e.teamsConfigurado ? "" : ` <span title="Falta o webhook do grupo Comunicação Distratos (TEAMS_DISTRATOS_WEBHOOK na Vercel)" style="color:#c2410c;font-weight:700;">(sem webhook)</span>`}${e.teamsPendentes && admin ? ` <button type="button" class="crg-av-tag" style="border:1px solid #f37021;color:#c2410c;background:#fff7ed;cursor:pointer;" title="O Teams recusou a mensagem destes avisos. Reenvia só o Teams (o e-mail não repete)." onclick="CentralReguas.reenviarTeamsAviso()">Reenviar Teams (${e.teamsPendentes})</button>` : ""}</td>
           <td class="is-center">${admin ? `<button type="button" class="tvig-ico" title="${e.ligado ? "Desligar" : "Ligar"}" onclick="CentralReguas.ligarAvisoInterno(${e.ligado ? "false" : "true"})">${sit}</button>` : sit}</td>
           <td class="is-center">${e.hoje}</td>
           <td class="is-center"><button type="button" class="tvig-ico" title="Ver prévia" onclick="CentralReguas.previaAvisoInterno()"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>${admin ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralReguas.editarAvisoInterno()"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}</td>
@@ -297,6 +297,14 @@
       if (token) headers["X-Integra-Token"] = token;
       const r = await fetch("/api/distrato-aviso", { method: "POST", headers, body: JSON.stringify(corpo) });
       return r.json().catch(() => ({ error: "HTTP " + r.status }));
+    },
+    async reenviarTeamsAviso() {
+      const app = window.CentralEmailApp;
+      const j = await this.chamarAvisoInterno({ acao: "reenviarTeams" });
+      const msg = j && j.error ? j.error : (j.enviados + " de " + j.tentados + " mensagem(ns) publicada(s) no Teams" + (j.erros && j.erros.length ? ". Não foram: " + j.erros.join("; ") : "."));
+      (window.mouraAlert || alert)(msg);
+      this._avInt = null;
+      if (app) app.render();
     },
     async ligarAvisoInterno(ligado) {
       const app = window.CentralEmailApp;

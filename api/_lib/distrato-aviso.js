@@ -46,6 +46,8 @@ async function enviar(o) {
   if (ja && ja.emailEm && (ja.teamsEm || ja.semTeams)) return { ok: true, jaEnviado: true };
   const agora = o.agora || new Date();
   const reg = Object.assign({ titulo: d.titulo, unidade: d.unidade, empreendimentoId: d.empreendimentoId, por: o.por || "", em: new Date().toISOString() }, ja || {});
+  // Guarda os dados do aviso para poder reenviar o Teams depois (ex.: webhook recusado).
+  reg.cliente = reg.cliente || d.cliente; reg.empreendimento = reg.empreendimento || d.empreendimento;
   // Teams
   const hook = String(process.env.TEAMS_DISTRATOS_WEBHOOK || "");
   if (!reg.teamsEm) {
@@ -67,6 +69,20 @@ async function enviar(o) {
   return { ok: !!reg.emailEm, teams: !!reg.teamsEm, teamsErro: reg.teamsErro || "", email: !!reg.emailEm, emailPara: reg.emailPara || 0, emailErro: reg.emailErro || "" };
 }
 
+/** 30/12/2026: reenvia só o Teams dos avisos dos últimos 7 dias que o Teams recusou (o e-mail não repete). */
+async function reenviarTeams(o) {
+  const sb = o.sb;
+  const r = await sb.from("configuracoes").select("valor").like("chave", ENV + "%").gte("atualizado_em", new Date(Date.now() - 7 * 864e5).toISOString()).limit(200);
+  if (r.error) throw new Error(r.error.message);
+  const pend = (r.data || []).map((x) => x.valor || {}).filter((v) => !v.teamsEm && v.cliente && v.titulo);
+  const out = { tentados: pend.length, enviados: 0, erros: [] };
+  for (const v of pend.slice(0, 20)) {
+    const x = await enviar({ sb, dados: v, por: o.por, fetch: o.fetch, sendMail: o.sendMail });
+    if (x.teams) out.enviados++; else out.erros.push(v.titulo + ": " + (x.teamsErro || x.erro || "não enviado"));
+  }
+  return out;
+}
+
 async function estado(sb) {
   const cfg = (await lerCfg(sb, CFG)) || {};
   const para = core.destinatarios(cfg.emails, await usuariosAtivos(sb));
@@ -82,6 +98,7 @@ async function estado(sb) {
     totalDestinatarios: para.length,
     hoje: lista.filter((v) => String(v.em || "").slice(0, 10) === hoje || String(v.emailEm || "").slice(0, 10) === hoje).length,
     total: lista.length,
+    teamsPendentes: lista.filter((v) => !v.teamsEm && v.cliente && Date.now() - new Date(v.em || 0).getTime() < 7 * 864e5).length,
     textos: core.textos(cfg),
     padrao: core.TEXTOS_PADRAO,
     variaveis: core.VARIAVEIS,
@@ -104,6 +121,11 @@ module.exports = async function handler(req, res, o) {
     const acao = String((corpo && corpo.acao) || "");
     if (acao === "enviar") return responder(res, 200, await enviar({ sb, dados: corpo.dados, por: req.integraEmail }));
     if (acao === "estado") return responder(res, 200, await estado(sb));
+    if (acao === "reenviarTeams") {
+      const cad = (await cadastrosAtivos(req.integraEmail)) || [];
+      if (!cad.some((x) => ehPerfilAdmin(x.perfil))) return responder(res, 403, { error: "Só o administrador reenvia este aviso." });
+      return responder(res, 200, await reenviarTeams({ sb, por: req.integraEmail }));
+    }
     if (acao === "config") {
       const cad = (await cadastrosAtivos(req.integraEmail)) || [];
       if (!cad.some((x) => ehPerfilAdmin(x.perfil))) return responder(res, 403, { error: "Só o administrador muda este aviso." });
@@ -130,3 +152,4 @@ module.exports = async function handler(req, res, o) {
   }
 };
 module.exports.enviar = enviar;
+module.exports.reenviarTeams = reenviarTeams;

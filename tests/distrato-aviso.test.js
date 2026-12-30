@@ -62,3 +62,24 @@ test("textos editáveis: variáveis preenchidas e vazio volta ao padrão", () =>
   assert.match(core.htmlEmail(d, null, cfg), /Equipe Z/);
   assert.strictEqual(core.assunto(d, cfg), "Distrato realizado por cláusula suspensiva · 9999 - A-1");
 });
+
+test("reenvio do Teams: só o Teams sai de novo, o e-mail não repete", async () => {
+  const rota = require("../api/_lib/distrato-aviso");
+  const docs = { "comunicados/distrato_aviso_enviados/123": { titulo: "123", unidade: "B-45", cliente: "FULANO", empreendimentoId: "14100", em: new Date().toISOString(), emailEm: new Date().toISOString(), emailPara: 4, teamsErro: "O Teams recusou (401)" } };
+  const sb = {
+    from() {
+      const q = { _k: "", select() { return q; }, like() { return q; }, gte() { return q; }, limit() { return Promise.resolve({ data: Object.keys(docs).map((k) => ({ valor: docs[k] })) }); },
+        eq(c, v) { q._k = v; return q; }, maybeSingle() { return Promise.resolve({ data: docs[q._k] ? { valor: docs[q._k] } : null }); },
+        upsert(l) { docs[l.chave] = l.valor; return Promise.resolve({}); } };
+      return q;
+    }
+  };
+  const antes = process.env.TEAMS_DISTRATOS_WEBHOOK;
+  process.env.TEAMS_DISTRATOS_WEBHOOK = "https://exemplo.invalid/hook";
+  let posts = 0, mails = 0;
+  try {
+    const r = await rota.reenviarTeams({ sb, fetch: async () => { posts++; return { ok: true, status: 200 }; }, sendMail: async () => { mails++; } });
+    assert.equal(r.tentados, 1);
+    assert.equal(mails, 0);
+  } finally { if (antes == null) delete process.env.TEAMS_DISTRATOS_WEBHOOK; else process.env.TEAMS_DISTRATOS_WEBHOOK = antes; }
+});
