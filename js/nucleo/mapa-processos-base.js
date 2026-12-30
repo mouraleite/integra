@@ -2106,7 +2106,7 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Fila, Férias e ausências, Envio de relatórios, Regras de Negociação e Cartão de crédito."
+       "texto": "Fila, Férias e ausências, Regras de Negociação e Cartão de crédito."
       },
       {
        "tipo": "operador",
