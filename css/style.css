@@ -17614,3 +17614,29 @@ button.rel-travado::after { content: " 🔒"; }
 .remav-sit-rot.is-neutro { color: #64748b; }
 .remav-sit small { font-size: .66rem; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .remav-ger-tabela td .remav-env.is-vencido { margin-right: 0; }
+
+/* 30/12/2026 (Israel): aba WeSend mais limpa — cota numa linha, uma barra de filtros e ações, menu "Mais". */
+.cem-ws-topo { display: flex; align-items: center; gap: 8px; }
+.cem-ws-cota { flex: 1; min-width: 0; }
+.cem-ws-cota > * { margin: 0 !important; }
+.cem-ws-cfg-tit { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: #105436; }
+.cem-ws-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.cem-ws-barra .cem-campo { height: 38px; margin: 0; }
+.cem-ws-periodo { display: inline-flex; align-items: center; gap: 6px; }
+.cem-ws-periodo span { font-size: .78rem; color: #64748b; }
+.cem-ws-periodo .cem-campo { width: 140px; }
+.cem-ws-busca { width: 260px; }
+.cem-ws-seg { display: inline-flex; border: 1px solid #bfdccb; border-radius: 10px; overflow: hidden; height: 38px; }
+.cem-ws-seg button { border: 0; background: #fff; color: #105436; font: inherit; font-size: .8rem; font-weight: 700; padding: 0 14px; cursor: pointer; }
+.cem-ws-seg button + button { border-left: 1px solid #bfdccb; }
+.cem-ws-seg button.is-on { background: #105436; color: #fff; }
+.cem-ws-esp { flex: 1; }
+.cem-ws-barra .btn { height: 38px; }
+.cem-ws-mais { position: relative; }
+.cem-ws-mais > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; height: 38px; width: 42px; padding: 0; cursor: pointer; }
+.cem-ws-mais > summary::-webkit-details-marker { display: none; }
+.cem-ws-menu { position: absolute; right: 0; top: 44px; z-index: 30; min-width: 190px; background: #fff; border: 1px solid #bfdccb; border-radius: 10px; box-shadow: 0 10px 24px rgba(16,84,54,.14); padding: 6px; display: flex; flex-direction: column; }
+.cem-ws-menu button { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; font-size: .82rem; font-weight: 600; color: #1e293b; cursor: pointer; }
+.cem-ws-menu button:hover:not(:disabled) { background: #f3f8f5; }
+.cem-ws-menu button:disabled { opacity: .45; cursor: default; }
+.cem-ws-menu svg { width: 15px; height: 15px; color: #105436; }
