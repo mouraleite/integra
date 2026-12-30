@@ -2364,6 +2364,7 @@ async function remessaAvulsaAutoHandler(req, res) {
         if (x.status === "erro" && email.erroPassageiro(x.erro)) marcarPassageiro(String(x.titulo) + "_" + String(x.parcela));
         else tentados.add(String(x.titulo) + "_" + String(x.parcela));
         if (x.status === "enviado") est.enviados = (est.enviados || 0) + 1;
+        else if (x.status === "sem_email") est.semEmail = (est.semEmail || 0) + 1;
         else if (x.status !== "ja-enviado") {
           est.erros = (est.erros || 0) + 1;
           est.ultimosErros = [{ titulo: x.titulo, parcela: x.parcela, erro: String(x.erro || x.status || "").slice(0, 200) }].concat(est.ultimosErros || []).slice(0, 20);

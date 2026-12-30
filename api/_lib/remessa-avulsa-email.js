@@ -414,7 +414,17 @@ async function enviarItens(itens, opts) {
         continue;
       }
       const para = await emailsDoCliente(it.clienteId);
-      if (!para.length) throw new Error("Cliente sem e-mail no cadastro do Sienge.");
+      // 30/12/2026 (Israel: "se não tem e-mail, não enviar"): não gera boleto e não conta como erro.
+      if (!para.length) {
+        r.status = "sem_email";
+        r.erro = "Cliente sem e-mail no cadastro do Sienge.";
+        if (!(ja && ja.status === "enviado")) {
+          await gravarDoc("remessa_avulsa_envios/" + id, { dia, titulo: it.titulo, parcela: it.parcela, status: "sem_email", erro: r.erro,
+            em: new Date().toISOString(), por, clienteId: it.clienteId, cliente: it.cliente, vencimento: it.vencimento, boletoGeradoEm: "" });
+        }
+        resultados.push(r);
+        continue;
+      }
       // O boleto só é gerado uma vez: se já foi gerado por aqui, só busca a 2ª via.
       boletoGeradoEm = (ja && ja.boletoGeradoEm) || "";
       const boleto = await boletoPdf(it.titulo, it.parcela, boletoGeradoEm ? null : it, async () => {

@@ -4246,16 +4246,30 @@ const CentralEmailApp = {
     }
   },
 
+  /** Mantém a altura da caixa e esmaece o conteúdo enquanto a nova prévia é montada; devolve a função que solta. */
+  segurarAltura(el) {
+    if (!el) return () => {};
+    el.style.minHeight = el.offsetHeight + "px";
+    el.style.transition = "opacity .15s";
+    el.style.opacity = "0.45";
+    el.style.pointerEvents = "none";
+    el.setAttribute("aria-busy", "true");
+    return () => { el.style.minHeight = ""; el.style.opacity = ""; el.style.pointerEvents = ""; el.removeAttribute("aria-busy"); };
+  },
+
   async trocarClientePrevia(indice) {
     const p = this._previa || {};
     const t = this.achar(p.id);
     const c = (p.lista || [])[Number(indice)];
     if (!t || !c) return;
     const caixa = document.getElementById("cem-leitura");
-    if (caixa) caixa.innerHTML = `<span style="color:#64748b;">Montando a prévia de ${this.esc(c.customerName || "")}…</span>`;
-    const html = await this.previaCliente(t, c);
+    // 30/12/2026 (Israel): troca o cliente sem a janela encolher e reabrir: mantém a altura e só esmaece o conteúdo.
+    const soltar = this.segurarAltura(caixa);
+    let html;
+    try { html = await this.previaCliente(t, c); } finally { if (!html) soltar(); }
     if (!document.getElementById("cem-leitura")) return;
     document.getElementById("cem-leitura").innerHTML = html;
+    soltar();
     this.extrasPrevia(document.getElementById("cem-leitura"), t, c);
     const tit = document.getElementById("cem-titulo");
     if (tit) tit.textContent = c.customerName || t.nome;
@@ -5149,9 +5163,10 @@ const CentralEmailApp = {
         if (sel) sel.addEventListener("change", () => {
           const c = cands[Number(sel.value)];
           if (!c) return;
-          caixa.querySelector(".cem-aprova-corpo").innerHTML = "Montando a prévia com este cliente…";
+          // 30/12/2026 (Israel): sem encolher e reabrir ao trocar o cliente.
+          const soltar = this.segurarAltura(caixa);
           sel.disabled = true;
-          pintar(c);
+          Promise.resolve(pintar(c)).finally(soltar);
         });
         if (cliente) this.extrasPrevia(caixa, t, cliente);
         const ext = pop.isConnected ? pop.querySelector("#cem-aprova-extrato-" + i) : null;
