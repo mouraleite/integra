@@ -1900,9 +1900,15 @@ const CentralEmailApp = {
 
   async atualizarConfirmacoes(silencioso) {
     const a = this.acomp();
-    if (a.atualizando) return;
+    // 30/12/2026: a leitura automática (em segundo plano) já pode estar rodando: o clique passa a mostrar isso
+    // e o resultado aparece no fim, em vez de o botão parecer não responder.
+    if (a.atualizando) {
+      if (!silencioso) { a.pediuVer = true; a.msg = "Lendo as confirmações na caixa de envio…"; this.render(); }
+      return;
+    }
     a.atualizando = true;
-    if (!silencioso) { a.msg = "Lendo as confirmações na caixa de envio…"; this.render(); }
+    if (!silencioso) a.msg = "Lendo as confirmações na caixa de envio…";
+    this.render();
     try {
       const auth = window.MouraAuth;
       const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
@@ -1920,14 +1926,14 @@ const CentralEmailApp = {
         const r = body.resumo || {};
         const novas = (r.leitura || 0) + (r.entregue || 0) + (r.retransmitido || 0) + (r.nao_entregue || 0) + (r.nao_lida || 0);
         const resp = r.resposta || 0;
-        a.msg = silencioso ? "" : ((novas || resp)
+        a.msg = (silencioso && !a.pediuVer) ? "" : ((novas || resp)
           ? [novas ? novas + " confirmação(ões) nova(s)" : "", resp ? resp + " resposta(s) de cliente registrada(s) na ficha" : ""].filter(Boolean).join(" e ") + "."
           : "Nenhuma confirmação ou resposta nova.");
       }
       // 30/12/2026: o recarregamento da lista limpava a mensagem e parecia que nada tinha acontecido.
       const resultado = a.msg;
       await this.carregarAcompanhamento();
-      if (!silencioso && resultado) {
+      if ((!silencioso || a.pediuVer) && resultado) {
         const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
         a.msg = "Atualizado às " + hora + ": " + resultado.charAt(0).toLowerCase() + resultado.slice(1);
         this.render();
@@ -1938,6 +1944,8 @@ const CentralEmailApp = {
       this.render();
     } finally {
       a.atualizando = false;
+      a.pediuVer = false;
+      this.render();
     }
   },
 
