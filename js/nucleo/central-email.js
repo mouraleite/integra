@@ -580,10 +580,14 @@ const CentralEmailApp = {
     // Prazo que caiu em sábado, domingo ou feriado vai no próximo dia útil (segunda pega N, N+1 e N+2).
     const J = window.CentralEmailJanela;
     const folga = J ? J.folgaHoje(t) : 0;
+    // 30/12/2026 (Israel): na tag "Enviar Nex" (início de contrato: 0% pago e entrada Webro) vale "a partir de N dias".
+    // A própria tag some quando a NEX é gerada, então não repete; e quem passou do dia sem receber (dia sem envio,
+    // template ligado depois) entra no próximo disparo em vez de ficar para trás com a etiqueta "Enviar Nex".
+    const aPartirTag = aPartir || tag === this.TAG_ENVIAR_NEX;
     return lista.filter((c) => {
       if (!this.clienteNaTag(c, tag)) return false;
       const dias = this.diasAtraso(c, tag);
-      if (aPartir ? !(dias >= alvo) : !((dias >= alvo && dias <= alvo + folga) || (hoje41 && dias === 41))) return false;
+      if (aPartirTag ? !(dias >= alvo) : !((dias >= alvo && dias <= alvo + folga) || (hoje41 && dias === 41))) return false;
       // Tag "com pagamento": só depois de N dias do último pagamento (03/12/2026).
       const espera = Number(t.diasPagamento);
       if (espera > 0 && this.ehTagComPagto(tag)) {
@@ -4527,6 +4531,13 @@ const CentralEmailApp = {
     return m[t.id + "|" + String(c.customerId || "") + "|" + String(c.saleId || "")] || null;
   },
 
+  /** A tag "Enviar Nex" depende do histórico de NEX: sem ele, ninguém entra (para não pegar quem já recebeu). */
+  async garantirHistoricoNex(templates) {
+    if (window._nexBagHydrated || typeof window.hydrateNexHistoryBag !== "function") return;
+    if (!(templates || []).some((t) => Number(t && t.tag) === this.TAG_ENVIAR_NEX)) return;
+    try { await window.hydrateNexHistoryBag(); } catch (e) { console.warn("[Central e-mail] histórico de NEX", e); }
+  },
+
   async dispararDoDia() {
     if (this._disparando || this._forcando || !this.naProducao()) return;
     if (!(window.rawClientList || []).length) return;
@@ -4554,6 +4565,8 @@ const CentralEmailApp = {
       const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo && this.gatilhoDe(t) === "dias_vencido" && (!J || J.podeEnviar(t).ok));
       try { await this.dispararEventosDoDia(); } catch (e) { console.warn("[Central e-mail] eventos do dia", e); }
       if (!ligados.length) return;
+      // 30/12/2026: antes o disparo rodava sem o histórico de NEX e o template de início de contrato saía vazio.
+      await this.garantirHistoricoNex(ligados);
       const feitos = await this.lerEnviosDoDia();
       const itens = [];
       const pares = [];
@@ -4942,6 +4955,7 @@ const CentralEmailApp = {
     }
     if (!(window.rawClientList || []).length) return avisar("A fila de cobrança ainda não carregou. Abra a Fila e tente de novo.");
     if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
+    await this.garantirHistoricoNex([t]);
     const feitos = await this.lerEnviosDoDia();
     const base = soCliente
       ? (window.rawClientList || []).filter((c) => c && String(c.customerId) === String(soCliente.customerId) && String(c.saleId) === String(soCliente.saleId)).slice(0, 1)
