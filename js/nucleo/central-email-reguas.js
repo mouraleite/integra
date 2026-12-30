@@ -258,10 +258,71 @@
           ${r.id === "eventos" ? "" : this.linhaHtml(app, r, l)}
           ${l.length && r.id !== "eventos" ? `<div class="crg-leg"><span><i style="background:#16a34a"></i>Ligado</span><span><i style="background:#94a3b8"></i>Desligado</span><span><i style="background:#f97316"></i>Aguardando aprovação</span></div>` : ""}
           ${this.tabelaHtml(app, r, l)}
+          ${r.id === "eventos" ? this.avisoInternoHtml(app) : ""}
         </section>`;
       }).join("");
       return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Escolha a régua para ver a linha do tempo e os avisos. Clique no ponto da linha do tempo para achar o aviso na tabela.</p></div></div>
         <div class="crg-resumo">${resumo}</div>${cards || `<div class="crg-escolha">Escolha uma régua acima para ver a linha do tempo e os avisos.</div>`}`;
+    },
+    /* 30/12/2026 (Israel): aviso interno (equipe) do distrato por cláusula suspensiva, como evento avulso.
+       Estado vem da rota distrato-aviso; o envio sai sozinho ao efetivar a suspensão. */
+    avisoInternoHtml(app) {
+      const esc = (x) => app.esc(x);
+      const e = this._avInt;
+      if (!e && !this._avIntCarregando) {
+        this._avIntCarregando = true;
+        this.chamarAvisoInterno({ acao: "estado" }).then((j) => { this._avInt = j && !j.error ? j : { erro: (j && j.error) || "não carregou" }; })
+          .finally(() => { this._avIntCarregando = false; if (document.getElementById("crg-av-int")) app.render(); });
+      }
+      const admin = typeof app.souAdmin === "function" && app.souAdmin();
+      if (!e) return `<div id="crg-av-int" class="crg-av-int"><b>Aviso interno da equipe</b><span>Carregando…</span></div>`;
+      if (e.erro) return `<div id="crg-av-int" class="crg-av-int"><b>Aviso interno da equipe</b><span>Não consegui ler: ${esc(e.erro)}</span></div>`;
+      const sit = e.ligado ? `<span class="crg-av-tag is-on">Ligado</span>` : `<span class="crg-av-tag">Desligado</span>`;
+      return `<div id="crg-av-int" class="cc-scroll" style="margin-top:12px"><table class="cc-table is-confortavel cem-tabela crg-tab">
+        <colgroup><col style="width:34%"><col><col style="width:190px"><col style="width:160px"><col style="width:90px"><col style="width:120px"></colgroup>
+        <thead><tr><th>Aviso interno (equipe)</th><th>Para quem</th><th>Canais</th><th class="is-center">Situação</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>
+        <tbody><tr>
+          <td><b>Distrato realizado por cláusula suspensiva</b><div style="font-size:.74rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sai sozinho ao efetivar a suspensão, uma vez por título</div></td>
+          <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(e.fixos.join(", "))} + perfil SDR">${esc(e.fixos.join(", "))} + perfil SDR (${e.totalDestinatarios} e-mails)</td>
+          <td style="white-space:nowrap;">E-mail · Teams${e.teamsConfigurado ? "" : ` <span title="Falta o webhook do grupo Comunicação Distratos (TEAMS_DISTRATOS_WEBHOOK na Vercel)" style="color:#c2410c;font-weight:700;">(sem webhook)</span>`}</td>
+          <td class="is-center">${admin ? `<button type="button" class="tvig-ico" title="${e.ligado ? "Desligar" : "Ligar"}" onclick="CentralReguas.ligarAvisoInterno(${e.ligado ? "false" : "true"})">${sit}</button>` : sit}</td>
+          <td class="is-center">${e.hoje}</td>
+          <td class="is-center"><button type="button" class="tvig-ico" title="Ver prévia" onclick="CentralReguas.previaAvisoInterno()"><i data-lucide="eye" style="width:15px;height:15px;"></i></button></td>
+        </tr></tbody></table></div>`;
+    },
+    async chamarAvisoInterno(corpo) {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const r = await fetch("/api/distrato-aviso", { method: "POST", headers, body: JSON.stringify(corpo) });
+      return r.json().catch(() => ({ error: "HTTP " + r.status }));
+    },
+    async ligarAvisoInterno(ligado) {
+      const app = window.CentralEmailApp;
+      const j = await this.chamarAvisoInterno({ acao: "config", ligado });
+      if (j && j.error) { alert(j.error); return; }
+      this._avInt = null;
+      if (app) app.render();
+    },
+    previaAvisoInterno() {
+      const app = window.CentralEmailApp, e = this._avInt;
+      if (!app || !e || e.erro) return;
+      const esc = (x) => app.esc(x);
+      const teams = esc(e.previaTeams).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+      document.getElementById("crg-av-prev")?.remove();
+      const div = document.createElement("div");
+      div.id = "crg-av-prev";
+      div.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;";
+      div.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="margin:0;color:#105436;font-size:1.05rem;">Prévia: distrato por cláusula suspensiva (dados de exemplo)</h3>
+          <button type="button" class="btn" style="background:#f37021;color:#fff;border:0;" onclick="document.getElementById('crg-av-prev').remove()">Fechar</button></div>
+        <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:16px;">
+          <div><div style="font-size:.78rem;font-weight:700;color:#475569;margin-bottom:6px;">Teams · grupo Comunicação Distratos</div><div style="border:1px solid #bfdccb;border-radius:10px;padding:12px 14px;background:#f3f8f5;font-size:.9rem;line-height:1.5;">${teams}</div></div>
+          <div><div style="font-size:.78rem;font-weight:700;color:#475569;margin-bottom:6px;">E-mail · ${esc(e.previaAssunto)}</div><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;">${e.previaHtml}</div></div>
+        </div></div>`;
+      div.addEventListener("click", (ev) => { if (ev.target === div) div.remove(); });
+      document.body.appendChild(div);
     },
     focar(id) {
       const tr = document.getElementById("crg-l-" + id); if (!tr) return;

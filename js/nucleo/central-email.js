@@ -283,6 +283,8 @@ const CentralEmailApp = {
     if (!ms) return "";
     const d = new Date(Number(ms));
     if (isNaN(d.getTime())) return "";
+    // 30/12/2026: vencimento do Sienge vem como meia-noite UTC; no horário de Brasília virava o dia anterior (19/11 em vez de 20/11).
+    if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0) return this.dataBr(d.toISOString().slice(0, 10));
     return this.dataBr(this.iso(d));
   },
 
@@ -5252,6 +5254,8 @@ const CentralEmailApp = {
       const mapa = Object.assign({}, t.wesendWhatsVars || {});
       const susp = typeof this.ehSuspensao === "function" && this.ehSuspensao(t);
       (w.variaveis || []).concat(Object.keys(mapa)).forEach((cod) => { if (!mapa[cod]) mapa[cod] = this.palpiteWhats(cod, susp); });
+      // Na suspensão, "vencimento" é sempre o do sinal (mapa antigo podia apontar para o vencimento da parcela mais antiga).
+      if (susp) Object.keys(mapa).forEach((cod) => { if (mapa[cod] === "vencimento") mapa[cod] = "vencimento_sinal"; });
       let txt = String(w.layout);
       Object.keys(mapa).forEach((cod) => {
         const v = ctx[mapa[cod]] != null ? String(ctx[mapa[cod]]) : "";

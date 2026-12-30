@@ -54043,6 +54043,14 @@ window.confirmSuspenderContrato = async function() {
   window.closeSuspenderContratoModal();
   window.mostrarCartaSuspensao(carta.html);
   toast("Suspensão efetivada. A carta de suspensão foi emitida, o título foi cancelado no Sienge e os documentos foram gravados na unidade.");
+  // 30/12/2026 (Israel): aviso interno do distrato por cláusula suspensiva (Teams Comunicação Distratos + e-mail ao
+  // comercial, financeiro e SDR). Roda no servidor; falha não desfaz a suspensão.
+  window.avisarDistratoInterno({ titulo: saleId, unidade: st.unit || client.unitName, cliente: st.name || client.customerName, empreendimentoId: st.cc || client.costCenterId })
+    .then((r) => {
+      if (!r || r.desligado || r.jaEnviado) return;
+      if (r.ok) toast("Aviso de distrato enviado: e-mail para " + r.emailPara + " destinatário(s)" + (r.teams ? " e mensagem no grupo Comunicação Distratos do Teams." : ". Teams: " + (r.teamsErro || "não enviado") + "."));
+      else toast("O aviso interno do distrato não saiu: " + (r.emailErro || r.erro || "erro"), "erro");
+    });
   // E-mail ao cliente pelo template de suspensão da Central de e-mail (WeSend, carta anexa). Falha não desfaz a suspensão.
   if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarSuspensao === "function" && cartaFile) {
     try {
@@ -54057,6 +54065,30 @@ window.confirmSuspenderContrato = async function() {
     } catch (e) {
       toast("A suspensão foi efetivada, mas o e-mail ao cliente não saiu: " + ((e && e.message) || e), "erro");
     }
+  }
+};
+
+/* 30/12/2026: aviso interno de distrato (rota distrato-aviso). Devolve o resultado do servidor ou { ok:false, erro }. */
+window.avisarDistratoInterno = async function(d) {
+  try {
+    d = d || {};
+    let emp = "";
+    if (typeof window.findCachedCostCenter === "function") {
+      const cc = window.findCachedCostCenter(d.empreendimentoId);
+      emp = String((cc && (cc.name || cc.enterpriseName)) || "").trim();
+    }
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const res = await fetch("/api/distrato-aviso", { method: "POST", headers, body: JSON.stringify({ acao: "enviar", dados: {
+      titulo: String(d.titulo || ""), unidade: String(d.unidade || ""), cliente: String(d.cliente || ""),
+      empreendimentoId: String(d.empreendimentoId || ""), empreendimento: emp } }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, erro: j.error || ("HTTP " + res.status) };
+    return j;
+  } catch (e) {
+    return { ok: false, erro: String((e && e.message) || e) };
   }
 };
 

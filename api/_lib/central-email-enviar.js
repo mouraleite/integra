@@ -534,6 +534,8 @@ async function enviarWhatsNex(o) {
     // 30/12/2026: variável deixada em "(vazio)" no editor: tenta achar o campo pelo nome do código.
     const vazios = Object.keys(mapa).filter((k) => !mapa[k]);
     if (vazios.length) { const pad = mapaPadraoWhats(vazios, gatilhoDe(t) === "suspensao"); vazios.forEach((k) => { if (pad[k]) mapa[k] = pad[k]; }); }
+    // 30/12/2026: na suspensão, "vencimento" é sempre o do sinal.
+    if (gatilhoDe(t) === "suspensao") Object.keys(mapa).forEach((k) => { if (mapa[k] === "vencimento") mapa[k] = "vencimento_sinal"; });
     const variaveis = {};
     Object.keys(mapa).forEach((codigo) => { variaveis[codigo] = o.v[mapa[codigo]] != null ? o.v[mapa[codigo]] : ""; });
     try {

@@ -17592,3 +17592,6 @@ button.rel-travado::after { content: " 🔒"; }
 .remav-ger-tabela .remav-ger-motivo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .remav-ger-tabela td.remav-mail-col { font-size: .74rem; color: #475569; }
 .remav-ger-tabela td .remav-env { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.crg-av-int { margin-top: 12px; display: flex; gap: 10px; align-items: center; font-size: .85rem; color: #475569; }
+.crg-av-tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .74rem; font-weight: 700; background: #f1f5f9; color: #64748b; }
+.crg-av-tag.is-on { background: #e6f2ec; color: #105436; }
