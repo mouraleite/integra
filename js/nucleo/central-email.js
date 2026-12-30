@@ -682,7 +682,9 @@ const CentralEmailApp = {
         // 18/12/2026: eventos Compra e Quitação (dias depois do evento), HTML livre (IA) e quando a régua foi ligada.
         diasEvento: this.diasEventoDe(t),
         htmlLivre: typeof (t && t.htmlLivre) === "string" ? t.htmlLivre.slice(0, 120000) : "",
-        ligadoEm: String((t && t.ligadoEm) || "")
+        ligadoEm: String((t && t.ligadoEm) || ""),
+        // 30/12/2026 (Israel): dia (AAAA-MM-DD) do disparo inicial pela régua automática, com a seleção do Forçar envio.
+        disparoInicial: /^\d{4}-\d{2}-\d{2}$/.test(String((t && t.disparoInicial) || "")) ? String(t.disparoInicial) : ""
       };
     }).filter((t) => t.id && t.nome);
   },
@@ -4621,6 +4623,14 @@ const CentralEmailApp = {
       }
       const clientesDoDia = (t) => {
         const g = grupos[t.id];
+        // 30/12/2026 (Israel): no dia do disparo inicial a régua faz o que o Forçar envio faria (atraso igual ou maior
+        // que o do template); em cadência, cada cliente só recebe o comunicado mais próximo do atraso dele.
+        if (t.disparoInicial && t.disparoInicial === this.hojeIso()) {
+          const todos = this.clientesDoTemplate(t, true);
+          if (!g) return todos;
+          if (!histCad) return [];
+          return todos.filter((c) => C.forcarPode(t, g, this.diasAtraso(c, Number(t.tag)), histCad[String(c.customerId) + "|" + String(c.saleId)] || [], this.hojeIso()));
+        }
         if (!g) return this.clientesDoTemplate(t);
         if (!histCad) return []; // sem o histórico não dá para respeitar o intervalo: espera a próxima rodada
         const exatos = new Set(this.clientesDoTemplate(t).map((c) => String(c.customerId) + "|" + String(c.saleId)));
