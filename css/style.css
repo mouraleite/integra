@@ -17735,3 +17735,15 @@ button.rel-travado::after { content: " 🔒"; }
 .uo-perfil { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 0; font-size: .75rem; font-weight: 700; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .uo-perfil i { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 .uo-perfil-vazio { color: #94a3b8; }
+
+/* 30/12/2026: conferência do print da Webro no Suspender contrato. */
+.susp-webro-conf:empty { display: none; }
+.susp-webro-conf { margin-top: 8px; font-size: .8rem; cursor: default; text-align: left; }
+.susp-webro-conf p { margin: 0; padding: 7px 10px; border-radius: 8px; }
+.susp-conf-rodando { background: #f3f8f5; color: #105436; }
+.susp-conf-rodando::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 2px solid #bfdccb; border-top-color: #105436; border-radius: 50%; animation: cem-girar 0.8s linear infinite; }
+.susp-conf-ok { background: #e6f2ec; color: #105436; font-weight: 700; }
+.susp-conf-erro { padding: 8px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+.susp-conf-erro ul { margin: 4px 0 6px 18px; padding: 0; }
+.susp-conf-erro small { color: #7f1d1d; }
+.susp-conf-forcar { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #9a3412; cursor: pointer; }

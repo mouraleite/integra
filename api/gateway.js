@@ -64,6 +64,7 @@ const rotas = {
   "honorarios-email": require("./_lib/honorarios-email"),
   // 17/12/2026: Anexos: classificar o documento (TAG, pessoa e data) pela 1ª página (login).
   "anexos-classificar": require("./_lib/anexos-classificar"),
+  "webro-print-conferir": require("./_lib/webro-print-conferir"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
   "supabase-token": require("./_lib/supabase-token"),
   "orion-parecer": require("./_lib/orion-parecer"),
@@ -181,7 +182,7 @@ function bearerCron(req) {
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign", "estoque-situacao",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "meta-previa", "carteira-recalcular", "carteira-repactuacao-refazer", "honorarios-email", "anexos-classificar", "central-email-ia", "parceiros-anotacoes", "sprint-teams", "distrato-aviso"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "sdr-lote-reserva", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "depara-sugestao", "intercompany-rotas", "parceiro-respostas", "meta-previa", "carteira-recalcular", "carteira-repactuacao-refazer", "honorarios-email", "anexos-classificar", "central-email-ia", "parceiros-anotacoes", "sprint-teams", "distrato-aviso", "webro-print-conferir"
 ]);
 
 module.exports.config = {

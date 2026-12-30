@@ -53692,9 +53692,14 @@ window.suspenderLiberarEfetivar = function() {
   const st = window._suspenderContrato || {};
   if (!btn || !st.webro) return;
   const input = document.getElementById("suspender-webro-file");
-  const ok = !!(input && input.files && input.files[0]);
+  const temArq = !!(input && input.files && input.files[0]);
+  // 30/12/2026 (Israel): o print só vale se a conferência bateu (parcelas canceladas, unidade e cliente);
+  // fora disso, só o ADMINISTRADOR PRINCIPAL aceita, marcando "Aceitar mesmo assim".
+  const conf = st.webroConf || {};
+  const forcar = !!(document.getElementById("suspender-webro-forcar") || {}).checked && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+  const ok = temArq && (conf.status === "ok" || forcar);
   btn.disabled = !ok;
-  btn.title = ok ? "" : "Anexe o print da baixa Webro para emitir a carta de suspensão.";
+  btn.title = ok ? "" : (!temArq ? "Anexe o print da baixa Webro para emitir a carta de suspensão." : (conf.status === "conferindo" ? "Conferindo o print da Webro…" : "O print da Webro não passou na conferência."));
   btn.style.opacity = ok ? "" : "0.45";
   btn.style.cursor = ok ? "" : "not-allowed";
 };
@@ -53748,7 +53753,52 @@ window.previewSuspenderWebro = function(input) {
   }
   // 30/12/2026 (Israel): miniatura ao lado do nome, para a tela caber sem barra de rolagem; clique abre o print inteiro.
   if (img) img = "<a class=\"susp-webro-mini\" href=\"" + window._suspenderWebroUrl + "\" target=\"_blank\" rel=\"noopener\" title=\"Abrir o print inteiro\" onclick=\"event.stopPropagation()\">" + img + "</a>";
-  box.innerHTML = "<div class=\"susp-webro-linha\">" + img + "<div class=\"susp-webro-meta\"><span class=\"susp-webro-nome\"><strong>" + nome + "</strong><small>" + kb + " KB · pronto para subir</small></span><button type=\"button\" class=\"susp-webro-trocar\" onclick=\"event.stopPropagation(); window.suspenderLimparWebro()\">Remover</button></div></div>";
+  box.innerHTML = "<div class=\"susp-webro-linha\">" + img + "<div class=\"susp-webro-meta\"><span class=\"susp-webro-nome\"><strong>" + nome + "</strong><small id=\"suspender-webro-sub\">" + kb + " KB</small></span><button type=\"button\" class=\"susp-webro-trocar\" onclick=\"event.stopPropagation(); window.suspenderLimparWebro()\">Remover</button></div></div><div id=\"suspender-webro-conf\" class=\"susp-webro-conf\" onclick=\"event.stopPropagation()\"></div>";
+  window.suspenderConferirWebro(file);
+};
+
+// 30/12/2026 (Israel): confere o print da Webro (servidor lê a imagem; o código compara): todas as parcelas
+// canceladas, empreendimento, unidade e cliente do título. Sem bater, só o ADMINISTRADOR PRINCIPAL aceita.
+window.suspenderConferirWebro = async function(file) {
+  const st = window._suspenderContrato || {};
+  const seq = (window._suspWebroSeq = (window._suspWebroSeq || 0) + 1);
+  const pintar = function() {
+    if (seq !== window._suspWebroSeq) return;
+    const el = document.getElementById("suspender-webro-conf");
+    const sub = document.getElementById("suspender-webro-sub");
+    const c = st.webroConf || {};
+    const adm = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+    const esc = window.suspenderEsc;
+    if (sub) sub.textContent = c.status === "ok" ? "Conferido · pronto para subir" : (c.status === "conferindo" ? "Conferindo o print…" : "Não aceito");
+    if (el) {
+      if (c.status === "conferindo") el.innerHTML = "<p class=\"susp-conf-rodando\">Conferindo: parcelas canceladas, unidade e cliente…</p>";
+      else if (c.status === "ok") el.innerHTML = "<p class=\"susp-conf-ok\">Print conferido: " + (c.parcelas || 0) + " parcela(s) canceladas, unidade e cliente batem com o título.</p>";
+      else el.innerHTML = "<div class=\"susp-conf-erro\"><strong>Print não aceito.</strong><ul>" + (c.motivos || []).map(function(m) { return "<li>" + esc(m) + "</li>"; }).join("") + "</ul>" +
+        (adm ? "<label class=\"susp-conf-forcar\"><input type=\"checkbox\" id=\"suspender-webro-forcar\" onchange=\"window.suspenderLiberarEfetivar()\"> Aceitar mesmo assim (administrador principal)</label>"
+             : "<small>Cole o print da tela de Parcelas da Webro com todas as parcelas canceladas. Outro tipo de anexo só o administrador principal aceita.</small>") + "</div>";
+    }
+    window.suspenderLiberarEfetivar();
+  };
+  if (!file) { st.webroConf = null; return; }
+  if (!/^image\//.test(file.type || "")) {
+    st.webroConf = { status: "recusado", motivos: ["O anexo não é um print (imagem) da tela de Parcelas da Webro."] };
+    return pintar();
+  }
+  st.webroConf = { status: "conferindo" };
+  pintar();
+  try {
+    const dataUrl = await new Promise(function(ok, falha) { const fr = new FileReader(); fr.onload = function() { ok(fr.result); }; fr.onerror = falha; fr.readAsDataURL(file); });
+    const cli = st.client || {};
+    const r = await fetch("/api/webro-print-conferir", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image_data: dataUrl, empreendimentoId: st.cc, unidade: st.unit, cliente: st.name, cpf: cli.cpfCnpj || cli.cpf || cli.customerCpf || "" }) });
+    const d = await r.json().catch(function() { return {}; });
+    if (seq !== window._suspWebroSeq) return;
+    if (!r.ok || !d.ok) st.webroConf = { status: "erro", motivos: [d.error || "Não consegui conferir o print agora. Tente colar de novo."] };
+    else st.webroConf = d.valido ? { status: "ok", parcelas: d.parcelas } : { status: "recusado", motivos: d.motivos || [] };
+  } catch (e) {
+    st.webroConf = { status: "erro", motivos: ["Não consegui conferir o print agora: " + ((e && e.message) || e)] };
+  }
+  pintar();
 };
 
 window.suspenderAtualizarCampos = function() {
@@ -53885,6 +53935,15 @@ window.confirmSuspenderContrato = async function() {
   const taxaValor = haTaxa ? window.suspenderParseMoney((document.getElementById("suspender-taxa-valor") || {}).value) : 0;
   const webroInput = document.getElementById("suspender-webro-file");
   const webroFile = webroInput && webroInput.files && webroInput.files[0];
+  if (st.webro && webroFile) {
+    const conf = st.webroConf || {};
+    const forcarWebro = !!(document.getElementById("suspender-webro-forcar") || {}).checked && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+    if (conf.status !== "ok" && !forcarWebro) {
+      setStatus(conf.status === "conferindo" ? "Aguarde a conferência do print da Webro." : "O print da Webro não passou na conferência.", "erro");
+      return;
+    }
+    st.webroForcado = conf.status !== "ok" && forcarWebro;
+  }
   if (!st.obraAndamento) {
     if (!iptuFiles.length) {
       setStatus("Envie a CND. Ela fica no cadastro da unidade.", "erro");
@@ -54030,7 +54089,7 @@ window.confirmSuspenderContrato = async function() {
     window.suspenderRegistrar(st, "ok", resumo, {
       contractId: contract.id, reason: reason, reasonTexto: rotSusp.texto, subType: "I", date: hoje,
       carta: true, iptu: haIptu, iptuArquivos: iptuFiles.length, taxaAssociativa: haTaxa, taxaValor: taxaValor,
-      webro: !!st.webro, obraAndamento: !!st.obraAndamento
+      webro: !!st.webro, webroConferido: !!(st.webroConf && st.webroConf.status === "ok"), webroForcadoAdmPrincipal: !!st.webroForcado, obraAndamento: !!st.obraAndamento
     });
   } catch (e) {
     const msg = (e && e.message) ? String(e.message) : "Falha ao cancelar o título no Sienge.";
