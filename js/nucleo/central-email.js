@@ -4531,6 +4531,20 @@ const CentralEmailApp = {
     return m[t.id + "|" + String(c.customerId || "") + "|" + String(c.saleId || "")] || null;
   },
 
+  /** Fila de cobrança na memória; se ainda não veio nesta sessão, lê a fila pronta do dia. */
+  async garantirFila() {
+    if ((window.rawClientList || []).length) return true;
+    if (typeof window.carregarFilaProntaDoDia !== "function") return false;
+    try {
+      const rows = await window.carregarFilaProntaDoDia();
+      if (Array.isArray(rows) && rows.length && !(window.rawClientList || []).length) {
+        window.rawClientList = rows;
+        try { window.dispatchEvent(new Event("integra:fila-pronta")); } catch (e) {}
+      }
+    } catch (e) { console.warn("[Central e-mail] fila pronta", e); }
+    return (window.rawClientList || []).length > 0;
+  },
+
   /** A tag "Enviar Nex" depende do histórico de NEX: sem ele, ninguém entra (para não pegar quem já recebeu). */
   async garantirHistoricoNex(templates) {
     if (window._nexBagHydrated || typeof window.hydrateNexHistoryBag !== "function") return;
@@ -4953,7 +4967,8 @@ const CentralEmailApp = {
       if (soCliente) return avisar("Este template é de adimplentes/quitados: use o Disparar agora.");
       return this.dispararEstoque(t);
     }
-    if (!(window.rawClientList || []).length) return avisar("A fila de cobrança ainda não carregou. Abra a Fila e tente de novo.");
+    // 30/12/2026 (Israel): sem a fila nesta sessão, lê a fila pronta do dia (a mesma da Home), em vez de pedir para abrir a Fila.
+    if (!(await this.garantirFila())) return avisar("A fila de cobrança de hoje ainda não está pronta. Tente de novo em alguns minutos.");
     if (this._disparando || this._forcando) return avisar("Já existe um envio em andamento. Aguarde terminar.");
     await this.garantirHistoricoNex([t]);
     const feitos = await this.lerEnviosDoDia();
