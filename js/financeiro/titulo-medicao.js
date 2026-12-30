@@ -121,7 +121,7 @@
       const pend = !m.authorized;
       // Editar e excluir medição não aparecem: a integração do Sienge não permite (22/12/2026, pedido da Dani).
       const b = [
-        { tipo: "enviar", icone: "mail", title: "Enviar para você um teste do e-mail \u201cNF para liberação\u201d do Fiscal", onclick: "TituloMedicaoApp.emailTeste('" + k + "')" }
+        { tipo: "enviar", icone: "mail", title: "Enviar ao Fiscal o e-mail \u201cNF para liberação\u201d desta medição", onclick: "TituloMedicaoApp.enviarFiscal('" + k + "')" }
       ];
       if (pend) {
         b.push({ icone: "check-circle-2", title: M.podeAutorizar() ? "Autorizar esta medição (e enviar o e-mail ao Fiscal)" : "Autorizar exige a permissão Título Via Medição · autorizar medições",
@@ -178,18 +178,23 @@
       M.corrigirMedicao(m);
     },
 
-    async emailTeste(k) {
+    /* Envelope: envia ao Fiscal o e-mail "NF para liberação" (com cópia para quem mediu e para quem clicou).
+       Só medição autorizada; a que já foi enviada não vai de novo. */
+    async enviarFiscal(k) {
       const m = this.medicaoDaChave(k);
       const M = window.MedirContratoApp;
       if (!m || !M) return;
-      if (!(await this.confirmar("Enviar para o seu e-mail um teste do e-mail \u201cNF para liberação\u201d da medição nº " + m.measurementNumber + " do " + this.contrato(m) + "? O Fiscal não recebe."))) return;
+      if (!(await this.confirmar("Enviar ao Fiscal o e-mail \u201cNF para liberação\u201d da medição nº " + m.measurementNumber + " do " + this.contrato(m) + "? Você recebe uma cópia."))) return;
       try {
-        const r = await M.enviarEmailFiscal(this.chaveSienge(m), true);
-        this.avisar(r.ok ? "Teste enviado para " + r.para + (r.cc ? " (cópia " + r.cc + ")" : "") + ", com " + r.anexos + " documento(s)."
-          + (r.financeiroLiberada === false ? " Saiu pela caixa padrão do Integra: a financeiro@ ainda não está liberada para o Integra enviar." : "")
-          : "O teste não saiu: " + (r.pulou || "motivo desconhecido") + ".");
+        const r = await M.enviarEmailFiscal(this.chaveSienge(m));
+        this.avisar(r.ok
+          ? (r.jaEnviado ? "O e-mail desta medição já tinha sido enviado ao Fiscal em " + new Date(r.em).toLocaleString("pt-BR") + "."
+            : (r.pausado ? "O envio ao Fiscal está pausado: foi só um teste para " + r.para + "."
+              : "E-mail enviado para " + r.para + (r.cc ? " (cópia " + r.cc + ")" : "") + ", com " + r.anexos + " documento(s)."))
+            + (r.financeiroLiberada === false ? " Saiu pela caixa padrão do Integra: a financeiro@ ainda não está liberada para o Integra enviar." : "")
+          : "O e-mail não saiu: " + (r.pulou || "motivo desconhecido") + ".");
       } catch (e) {
-        this.avisar("O teste não saiu: " + ((e && e.message) || e));
+        this.avisar("O e-mail não saiu: " + ((e && e.message) || e));
       }
     },
 
