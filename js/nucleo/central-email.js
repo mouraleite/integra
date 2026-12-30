@@ -5024,11 +5024,12 @@ const CentralEmailApp = {
     this._forcando = true;
     const whatsRes = [];
     const cont = { enviado: 0, ja: 0, erro: 0, erros: [] };
-    this.progresso("abrir", { titulo: "Enviando os e-mails de \"" + t.nome + "\"", total: pares.length, sub: "Preparando os dados dos clientes…" });
+    this.progresso("abrir", { titulo: "Enviando os e-mails de \"" + t.nome + "\"", total: pares.length, sub: "Preparando os dados dos clientes…", temNex: !!(t.wesend && t.anexarNex) });
+    let concluiu = false;
     try {
       const usaUltPag = /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
       if (usaUltPag) { try { await this.garantirUltimoPagamento(pares.map((p) => p[1])); } catch (e) {} }
-      const { itens, nexDe } = await this.itensComNex(pares, (i, n) => this.progresso("atualizar", { feitos: 0, total: n, sub: "Gerando a notificação extrajudicial " + (i + 1) + " de " + n + "…", cont }));
+      const { itens, nexDe } = await this.itensComNex(pares, (i, n) => this.progresso("atualizar", { fase: "nex", feitos: i + 1, total: n, sub: "Gerando a notificação extrajudicial " + (i + 1) + " de " + n + "…", cont }));
       const lote = itens.some((x) => x.nexPdf) || this.temBoleto(t) ? 2 : 8;
       const auth = window.MouraAuth;
       const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
@@ -5036,7 +5037,7 @@ const CentralEmailApp = {
       if (token) headers["X-Integra-Token"] = token;
       let mudouTag = false;
       for (let i = 0; i < itens.length; i += lote) {
-        this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
+        this.progresso("atualizar", { fase: "envio", feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
           const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, soTeste ? { teste: true } : {}, canais ? { canais } : {})) });
           const body = await res.json().catch(() => null);
@@ -5069,9 +5070,10 @@ const CentralEmailApp = {
       if (mudouTag && typeof loadDashboardData === "function" && window.AppState && AppState.defaultersLoaded && !window._isDefaultersLoading) {
         try { loadDashboardData(false); } catch (e) {}
       }
+      concluiu = true;
     } finally {
       this._forcando = false;
-      this.progresso("fechar");
+      if (!concluiu || soCliente) this.progresso("fechar");
     }
     const unicos = cont.erros.filter((e, i, a) => e && a.indexOf(e) === i).slice(0, 3);
     if (soCliente) {
@@ -5086,9 +5088,8 @@ const CentralEmailApp = {
       if (document.getElementById("central-email-root")) this.render();
       return;
     }
-    avisar("Envio forçado de \"" + t.nome + "\": " + cont.enviado + " enviado(s)"
-      + (cont.ja ? ", " + cont.ja + " já tinham recebido" : "") + (cont.erro ? ", " + cont.erro + " com erro" : "") + "."
-      + (unicos.length ? "\n\nErros: " + unicos.join(" | ") : "") + "\n\nO acompanhamento mostra cada envio.");
+    // 30/12/2026: o resumo aparece no próprio quadro do progresso, com o check verde.
+    this.progresso("fim", { cont, erros: unicos });
     if (document.getElementById("central-email-root")) this.render();
   },
 
@@ -5130,34 +5131,80 @@ const CentralEmailApp = {
     });
   },
 
-  /** Barra fixa de progresso do envio forçado: círculo girando, "X de N" e a barra enchendo.
-      acao: "abrir" { titulo, total, sub } · "atualizar" { feitos, total, sub, cont } · "fechar". */
+  /** 30/12/2026 (Israel): progresso do envio no meio da tela, com etapas (Preparar · Gerar NEX · Enviar · Pronto),
+      envelope animado e barra verde do total. Ao terminar mostra o resumo com o check verde.
+      acao: "abrir" { titulo, total, sub, temNex } · "atualizar" { feitos, total, sub, cont, fase: "nex"|"envio" }
+      · "fim" { cont, erros } · "fechar". */
   progresso(acao, o) {
     let el = document.getElementById("cem-prog");
     if (acao === "fechar") { if (el) el.remove(); return; }
     o = o || {};
     if (acao === "abrir" || !el) {
       if (el) el.remove();
+      this._prog = { temNex: !!o.temNex, fase: o.temNex ? "nex" : "envio" };
       el = document.createElement("div");
       el.id = "cem-prog";
-      el.className = "cem-prog";
+      el.className = "cem-prog-fundo";
       el.setAttribute("role", "status");
       el.setAttribute("aria-live", "polite");
-      el.innerHTML = `<div class="cem-prog-topo"><span class="cem-prog-roda" aria-hidden="true"></span>`
-        + `<div class="cem-prog-txt"><strong>${this.esc(o.titulo || "Enviando os e-mails")}</strong><small id="cem-prog-sub"></small></div>`
-        + `<span class="cem-prog-num" id="cem-prog-num"></span></div><div class="cem-prog-barra"><span id="cem-prog-barra"></span></div>`;
+      const etapas = [["prep", "Preparar"]].concat(o.temNex ? [["nex", "Gerar NEX"]] : []).concat([["envio", "Enviar"], ["fim", "Pronto"]]);
+      el.innerHTML = `<div class="cem-prog">
+        <div class="cem-prog-anim" aria-hidden="true"><span class="cem-prog-env"></span><span class="cem-prog-ok">✓</span></div>
+        <strong class="cem-prog-tit">${this.esc(o.titulo || "Enviando os e-mails")}</strong>
+        <div class="cem-prog-etapas">${etapas.map((e) => `<span data-et="${e[0]}">${e[1]}</span>`).join("")}</div>
+        <div class="cem-prog-barra"><span id="cem-prog-barra"></span></div>
+        <div class="cem-prog-linha"><small id="cem-prog-sub"></small><b class="cem-prog-num" id="cem-prog-num"></b></div>
+        <div class="cem-prog-res" id="cem-prog-res" hidden></div>
+      </div>`;
       document.body.appendChild(el);
+      this.progEtapa("prep");
     }
+    const P = this._prog || { temNex: false };
+    if (acao === "fim") {
+      const c = o.cont || { enviado: 0, ja: 0, erro: 0 };
+      el.classList.add("is-fim");
+      if (c.erro && !c.enviado) el.classList.add("is-erro");
+      this.progEtapa("fim");
+      const barra = document.getElementById("cem-prog-barra");
+      if (barra) barra.style.width = "100%";
+      const sub = document.getElementById("cem-prog-sub");
+      if (sub) sub.textContent = c.erro && !c.enviado ? "O envio não foi concluído." : "Envio concluído.";
+      const num = document.getElementById("cem-prog-num");
+      if (num) num.textContent = "";
+      const res = document.getElementById("cem-prog-res");
+      if (res) {
+        res.hidden = false;
+        res.innerHTML = `<div class="cem-prog-chips"><span class="is-ok">${c.enviado} enviado(s)</span>${c.ja ? `<span>${c.ja} já tinham recebido</span>` : ""}${c.erro ? `<span class="is-err">${c.erro} com erro</span>` : ""}</div>`
+          + ((o.erros || []).length ? `<p class="cem-prog-erros">${o.erros.map((e) => this.esc(e)).join("<br>")}</p>` : "")
+          + `<p class="cem-prog-dica">O Acompanhamento mostra cada envio.</p>`
+          + `<button type="button" class="btn" onclick="document.getElementById('cem-prog').remove()">Fechar</button>`;
+      }
+      return;
+    }
+    if (o.fase) { P.fase = o.fase; this.progEtapa(o.fase); }
+    else if (!P.temNex && /^Enviando/.test(o.sub || "")) this.progEtapa("envio");
     const total = Math.max(0, Number(o.total) || 0);
     const feitos = Math.min(total, Math.max(0, Number(o.feitos) || 0));
-    const num = document.getElementById("cem-prog-num");
-    if (num) num.textContent = total ? feitos + " de " + total : "";
+    // Barra do total: com NEX, gerar os PDFs vale 40% e o envio 60%.
+    let pct = total ? feitos / total : 0;
+    if (P.temNex) pct = P.fase === "nex" ? pct * 0.4 : 0.4 + pct * 0.6;
     const barra = document.getElementById("cem-prog-barra");
-    if (barra) barra.style.width = (total ? Math.round((feitos / total) * 100) : 0) + "%";
+    if (barra) barra.style.width = Math.round(pct * 100) + "%";
+    const num = document.getElementById("cem-prog-num");
+    if (num) num.textContent = total ? (P.fase === "nex" ? "NEX " : "") + feitos + " de " + total : "";
     const c = o.cont;
     const sub = o.sub || (c ? c.enviado + " enviado(s)" + (c.ja ? " · " + c.ja + " já tinham recebido" : "") + (c.erro ? " · " + c.erro + " com erro" : "") : "");
     const subEl = document.getElementById("cem-prog-sub");
     if (subEl && sub) subEl.textContent = sub;
+  },
+
+  progEtapa(et) {
+    const box = document.querySelector("#cem-prog .cem-prog-etapas");
+    if (!box) return;
+    const lista = [...box.children];
+    const k = lista.findIndex((x) => x.dataset.et === et);
+    if (k < 0) return;
+    lista.forEach((x, i) => { x.classList.toggle("is-feito", i < k); x.classList.toggle("is-atual", i === k); });
   },
 
   pendentes() {
