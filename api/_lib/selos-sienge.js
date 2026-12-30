@@ -76,12 +76,9 @@ async function subir(e, d, canal) {
   if (canal === "email") {
     tag = "SELO E-MAIL WESEND CEC-SUSPENSAO";
     const l = await d.wesendLaudo(e.wesendEmailId);
+    // 30/12/2026 (Israel): sobe o laudo completo da WeSend (o zip com todos os arquivos), não só o PDF de dentro.
     dados = l.buffer; ext = "zip"; tipo = "application/zip";
-    if (zip.ehZip(dados)) {
-      const pdfs = zip.lerArquivos(dados).filter((f) => /\.pdf$/i.test(f.nome));
-      pdfs.sort((a, b) => (/laudo/i.test(b.nome) ? 1 : 0) - (/laudo/i.test(a.nome) ? 1 : 0));
-      if (pdfs.length) { dados = pdfs[0].dados; ext = "pdf"; tipo = "application/pdf"; }
-    } else if (dados && dados[0] === 0x25 && dados[1] === 0x50) { ext = "pdf"; tipo = "application/pdf"; }
+    if (!zip.ehZip(dados) && dados && dados[0] === 0x25 && dados[1] === 0x50) { ext = "pdf"; tipo = "application/pdf"; }
   } else {
     tag = "SELO WHATSAPP WESEND " + (ehSuspCec(e) ? "CEC-SUSPENSAO" : "NEX");
     const pasta = "wesend-carimbos/" + String(e.id).replace(/[^\w-]/g, "_");

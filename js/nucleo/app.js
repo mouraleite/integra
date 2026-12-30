@@ -45507,7 +45507,7 @@ window.nexIsoBrasilia = function(iso) {
 };
 
 // Laudo da WeSend como PDF (o zip traz o PDF do laudo; se não trouxer, vai o zip).
-window.nexLaudoWesendArquivo = async function(envioId, titulo) {
+window.nexLaudoWesendArquivo = async function(envioId, titulo, opcoes) {
   const app = window.CentralEmailApp;
   if (!app || typeof app.chamarApi !== "function") throw new Error("Central de e-mail indisponível.");
   const r = await app.chamarApi({ laudo: String(envioId) });
@@ -45516,6 +45516,10 @@ window.nexLaudoWesendArquivo = async function(envioId, titulo) {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const base = "Laudo WeSend NEX " + (titulo || "");
+  // 30/12/2026 (Israel): o selo do e-mail da suspensão/CEC guarda o laudo completo (zip com todos os arquivos).
+  if (opcoes && opcoes.completo && !(bytes[0] === 0x25 && bytes[1] === 0x50)) {
+    return new File([bytes], base + ".zip", { type: "application/zip" });
+  }
   if (/pdf/i.test(String(r.body.tipo || "")) || (bytes[0] === 0x25 && bytes[1] === 0x50)) {
     return new File([bytes], base + ".pdf", { type: "application/pdf" });
   }

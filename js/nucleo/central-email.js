@@ -4864,7 +4864,7 @@ const CentralEmailApp = {
       for (const e of lista) {
         if (!pode("e:" + e.id)) continue;
         try {
-          const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo);
+          const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo, { completo: true });
           const cec = e.evento === "cec";
           const nome = "SELO E-MAIL WESEND CEC-SUSPENSAO " + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
           const file = new File([arq], nome, { type: arq.type });

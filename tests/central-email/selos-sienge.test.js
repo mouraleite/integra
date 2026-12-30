@@ -75,7 +75,7 @@ test("rodada: sobe e-mail e WhatsApp, grava os campos e registra falha", async (
   assert.strictEqual(r.enviados.length, 2);
   assert.strictEqual(r.erros.length, 1);
   assert.ok(gravados.env1.laudoSiengeEm && gravados.env1.whatsSiengeEm);
-  assert.match(gravados.env1.laudoSiengeArquivo, /SELO E-MAIL WESEND CEC-SUSPENSAO 30\.12\.2026\.pdf$/);
+  assert.match(gravados.env1.laudoSiengeArquivo, /SELO E-MAIL WESEND CEC-SUSPENSAO 30\.12\.2026\.zip$/);
   assert.match(gravados.env1.whatsSiengeArquivo, /SELO WHATSAPP WESEND CEC-SUSPENSAO 30\.12\.2026\.zip$/);
   assert.strictEqual(gravados.env2.selosSienge.email.falhas, 1);
   assert.ok(posts.every((p) => /^\/units\/555\/attachments\?description=2026\.12\.30/.test(p.caminho)));
