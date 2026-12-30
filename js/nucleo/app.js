@@ -31063,9 +31063,64 @@ function quitacaoEscolherTaxa(candidates) {
   return 0;
 }
 
+/** 30/12/2026: taxa mensal tirada das parcelas do próprio título no Sienge (/receivable-bills/{id}/installments).
+ *  Depois de uma repactuação, a taxa nova fica no título; o contrato continua com a condição antiga (ex.: sem juros). */
+window.quitacaoTaxaDasParcelasTitulo = function(lista) {
+  const taxas = [];
+  (Array.isArray(lista) ? lista : []).forEach((p) => {
+    if (!p) return;
+    const tipo = String(p.interestType || p.interestTypeId || "").trim().toUpperCase();
+    if (tipo === "N" || tipo === "NAO" || tipo === "NÃO") return;
+    const ct = String(p.conditionTypeId || p.conditionType || p.paymentConditionTypeId || "").trim().toUpperCase();
+    if (/^(SI|E|EN|ENT|ENTRADA|SINAL)$/.test(ct)) return;
+    let n = Number(p.interestPercentage != null && p.interestPercentage !== "" ? p.interestPercentage : NaN);
+    if (!Number.isFinite(n) && p.interestRate != null && p.interestRate !== "") n = Number(p.interestRate) <= 0.05 ? Number(p.interestRate) * 100 : Number(p.interestRate);
+    if (!Number.isFinite(n) || n <= 0.0001 || Math.abs(n - 1) < 0.0001 || n > 5) return;
+    taxas.push(Math.round(n * 1e6) / 1e8);
+  });
+  if (!taxas.length) return 0;
+  const cont = {};
+  taxas.forEach((t) => { cont[t] = (cont[t] || 0) + 1; });
+  return Number(Object.keys(cont).sort((x, y) => cont[y] - cont[x])[0]);
+};
+
+/** 30/12/2026: taxa mensal implícita no VP que o Sienge calculou para as parcelas a vencer (fallback quando
+ *  contrato e título não trazem a taxa). Usa a razão entre VPs de parcelas mensais seguidas de mesmo valor. */
+window.quitacaoTaxaDoVp = function(rows) {
+  const r = (Array.isArray(rows) ? rows : []).filter((x) => x && !x.overdue && x.vpFromApi && Number(x.vp) > 0.009)
+    .slice().sort((a, b) => String(a.due).localeCompare(String(b.due)));
+  const face = (x) => (Number(x.corrected) > 0.009 ? Number(x.corrected) : Number(x.original));
+  const taxas = [];
+  for (let i = 0; i + 1 < r.length; i++) {
+    const a = r[i], b = r[i + 1];
+    const dias = (new Date(String(b.due).slice(0, 10)) - new Date(String(a.due).slice(0, 10))) / 86400000;
+    if (!(dias >= 27 && dias <= 32) || Math.abs(face(a) - face(b)) > 0.05) continue;
+    const t = Number(a.vp) / Number(b.vp) - 1;
+    if (t > 0.001 && t <= 0.05) taxas.push(t);
+  }
+  if (taxas.length < 2) return 0;
+  taxas.sort((x, y) => x - y);
+  const med = taxas[Math.floor(taxas.length / 2)];
+  return Math.round(med * 1e6) / 1e6;
+};
+
 /** Taxa mensal decimal do parcelamento. 0 quando o título não tem juros de parcelamento.
  *  Sinal e entrada trazem taxa simbólica (0,0001%). A parcela mensal é a taxa do contrato. */
 function quitacaoGetMonthlyInterestRate(sale) {
+  // 30/12/2026: a taxa do título (repactuado ou não) vale antes da condição do contrato; o VP do Sienge é o último recurso.
+  const billId = typeof window.getQuitacaoCurrentBillId === "function" ? String(window.getQuitacaoCurrentBillId() || "") : "";
+  const tit = window.AppState && AppState.quitacaoBillInstallments;
+  if (tit && billId && String(tit.billId) === billId) {
+    const rt = window.quitacaoTaxaDasParcelasTitulo(tit.lista);
+    if (rt > 0) return rt;
+  }
+  const base = quitacaoTaxaDasCondicoes(sale);
+  if (base > 0) return base;
+  const tv = window._quitacaoTaxaVp;
+  return tv && billId && String(tv.billId) === billId && tv.taxa > 0 ? tv.taxa : base;
+}
+
+function quitacaoTaxaDasCondicoes(sale) {
   const candidates = [];
   const push = (v) => {
     const r = quitacaoNormalizeMonthlyRate(v);
@@ -31508,6 +31563,14 @@ window.loadQuitacaoDebtReport = async function(force) {
   let sale = window.getQuitacaoCurrentSale();
   const billId = window.getQuitacaoCurrentBillId();
   sale = await quitacaoCompletarCondicoes(sale, billId);
+  // 30/12/2026: parcelas do próprio título (só leitura), para a taxa de títulos repactuados.
+  if (billId && window.SiengeApiService && typeof SiengeApiService.getBillInstallments === "function"
+      && !(AppState.quitacaoBillInstallments && String(AppState.quitacaoBillInstallments.billId) === String(billId))) {
+    try {
+      const lista = await SiengeApiService.getBillInstallments(billId);
+      AppState.quitacaoBillInstallments = { billId: String(billId), lista: Array.isArray(lista) ? lista : [] };
+    } catch (e) { AppState.quitacaoBillInstallments = { billId: String(billId), lista: [] }; }
+  }
   window.updateQuitacaoJurosDisplay(sale);
   if (!billId) {
     if (statusEl) statusEl.textContent = "Sem título selecionado.";
@@ -31592,6 +31655,15 @@ window.loadQuitacaoDebtReport = async function(force) {
         return row;
       })
       .sort((a, b) => String(a.due).localeCompare(String(b.due)));
+    if (!(monthlyRate > 0)) {
+      const tv = window.quitacaoTaxaDoVp(aVencer);
+      if (tv > 0) {
+        window._quitacaoTaxaVp = { billId: String(billId), taxa: tv };
+        const lbl = quitacaoFormatJurosLabel(tv);
+        rows.forEach((r) => { if (r) r.jurosParcelamento = lbl; });
+        window.updateQuitacaoJurosDisplay(sale);
+      }
+    }
     if (quitacaoExtratoSemParcelamento(aVencer) && quitacaoPodeZerarJuros(sale)) quitacaoZerarJurosParcelamento(sale, rows);
     const sumPago = paidRows.reduce((s, r) => s + (Number(r.liquido) || Number(r.valorBaixa) || 0), 0);
     const sumBaixa = paidRows.reduce((s, r) => s + (Number(r.valorBaixa) || 0), 0);
