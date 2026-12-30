@@ -169,6 +169,12 @@ async function handler(req, res) {
     if (rotina === "central-email") {
       if (!cronAutorizado(req)) return res.status(401).json({ error: "unauthorized" });
       req.prazoCentralEmailMs = 240000;
+      // 30/12/2026: Teams recusado no aviso interno de distrato sai sozinho na rodada seguinte (sem depender de botão).
+      try {
+        const { supabaseAdmin } = require("../lib/supabase-admin");
+        const rt = await require("./_lib/distrato-aviso").reenviarTeams({ sb: supabaseAdmin(), por: "rotina" });
+        if (rt.tentados) console.log("[distrato-aviso] reenvio Teams " + JSON.stringify({ tentados: rt.tentados, enviados: rt.enviados, erros: rt.erros.length }));
+      } catch (eT) { console.warn("[distrato-aviso] reenvio Teams: " + eT.message); }
       return require("./_lib/central-email-confirmacoes")(req, res);
     }
     let por = "Rotina automática";
