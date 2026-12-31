@@ -4505,7 +4505,10 @@ const CentralEmailApp = {
   },
 
   naProducao() {
-    return String(location.hostname || "").toLowerCase() === "crm-gestao.vercel.app";
+    // 31/12/2026: o Integra mudou para integra-mouraleite.vercel.app e a régua automática parou de rodar (só o endereço
+    // antigo contava como produção). Vale o endereço novo; o antigo continua valendo enquanto existir.
+    const h = String(location.hostname || "").toLowerCase();
+    return h === "integra-mouraleite.vercel.app" || h === "crm-gestao.vercel.app";
   },
 
   async lerEnviosDoDia() {
