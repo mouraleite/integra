@@ -2848,7 +2848,19 @@ const CentralEmailApp = {
     const ativos = this.state.templates.filter((t) => t.ativo && this.gatilhoDe(t) === "dias_vencido");
     if (!ativos.length) return `<p class="cem-vazio">Nenhuma régua ligada. O administrador liga a régua ao aprovar o template.</p>`;
     if (!(window.rawClientList || []).length) {
-      return `<p class="cem-vazio">A fila de cobrança ainda não foi carregada nesta sessão. Abra a Fila de Cobrança para a central localizar quem completa os dias de atraso hoje.</p>`;
+      // 31/12/2026 (Israel): busca sozinha a fila pronta do dia (a mesma da Fila de Cobrança), sem precisar abrir outra tela.
+      if (!this._buscandoFila && Date.now() - (this._filaTentativa || 0) > 60000) {
+        this._buscandoFila = true;
+        this._filaTentativa = Date.now();
+        this.garantirFila().finally(() => {
+          this._buscandoFila = false;
+          if (this.state.aba === "fila" && document.getElementById("central-email-root")) this.render();
+          if ((window.rawClientList || []).length) this.dispararDoDia().catch(() => {});
+        });
+      }
+      return this._buscandoFila
+        ? `<p class="cem-vazio">Buscando a fila de cobrança de hoje…</p>`
+        : `<p class="cem-vazio">A fila de cobrança de hoje ainda não está pronta. A central busca de novo sozinha a cada minuto.</p>`;
     }
     return ativos.map((t) => {
       const todos = this.clientesDoTemplate(t);
@@ -4625,7 +4637,8 @@ const CentralEmailApp = {
 
   async dispararDoDia() {
     if (this._disparando || this._forcando || !this.naProducao()) return;
-    if (!(window.rawClientList || []).length) return;
+    // 31/12/2026 (Israel): sem a Fila de Cobrança aberta, usa a fila pronta do dia (antes a régua só rodava se alguém abrisse a fila).
+    if (!(await this.garantirFila())) return;
     // A carteira na memória tem o atraso do dia em que foi carregada. Com o navegador aberto na virada do dia, ela
     // ainda é a de ontem (cliente com X dias ontem continua com X): não dispara até a carteira ser carregada de novo.
     if (this._carteiraRef !== window.rawClientList) {
