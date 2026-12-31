@@ -45,6 +45,8 @@
   ];
 
   const DEC = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax", "pesoAtrasoRecente", "pesoAtraso3anos", "pesoAtrasoAntigo", "pctAtrasoCautela", "pctAtrasoBom"];
+  // Só pontos ganham sinal e cor no "Padrão"; prazos, percentuais e valores ficam neutros.
+  const PONTOS = ["pontualidade", "atraso7", "atraso30", "atraso90", "atrasoMais", "quitado", "adimplente", "tetoCompras", "inadimplente", "distrato", "subJudice", "passouJuridico"];
   const App = {
     cfg: { pesos: {} },
     podeEditar() { return typeof window.hasFinCrAction !== "function" || window.hasFinCrAction("regras_cobranca", "editar"); },
@@ -59,21 +61,45 @@
       await this.carregar();
       const SC = window.ScoreCliente; if (!SC) { box.textContent = "Recarregue a página."; return; }
       const P = SC.PESOS, ed = this.podeEditar(), cad = this.cfg.pesos || {};
+      // 31/12/2026 (Israel): pesos em blocos por assunto, com mais contraste; campo alterado fica destacado.
+      const porK = {}; CAMPOS.forEach(([k, t]) => { porK[k] = t; });
+      const usados = new Set();
+      const linha = (k) => {
+        usados.add(k);
+        const pad = P[k], alt = cad[k] != null && cad[k] !== "";
+        const pts = PONTOS.includes(k);
+        const cls = !pts ? "" : pad > 0 ? " is-pos" : pad < 0 ? " is-neg" : "";
+        return `<div class="sc-linha"><span class="sc-linha-t">${esc(porK[k])}</span>
+          <span class="sc-linha-p${cls}">${pts && pad > 0 ? "+" : ""}${pad}</span>
+          <input type="number" step="${DEC.includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${alt ? esc(cad[k]) : ""}" placeholder="${pad}" class="${alt ? "is-alterado" : ""}" ${ed ? "" : "disabled"} aria-label="${esc(porK[k])}"></div>`;
+      };
+      const grupo = (ic, tit, ks) => {
+        const lista = ks.filter((k) => porK[k] != null);
+        if (!lista.length) return "";
+        return `<section class="rg-card sc-grupo"><div class="rg-card-h"><h4 class="rg-card-t"><i data-lucide="${ic}"></i> ${tit}</h4></div>
+          <div class="sc-cab"><span>O que conta</span><span>Padrão</span><span>Usado</span></div>${lista.map(linha).join("")}</section>`;
+      };
+      const blocos = [
+        grupo("flag", "Ponto de partida e pontualidade", ["base", "pontualidade", "parcelasMinimas", "toleranciaDias"]),
+        grupo("clock-alert", "Atrasos pagos", ["atraso7", "atraso30", "atraso90", "atrasoMais", "pesoAtrasoRecente", "pesoAtraso3anos", "pesoAtrasoAntigo"]),
+        grupo("house", "Lotes", ["quitado", "adimplente", "tetoCompras", "multAVista", "valorLoteReferencia", "fatorLoteMax"]),
+        grupo("scale", "Peso pelo valor da parcela", ["valorReferencia", "fatorMin", "fatorMax"]),
+        grupo("triangle-alert", "Situação atual", ["inadimplente", "distrato", "subJudice", "passouJuridico"]),
+        grupo("shield-alert", "Venda com cautela", ["mesesAtrasoCautela", "pctAtrasoCautela", "pctAtrasoBom", "qtdAtrasoRecente", "mesesJuridicoCautela", "pctDistratoCautela", "mesesDistratoCautela", "acessorioValorCautela", "scoreDistratoObs"])
+      ];
+      const resto = CAMPOS.map(([k]) => k).filter((k) => !usados.has(k));
+      if (resto.length) blocos.push(grupo("list", "Outros", resto));
+      const nAlt = Object.keys(cad).filter((k) => cad[k] != null && cad[k] !== "").length;
+      const st = this.cfg.em ? "Salvo" + (this.cfg.por ? " por <b>" + esc(this.cfg.por) + "</b>" : "") + " em " + new Date(this.cfg.em).toLocaleString("pt-BR") + (nAlt ? " · " + nAlt + " peso(s) diferente(s) do padrão" : "") + "." : "Usando os pesos padrão.";
       box.innerHTML = `
         <div class="rg-head"><div><h3 class="rg-titulo"><i data-lucide="gauge"></i> Score do cliente</h3>
           <p class="rg-desc">Pontos do score da ficha (0 a 1000). Deixe vazio para usar o padrão.</p></div></div>
         <div class="rg-faixas"><span class="is-exc">800+ Excelente</span><span class="is-bom">650 a 799 Bom</span><span class="is-reg">450 a 649 Regular</span><span class="is-ate">300 a 449 Atenção</span><span class="is-ris">abaixo de 300 Risco alto</span></div>
         <details class="rg-dica"><summary><i data-lucide="info"></i> Como o score é calculado</summary><div>Todo cliente começa no ponto de partida e ganha pontos pelos lotes (com teto) e pela pontualidade (percentual do valor pago em dia) e perde pelos atrasos, que pesam menos quanto mais antigos. Compra à vista dobra os pontos do lote e conta 100% de pontualidade.</div></details>
-        <section class="rg-card rg-tabela-wrap">
-          <table class="cc-table rg-tabela">
-            <thead><tr><th>O que conta</th><th class="is-center">Padrão</th><th class="is-center">Pontos usados</th></tr></thead>
-            <tbody>${CAMPOS.map(([k, t]) => `<tr>
-              <td>${esc(t)}</td><td class="is-center">${P[k] > 0 && k !== "base" ? "+" : ""}${P[k]}</td>
-              <td class="is-center"><input type="number" step="${DEC.includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
-          </table>
-          ${ed ? `<div class="rg-rodape" style="padding:10px 14px;justify-content:flex-end"><button type="button" class="btn btn-primary btn-sm" id="score-config-salvar">Salvar</button></div>` : ""}
-        </section>
-        <p id="score-config-status" class="hon-internos-status">${this.cfg.em ? "Salvo" + (this.cfg.por ? " por " + esc(this.cfg.por) : "") + " em " + new Date(this.cfg.em).toLocaleString("pt-BR") + "." : "Usando os pesos padrão."}</p>`;
+        <div class="sc-barra"><span id="score-config-status" class="sc-barra-st">${st}</span>${ed ? `<button type="button" class="btn btn-primary btn-sm" id="score-config-salvar"><i data-lucide="save"></i> Salvar</button>` : ""}</div>
+        <div class="sc-grupos">${blocos.join("")}</div>`;
+      if (window.lucide && window.lucide.createIcons) { try { window.lucide.createIcons(); } catch (e) {} }
+      box.querySelectorAll("input[data-peso]").forEach((i) => { i.oninput = () => i.classList.toggle("is-alterado", String(i.value).trim() !== ""); });
       const b = document.getElementById("score-config-salvar");
       if (b) b.onclick = () => this.salvar();
     },

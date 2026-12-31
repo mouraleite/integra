@@ -2377,6 +2377,46 @@ const CentralEmailApp = {
     return `<div class="cem-cotas${compacta ? " is-compacta" : ""}">${barra("WeSend e-mail", c.email)}${barra("WeSend WhatsApp", c.whatsapp)}</div>`;
   },
 
+  /** 31/12/2026 (Israel): aba WeSend com um card por canal: anel do consumo, usados, restantes, ritmo e previsão do mês. */
+  cotaCardsHtml() {
+    const c = this.state.cota;
+    if (!c || !c.email) return "";
+    const J = window.CentralEmailJanela;
+    const hoje = this.hojeIso();
+    const [a, m] = hoje.split("-").map(Number);
+    const fimMes = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+    const uteis = (de, ate) => { let n = 0; for (let d = de; d <= ate; d = J ? J.somarDias(d, 1) : ate + "x") { if (!J || J.diaUtil(d)) n++; if (!J) break; } return n; };
+    const passados = Math.max(1, uteis(hoje.slice(0, 8) + "01", hoje));
+    const faltam = Math.max(0, uteis(hoje, fimMes) - 1);
+    const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+    const card = (rot, ic, x) => {
+      if (!x) return "";
+      const lim = Number(x.limiteMensal) || 0, us = Number(x.usados) || 0;
+      const pct = lim > 0 ? Math.min(100, Math.round(us * 100 / lim)) : 0;
+      const cor = x.nivel === "esgotada" ? "#dc2626" : (x.nivel === "alerta" ? "#f37021" : "#1b8253");
+      const ritmo = us / passados;
+      const prev = Math.round(us + ritmo * faltam);
+      const r = 46, circ = 2 * Math.PI * r, off = circ * (1 - pct / 100);
+      const chip = x.nivel === "esgotada" ? `<span class="cem-wsc-chip is-esg">Esgotada</span>` : (x.nivel === "alerta" ? `<span class="cem-wsc-chip is-ale">Perto do limite</span>` : `<span class="cem-wsc-chip">Dentro da cota</span>`);
+      const prevTxt = lim > 0 ? (prev > lim ? `<b class="is-ruim">${fmt(prev)}</b> · passa do limite` : `<b>${fmt(prev)}</b> de ${fmt(lim)}`) : `<b>${fmt(prev)}</b>`;
+      return `<div class="cem-wsc" title="${this.esc(rot)}: ${us} de ${lim} neste mês (alerta em ${x.alertaPct}%)">
+        <div class="cem-wsc-h"><span class="cem-wsc-ic" style="background:${cor}1a;color:${cor};"><i data-lucide="${ic}"></i></span><b>${this.esc(rot)}</b>${chip}</div>
+        <div class="cem-wsc-c">
+          <svg class="cem-wsc-anel" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="12"/>
+            <circle cx="60" cy="60" r="${r}" fill="none" stroke="${cor}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 60 60)"/>
+            <text x="60" y="58" text-anchor="middle" class="cem-wsc-pct" fill="${cor}">${pct}%</text><text x="60" y="76" text-anchor="middle" class="cem-wsc-sub">da cota</text></svg>
+          <div class="cem-wsc-nums">
+            <div><span>Usados no mês</span><b>${fmt(us)}</b></div>
+            <div><span>Restantes</span><b>${lim > 0 ? fmt(Math.max(0, lim - us)) : "sem limite"}</b></div>
+            <div><span>Limite mensal</span><b>${lim > 0 ? fmt(lim) : "—"}</b></div>
+          </div>
+        </div>
+        <div class="cem-wsc-f"><span><i data-lucide="activity"></i> ${ritmo.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} por dia útil</span><span><i data-lucide="calendar-range"></i> Previsão do mês: ${prevTxt}</span></div>
+      </div>`;
+    };
+    return `<div class="cem-wsc-grade">${card("WeSend e-mail", "mail", c.email)}${card("WeSend WhatsApp", "message-circle", c.whatsapp)}</div>`;
+  },
+
   enviosWesend() {
     const a = this.acomp();
     const q = this.norm(a.busca || "");
@@ -2413,7 +2453,7 @@ const CentralEmailApp = {
     // 30/12/2026 (Israel): a aba WeSend fica só com o consumo do mês; os envios, laudos, Excel e Testar caixa
     // estão no Acompanhamento (a tabela daqui repetia a de lá).
     return `<div class="cem-wesend-topo cem-ws-topo">
-        <div class="cem-ws-cota">${this.cotaBarraHtml(false) || `<p class="cem-vazio">Lendo a cota da WeSend…</p>`}</div>
+        <div class="cem-ws-cota">${this.cotaCardsHtml() || `<p class="cem-vazio">Lendo a cota da WeSend…</p>`}</div>
         ${admin && c.email ? `<button type="button" class="tvig-ico" title="Configurar a cota (administrador)" onclick="CentralEmailApp.state.cotaCfgAberta=!CentralEmailApp.state.cotaCfgAberta; CentralEmailApp.render()"><i data-lucide="settings" style="width:16px;height:16px;"></i></button>` : ""}
       </div>
       ${cfg}
@@ -4505,7 +4545,10 @@ const CentralEmailApp = {
   },
 
   naProducao() {
-    return String(location.hostname || "").toLowerCase() === "crm-gestao.vercel.app";
+    // 31/12/2026: o Integra mudou para integra-mouraleite.vercel.app e a régua automática parou de rodar (só o endereço
+    // antigo contava como produção). Vale o endereço novo; o antigo continua valendo enquanto existir.
+    const h = String(location.hostname || "").toLowerCase();
+    return h === "integra-mouraleite.vercel.app" || h === "crm-gestao.vercel.app";
   },
 
   async lerEnviosDoDia() {
