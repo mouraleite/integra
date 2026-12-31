@@ -13275,6 +13275,7 @@ textarea.cem-campo { height: auto; min-height: 180px; padding: 8px; line-height:
 .cem-env { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 0.72rem; font-weight: 700; background: #f1f5f9; color: #475569; white-space: nowrap; }
 .cem-env.ok { background: #dcfce7; color: #166534; }
 .cem-env.erro { background: #fee2e2; color: #991b1b; }
+.cem-env.adiado { background: #fff7ed; color: #c2410c; }
 div.cem-previa { white-space: normal; }
 @media (max-width: 800px) {
   .cem-grade, .cem-editor { grid-template-columns: 1fr; }

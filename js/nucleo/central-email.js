@@ -2874,7 +2874,7 @@ const CentralEmailApp = {
         <td title="${this.esc(c.customerName || "")}">${this.esc(c.customerName || "—")}</td>
         <td>${this.esc(c.unitName || "—")}</td>
         <td class="cem-para">${this.esc(this.destinatarios(t, c).para.join(", ") || (t.destino === "fixo" ? "—" : "E-mail do cliente no Sienge"))}</td>
-        <td>${(() => { const e = this.envioDe(t, c); if (!e) return `<span class="cem-env">Aguardando</span>`; if (e.status === "enviado") return `<span class="cem-env ok" title="${this.esc(e.para || "")}">Enviado ${this.esc(this.dataHora(e.em).slice(-5))}</span>`; return `<span class="cem-env erro" title="${this.esc(e.erro || "")}">Erro</span>`; })()}</td>
+        <td>${(() => { const e = this.envioDe(t, c); if (!e) { const ad = this.adiadoHoje(t, c); return ad ? `<span class="cem-env adiado" title="${ad === "prioridade" ? "Este cliente recebe hoje um comunicado de maior prioridade. Este fica para depois." : "Este cliente recebeu outro comunicado de cobrança há poucos dias. Este sai quando completar o intervalo mínimo."}">Adiado (${ad})</span>` : `<span class="cem-env">Aguardando</span>`; } if (e.status === "enviado") return `<span class="cem-env ok" title="${this.esc(e.para || "")}">Enviado ${this.esc(this.dataHora(e.em).slice(-5))}</span>`; return `<span class="cem-env erro" title="${this.esc(e.erro || "")}">Erro</span>`; })()}</td>
         <td class="is-right cem-acoes"><button type="button" class="tvig-ico" title="Ver e-mail" onclick="CentralEmailApp.verCliente('${this.esc(t.id)}', ${i})"><i data-lucide="eye" style="width:15px;height:15px;"></i></button></td>
       </tr>`).join("");
       return `<section class="cem-bloco">
@@ -4612,6 +4612,52 @@ const CentralEmailApp = {
     return mapa;
   },
 
+  /* 31/12/2026 (Israel): prioridade entre réguas e intervalo mínimo entre comunicados (central-email-prioridade.js). */
+  async lerConfigRegua(fresco) {
+    const P = window.CentralEmailPrioridade;
+    if (!P) return null;
+    if (!fresco && this._cfgRegua && Date.now() - this._cfgReguaEm < 5 * 60 * 1000) return this._cfgRegua;
+    let v = null;
+    try {
+      const snap = await window.DadosNucleo.lerConfig("central_email_regua");
+      const existe = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
+      v = existe ? snap.data() : null;
+    } catch (e) { console.warn("[Central e-mail] config da régua", e); }
+    this._cfgRegua = P.config(v);
+    this._cfgReguaEm = Date.now();
+    return this._cfgRegua;
+  },
+
+  /** Templates de régua que vão ao cliente (cobrança): entram na prioridade e no intervalo. */
+  templatesDeCobranca() {
+    return (this.state.templates || []).filter((t) => t && this.publicoDe(t).situacao === "inadimplentes" && t.destino !== "fixo");
+  },
+
+  /** Comunicados de cobrança dos últimos `dias` dias: { customerId: [{ templateId, dia }] }. null se não leu. */
+  async historicoCobranca(dias) {
+    const ids = this.templatesDeCobranca().map((t) => String(t.id));
+    const mapa = {};
+    if (!ids.length) return mapa;
+    if (!window.DadosNucleo) return null;
+    const desde = new Date(Date.parse(this.hojeIso() + "T12:00:00Z") - Math.max(1, Number(dias) || 1) * 864e5).toISOString().slice(0, 10);
+    const envios = await window.DadosNucleo.tabela("central_email_envios").listar({
+      colunas: "template_id,customer_id,titulo,dia,status,extra",
+      filtros: [["template_id", "in", "(" + ids.map((i) => '"' + i + '"').join(",") + ")"], ["dia", "gte", desde], ["status", "eq", "enviado"]]
+    });
+    envios.forEach((v) => {
+      if (!v || v.teste || !v.customerId) return;
+      (mapa[String(v.customerId)] = mapa[String(v.customerId)] || []).push({ templateId: v.templateId, dia: v.dia });
+    });
+    return mapa;
+  },
+
+  /** Motivo do adiamento de hoje na régua ("prioridade" | "intervalo") ou "". */
+  adiadoHoje(t, c) {
+    const a = this.state.adiadosHoje;
+    if (!a || a.dia !== this.hojeIso()) return "";
+    return a.mapa[t.id + "|" + String(c.customerId || "") + "|" + String(c.saleId || "")] || "";
+  },
+
   envioDe(t, c) {
     const m = this.state.envios || {};
     return m[t.id + "|" + String(c.customerId || "") + "|" + String(c.saleId || "")] || null;
@@ -4680,6 +4726,22 @@ const CentralEmailApp = {
       if (Object.keys(grupos).length) {
         try { histCad = await this.historicoCadencia(Object.values(grupos)); } catch (e) { console.warn("[Central e-mail] cadência", e); }
       }
+      // 31/12/2026 (Israel): prioridade entre réguas e intervalo mínimo entre comunicados ao mesmo cliente.
+      const Pz = window.CentralEmailPrioridade;
+      const cfgRegua = Pz ? await this.lerConfigRegua() : null;
+      let histCob = null;
+      if (Pz) {
+        try { histCob = await this.historicoCobranca(cfgRegua.intervaloMinimoDias + cfgRegua.janelaAlcanceDias + 1); } catch (e) { console.warn("[Central e-mail] histórico de comunicados", e); }
+        if (!histCob) return; // sem o histórico não dá para garantir o intervalo: espera a próxima rodada
+      }
+      // Régua adiada (prioridade/intervalo) alcança, por alguns dias depois do dia exato, quem esteve bloqueado.
+      const alcancados = (t) => {
+        if (!Pz || Number(t.tag) === this.TAG_ENVIAR_NEX || Number(t.tag) === this.tagReenviar()) return [];
+        return this.clientesDoTemplate(t, true).filter((c) => {
+          const tag = t.tag === "todas" && typeof window.getFilaQueueGroup === "function" ? Number(window.getFilaQueueGroup(c)) : Number(t.tag);
+          return Pz.alcancaAdiado(t, this.diasAtraso(c, tag), histCob[String(c.customerId)] || [], this.hojeIso(), cfgRegua);
+        });
+      };
       const clientesDoDia = (t) => {
         const g = grupos[t.id];
         // 30/12/2026 (Israel): no dia do disparo inicial a régua faz o que o Forçar envio faria (atraso igual ou maior
@@ -4690,7 +4752,11 @@ const CentralEmailApp = {
           if (!histCad) return [];
           return todos.filter((c) => C.forcarPode(t, g, this.diasAtraso(c, Number(t.tag)), histCad[String(c.customerId) + "|" + String(c.saleId)] || [], this.hojeIso()));
         }
-        if (!g) return this.clientesDoTemplate(t);
+        if (!g) {
+          const exatos = this.clientesDoTemplate(t);
+          const ja = new Set(exatos.map((c) => String(c.customerId) + "|" + String(c.saleId)));
+          return exatos.concat(alcancados(t).filter((c) => !ja.has(String(c.customerId) + "|" + String(c.saleId))));
+        }
         if (!histCad) return []; // sem o histórico não dá para respeitar o intervalo: espera a próxima rodada
         const exatos = new Set(this.clientesDoTemplate(t).map((c) => String(c.customerId) + "|" + String(c.saleId)));
         return this.clientesDoTemplate(t, true).filter((c) => {
@@ -4706,6 +4772,15 @@ const CentralEmailApp = {
           pares.push([t, c]);
         });
       });
+      if (Pz && pares.length) {
+        const esc = Pz.escolher(pares.map((p) => ({ t: p[0], c: p[1] })), { hoje: this.hojeIso(), historico: histCob, config: cfgRegua });
+        const adiados = {};
+        esc.adiados.forEach((a) => { adiados[a.par.t.id + "|" + String(a.par.c.customerId) + "|" + String(a.par.c.saleId)] = a.motivo; });
+        this.state.adiadosHoje = { dia: this.hojeIso(), mapa: adiados };
+        pares.length = 0;
+        esc.enviar.forEach((p) => pares.push([p.t, p.c]));
+        if (!pares.length) return;
+      }
       // {{ultimo_pagamento}} com a data real também para quem pagou há mais de 30 dias (só templates que usam a variável).
       const usaUltPag = (t) => /\{\{ultimo_pagamento\}\}/.test(String(t.corpo || "") + String(t.assunto || ""));
       try { await this.garantirUltimoPagamento(pares.filter((p) => usaUltPag(p[0])).map((p) => p[1])); } catch (e) {}
@@ -5101,6 +5176,21 @@ const CentralEmailApp = {
       base = base.filter((c) => C.forcarPode(t, grupoCad, this.diasAtraso(c, Number(t.tag)), hist[String(c.customerId) + "|" + String(c.saleId)] || [], this.hojeIso()));
       foraCadencia = antes - base.length;
     }
+    // 31/12/2026 (Israel): em lote, quem recebeu comunicado de cobrança há menos do intervalo mínimo fica de fora.
+    let foraIntervalo = 0;
+    const PzF = window.CentralEmailPrioridade;
+    if (!soCliente && PzF && this.publicoDe(t).situacao === "inadimplentes" && t.destino !== "fixo") {
+      const cfgF = await this.lerConfigRegua(true);
+      if (cfgF.intervaloMinimoDias > 0) {
+        let histF;
+        try { histF = await this.historicoCobranca(cfgF.intervaloMinimoDias + 1); } catch (e) { histF = null; }
+        if (!histF) return avisar("Não consegui ler os comunicados anteriores dos clientes. Tente de novo.");
+        const antes = base.length;
+        base = base.filter((c) => !PzF.bloqueadoPorIntervalo(histF[String(c && c.customerId)] || [], this.hojeIso(), cfgF.intervaloMinimoDias));
+        foraIntervalo = antes - base.length;
+      }
+    }
+    const txtIntervalo = foraIntervalo ? foraIntervalo + " cliente(s) ficaram de fora por terem recebido outro comunicado de cobrança há menos de " + this._cfgRegua.intervaloMinimoDias + " dias." : "";
     const pares = base
       .filter((c) => c && c.customerId && c.saleId)
       // Um cliente só (botão da prévia): pode reenviar quantas vezes quiser (testes); em lote, quem já recebeu fica de fora.
@@ -5112,7 +5202,8 @@ const CentralEmailApp = {
       return avisar(soCliente
         ? "Este cliente não está mais na fila."
         : "Nenhum cliente da tag " + this.rotuloTag(t.tag) + " com " + t.diasVencido + " dias ou mais de atraso para receber agora."
-          + (foraCadencia ? " " + foraCadencia + " cliente(s) ficaram de fora pela cadência (recebem outro comunicado do grupo ou receberam um há menos de 10 dias)." : ""));
+          + (foraCadencia ? " " + foraCadencia + " cliente(s) ficaram de fora pela cadência (recebem outro comunicado do grupo ou receberam um há menos de 10 dias)." : "")
+          + (txtIntervalo ? " " + txtIntervalo : ""));
     }
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
     const comCanais = !!(soCliente && t.wesend && t.wesendWhats);
@@ -5126,7 +5217,8 @@ const CentralEmailApp = {
         semEmail: t.destino === "fixo" ? 0 : pares.filter((p) => !this.destinatarios(t, p[1]).para.length).length,
         repeticao: "Quem já recebeu este template antes não recebe de novo."
           + (grupoCad.length ? " Cadência " + grupoCad.map((x) => x.diasVencido).join(" → ") + " dias: cada cliente recebe só o comunicado mais próximo do atraso dele"
-            + (foraCadencia ? " (" + foraCadencia + " ficaram de fora: recebem outro do grupo ou receberam um há menos de 10 dias)" : "") + "." : ""),
+            + (foraCadencia ? " (" + foraCadencia + " ficaram de fora: recebem outro do grupo ou receberam um há menos de 10 dias)" : "") + "." : "")
+          + (txtIntervalo ? " " + txtIntervalo : ""),
         regua: regua.trim()
       });
     let canais = null;
@@ -5181,7 +5273,7 @@ const CentralEmailApp = {
             if (n) await this.registrarNex(n.c, n.nex, r.envioId, !!r.teste);
             if (r.whats) whatsRes.push(r);
             if (r.status === "enviado") cont.enviado++;
-            else if (r.status === "ja-enviado" || r.status === "enviado-antes") cont.ja++;
+            else if (r.status === "ja-enviado" || r.status === "enviado-antes" || r.status === "intervalo-minimo") cont.ja++;
             else { cont.erro++; if (r.erro || r.error) cont.erros.push(r.erro || r.error); }
             if ((r.status === "enviado" || r.status === "ja-enviado") && this.templateEhReenviar(r.templateId)) {
               await this.marcarAlterarSubjudice(r.customerId, r.titulo);

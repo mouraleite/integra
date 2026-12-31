@@ -53,6 +53,28 @@
 .crg-sem-anexo { color:#94a3b8; }
 .crg-topo { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:14px; }
 .crg-topo p { margin:4px 0 0; color:#64748b; font-size:.84rem; }
+.crg-prio { border:1px solid #cbd5e1; border-radius:12px; background:#fff; padding:16px 18px; margin-bottom:16px; }
+.crg-prio-cab { display:flex; gap:16px; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; }
+.crg-prio-cab h3 { margin:0; font-size:1rem; color:#105436; }
+.crg-prio-cab p { margin:6px 0 0; color:#334155; font-size:.84rem; max-width:640px; line-height:1.45; }
+.crg-prio-kpis { display:flex; gap:10px; flex-wrap:wrap; }
+.crg-prio-kpi { min-width:130px; border:1px solid #cbd5e1; border-radius:10px; padding:8px 12px; background:#f8fafc; }
+.crg-prio-kpi strong { display:block; font-size:1.35rem; color:#1e293b; }
+.crg-prio-kpi span { font-size:.74rem; color:#475569; }
+.crg-prio-kpi.is-ok strong { color:#1b8253; }
+.crg-prio-kpi.is-alerta { border-color:#f37021; background:#fff7ed; }
+.crg-prio-kpi.is-alerta strong { color:#c2410c; }
+.crg-prio-iv { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:14px 0 10px; font-size:.86rem; color:#1e293b; }
+.crg-prio-iv label { font-weight:700; }
+.crg-prio-iv input { width:70px; padding:5px 8px; border:1px solid #94a3b8; border-radius:8px; font-size:.9rem; }
+.crg-prio-iv input:focus { outline:none; border-color:#1b8253; box-shadow:0 0 0 3px rgba(27,130,83,.18); }
+.crg-prio-tab tr[draggable="true"] { cursor:grab; }
+.crg-prio-tab td { white-space:nowrap; overflow:visible; max-width:none; }
+.crg-prio-tab { table-layout:auto; }
+.crg-prio-n { font-weight:800; color:#105436; }
+.crg-prio-grip { vertical-align:-2px; margin-right:4px; color:#94a3b8; }
+.crg-prio-rod { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap; }
+.crg-prio-rod small { color:#475569; }
 .crg-resumo { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
 .crg-res { border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; background:#fff; cursor:pointer; text-align:left; font:inherit; }
 .crg-res:hover { border-color:#94a3b8; }
@@ -265,8 +287,138 @@
           ${r.id === "eventos" ? this.avisoInternoHtml(app) + this.boletoAvulsoHtml(app) : ""}
         </section>`;
       }).join("");
-      return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Escolha a régua para ver a linha do tempo e os avisos. Clique no ponto da linha do tempo para achar o aviso na tabela.</p></div></div>
+      return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Escolha a régua para ver a linha do tempo e os avisos. Clique no ponto da linha do tempo para achar o aviso na tabela.</p></div>
+          <button type="button" class="btn ${this._prioAberta ? "btn-primary" : "btn-outline"} btn-sm" onclick="CentralReguas.abrirPrioridade()"><i data-lucide="list-ordered" style="width:14px;height:14px;"></i> Prioridade e intervalo</button></div>
+        ${this._prioAberta ? this.prioridadeHtml(app) : ""}
         <div class="crg-resumo">${resumo}</div>${cards || `<div class="crg-escolha">Escolha uma régua acima para ver a linha do tempo e os avisos.</div>`}`;
+    },
+
+    /* 31/12/2026 (Israel): ordem de prioridade das réguas de cobrança (arrastar ou setas) e intervalo mínimo entre
+       comunicados ao mesmo cliente. Regra em central-email-prioridade.js; vale na régua automática, no Forçar envio
+       e no servidor. Grava em configuracoes "config/central_email_regua". Só o administrador altera. */
+    abrirPrioridade() {
+      const app = window.CentralEmailApp; if (!app) return;
+      this._prioAberta = !this._prioAberta;
+      if (this._prioAberta) {
+        this._prio = null;
+        app.lerConfigRegua(true).then((cfg) => {
+          const P = window.CentralEmailPrioridade;
+          this._prio = { cfg, ordem: P.ordenar(this.templatesPrioridade(app), cfg.ordem).map((t) => String(t.id)), intervalo: cfg.intervaloMinimoDias, mudou: false };
+          app.render();
+        }).catch(() => { this._prio = { erro: true }; app.render(); });
+        this.carregarConflitos(app);
+      }
+      app.render();
+    },
+    templatesPrioridade(app) {
+      return (app.state.templates || []).filter((t) => t && app.gatilhoDe(t) === "dias_vencido" && app.publicoDe(t).situacao === "inadimplentes" && t.destino !== "fixo" && t.status === "aprovado");
+    },
+    carregarConflitos(app) {
+      const P = window.CentralEmailPrioridade;
+      this._prioConf = null;
+      app.historicoCobranca(30).then((h) => {
+        const envios = [];
+        Object.keys(h || {}).forEach((cid) => (h[cid] || []).forEach((v) => envios.push({ customerId: cid, dia: v.dia })));
+        const iv = (this._prio && this._prio.intervalo) || P.PADRAO.intervaloMinimoDias;
+        this._prioConf = { clientes: Object.keys(h || {}).length, conflitos: P.clientesComConflito(envios, iv), intervalo: iv };
+      }).catch(() => { this._prioConf = { erro: true }; }).finally(() => { if (document.getElementById("crg-prio")) app.render(); });
+    },
+    prioridadeHtml(app) {
+      const esc = (x) => app.esc(x), admin = app.souAdmin();
+      const p = this._prio;
+      if (!p) return `<section class="crg-prio" id="crg-prio"><p>Carregando…</p></section>`;
+      if (p.erro) return `<section class="crg-prio" id="crg-prio"><p>Não consegui ler a configuração. Feche e abra de novo.</p></section>`;
+      const porId = {};
+      this.templatesPrioridade(app).forEach((t) => { porId[String(t.id)] = t; });
+      const ids = p.ordem.filter((id) => porId[id]);
+      const linhas = ids.map((id, i) => {
+        const t = porId[id];
+        return `<tr data-id="${esc(id)}"${admin ? ` draggable="true" ondragstart="CentralReguas.prioArrastar(event,'${esc(id)}')" ondragover="event.preventDefault()" ondrop="CentralReguas.prioSoltar(event,'${esc(id)}')"` : ""}>
+          <td class="is-center crg-prio-n">${admin ? `<i data-lucide="grip-vertical" class="crg-prio-grip" style="width:14px;height:14px;"></i>` : ""}${i + 1}º</td>
+          <td><strong>${esc(t.nome)}</strong></td>
+          <td class="is-center">${t.tag === "todas" ? "Todas" : esc(app.rotuloTag(t.tag))}</td>
+          <td class="is-center">${esc(t.diasVencido)} dias</td>
+          <td class="is-center">${t.ativo ? `<span class="cem-sit is-on">Ligada</span>` : `<span class="cem-sit is-off">Desligada</span>`}</td>
+          ${admin ? `<td class="is-center cem-acoes"><button type="button" class="tvig-ico" title="Subir" ${i === 0 ? "disabled" : ""} onclick="CentralReguas.prioMover('${esc(id)}',-1)"><i data-lucide="arrow-up" style="width:15px;height:15px;"></i></button><button type="button" class="tvig-ico" title="Descer" ${i === ids.length - 1 ? "disabled" : ""} onclick="CentralReguas.prioMover('${esc(id)}',1)"><i data-lucide="arrow-down" style="width:15px;height:15px;"></i></button></td>` : ""}
+        </tr>`;
+      }).join("");
+      const ad = app.state.adiadosHoje && app.state.adiadosHoje.dia === app.hojeIso() ? Object.values(app.state.adiadosHoje.mapa || {}) : null;
+      const c = this._prioConf;
+      const kpi = (rot, val, dica, cls) => `<div class="crg-prio-kpi${cls ? " " + cls : ""}" title="${esc(dica)}"><strong>${val}</strong><span>${esc(rot)}</span></div>`;
+      const quem = p.cfg.atualizadoPor ? `Salvo por ${esc(p.cfg.atualizadoPor)}${p.cfg.atualizadoEm ? " em " + esc(new Date(p.cfg.atualizadoEm).toLocaleString("pt-BR").slice(0, 17)) : ""}.` : "Ainda na ordem padrão (notificação extrajudicial, jurídico e depois o resto, mais dias primeiro).";
+      return `<section class="crg-prio" id="crg-prio">
+        <div class="crg-prio-cab">
+          <div><h3>Prioridade e intervalo entre comunicados</h3>
+            <p>O cliente não recebe dois comunicados de cobrança com menos de <b>${esc(p.intervalo)} dias</b> entre eles. Se no mesmo dia ele se encaixar em mais de uma régua, recebe só a primeira desta lista; a outra fica adiada e sai depois, se ele ainda estiver no critério. Eventos (suspensão, CEC), testes e reenvio do administrador não entram nesta regra.</p></div>
+          <div class="crg-prio-kpis">
+            ${kpi("conflitos nos últimos 30 dias", c ? (c.erro ? "—" : c.conflitos) : "…", "Clientes que receberam 2 comunicados de cobrança com menos do intervalo entre eles nos últimos 30 dias.", c && !c.erro && c.conflitos ? "is-alerta" : "is-ok")}
+            ${kpi("adiados hoje por prioridade", ad ? ad.filter((m) => m === "prioridade").length : "—", "Comunicados da régua de hoje que ficaram para depois porque o cliente recebe outro de maior prioridade. Aparece depois que a régua roda nesta sessão.")}
+            ${kpi("adiados hoje por intervalo", ad ? ad.filter((m) => m === "intervalo").length : "—", "Comunicados da régua de hoje que ficaram para depois porque o cliente recebeu outro há poucos dias.")}
+          </div>
+        </div>
+        <div class="crg-prio-iv">
+          <label>Intervalo mínimo entre comunicados de cobrança ao mesmo cliente</label>
+          ${admin ? `<input type="number" min="0" max="60" value="${esc(p.intervalo)}" oninput="CentralReguas.prioIntervalo(this.value)"> <span>dias</span>` : `<b>${esc(p.intervalo)} dias</b>`}
+        </div>
+        <div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-prio-tab">
+          <thead><tr><th class="is-center">Prioridade</th><th>Aviso</th><th class="is-center">Tag</th><th class="is-center">Atraso</th><th class="is-center">Situação</th>${admin ? `<th class="is-center">Mover</th>` : ""}</tr></thead>
+          <tbody>${linhas || `<tr><td colspan="6" class="crg-sem">Nenhum aviso de cobrança aprovado.</td></tr>`}</tbody></table></div>
+        <div class="crg-prio-rod"><small>${quem}${admin ? " Arraste a linha ou use as setas." : ""}</small>
+          ${admin ? `<button type="button" class="btn btn-primary btn-sm" ${p.mudou ? "" : "disabled"} onclick="CentralReguas.salvarPrioridade()"><i data-lucide="save" style="width:14px;height:14px;"></i> Salvar</button>` : ""}</div>
+      </section>`;
+    },
+    prioMover(id, delta) {
+      const p = this._prio; if (!p) return;
+      const i = p.ordem.indexOf(String(id)), j = i + delta;
+      if (i < 0 || j < 0 || j >= p.ordem.length) return;
+      [p.ordem[i], p.ordem[j]] = [p.ordem[j], p.ordem[i]];
+      p.mudou = true;
+      window.CentralEmailApp.render();
+    },
+    prioArrastar(ev, id) {
+      this._prioDrag = String(id);
+      try { ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", String(id)); } catch (e) {}
+    },
+    prioSoltar(ev, alvo) {
+      ev.preventDefault();
+      const p = this._prio, de = this._prioDrag; this._prioDrag = null;
+      if (!p || !de || de === String(alvo)) return;
+      const ordem = p.ordem.filter((x) => x !== de);
+      ordem.splice(ordem.indexOf(String(alvo)) + (p.ordem.indexOf(de) < p.ordem.indexOf(String(alvo)) ? 1 : 0), 0, de);
+      p.ordem = ordem;
+      p.mudou = true;
+      window.CentralEmailApp.render();
+    },
+    prioIntervalo(v) {
+      const p = this._prio; if (!p) return;
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n) || n < 0 || n > 60) return;
+      p.intervalo = n;
+      p.mudou = true;
+      const b = document.querySelector("#crg-prio .crg-prio-rod button");
+      if (b) b.disabled = false;
+    },
+    async salvarPrioridade() {
+      const app = window.CentralEmailApp, p = this._prio;
+      if (!app || !p || !app.souAdmin()) return;
+      const avisar = (m) => (typeof window.mouraAlert === "function" ? window.mouraAlert(m) : alert(m));
+      if (p.intervalo < 3) {
+        const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Intervalo de " + p.intervalo + " dia(s) deixa o cliente receber comunicados quase seguidos. Deseja continuar?") : confirm("Intervalo curto. Continuar?");
+        if (!ok) return;
+      }
+      const eu = typeof app.eu === "function" ? app.eu() : {};
+      const quem = (eu && (eu.nome || eu.email)) || "";
+      const valor = { intervaloMinimoDias: p.intervalo, janelaAlcanceDias: p.cfg.janelaAlcanceDias, ordem: p.ordem.slice(), atualizadoPor: String(quem || ""), atualizadoEm: new Date().toISOString() };
+      try {
+        await window.DadosNucleo.gravarConfig("central_email_regua", valor);
+      } catch (e) {
+        return avisar("Não consegui salvar: " + ((e && e.message) || e));
+      }
+      const cfg = await app.lerConfigRegua(true);
+      this._prio = { cfg, ordem: valor.ordem, intervalo: cfg.intervaloMinimoDias, mudou: false };
+      this.carregarConflitos(app);
+      app.render();
+      avisar("Prioridade e intervalo salvos. Valem a partir da próxima rodada da régua.");
     },
     /* 30/12/2026 (Israel): aviso interno (equipe) do distrato por cláusula suspensiva, como evento avulso.
        Estado vem da rota distrato-aviso; o envio sai sozinho ao efetivar a suspensão. */

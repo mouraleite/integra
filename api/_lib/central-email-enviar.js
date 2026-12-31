@@ -27,6 +27,8 @@ const boletoCobranca = require("../../lib/boleto-cobranca");
 const wesendCota = require("../../lib/wesend-cota");
 // WeSend WhatsApp: a NEX também por WhatsApp (template aprovado na plataforma), com os 3 selos de tempo.
 const wesendWhats = require("../../lib/wesend-whats");
+// 31/12/2026 (Israel): intervalo mínimo entre comunicados de cobrança e prioridade entre as réguas.
+const prioridade = require("../../js/nucleo/central-email-prioridade.js");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const MAX_ITENS = 8;
@@ -244,6 +246,36 @@ async function enviadoAntes(templateId, customerId, titulo, hoje, t) {
   const lista = await tabela("central_email_envios").listar({ filtros, limite: unico ? 1 : 200 });
   const antes = lista.filter((x) => x && x.status === "enviado" && !x.teste).sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
   return antes[0] || null;
+}
+
+/* 31/12/2026 (Israel): config da régua (intervalo mínimo e prioridade), em configuracoes "config/central_email_regua". */
+async function lerConfigRegua() {
+  try {
+    const snap = await dados().DadosNucleo.lerConfig("central_email_regua");
+    return prioridade.config(snap && snap.exists() ? snap.data() : null);
+  } catch (e) {
+    return prioridade.config(null);
+  }
+}
+
+/** Comunicado de cobrança (template para inadimplentes, enviado ao cliente) já enviado a este cliente há menos de
+    `intervalo` dias, de qualquer contrato; null se não houver. Teste não conta. */
+async function comunicadoRecente(customerId, hoje, intervalo, templates) {
+  if (!(Number(intervalo) > 0)) return null;
+  const limite = new Date(Date.parse(hoje + "T12:00:00Z") - (Number(intervalo) - 1) * 86400000).toISOString().slice(0, 10);
+  const lista = await tabela("central_email_envios").listar({
+    filtros: [["customer_id", "eq", String(customerId)], ["dia", "gte", limite], ["dia", "lte", hoje], ["status", "eq", "enviado"]],
+    limite: 200
+  });
+  const porId = {};
+  (templates || []).forEach((x) => { if (x && x.id != null) porId[String(x.id)] = x; });
+  const cobranca = (v) => {
+    const tv = porId[String(v.templateId || v.template_id || "")];
+    return !tv || (publicoDe(tv) === "inadimplentes" && tv.destino !== "fixo");
+  };
+  const ok = (lista || []).filter((v) => v && v.status === "enviado" && !v.teste && cobranca(v))
+    .sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
+  return ok[0] || null;
 }
 
 /* Rastreio de abertura: uma imagem 1x1 aponta para /api/email-aberto com o id do envio e uma assinatura
@@ -806,6 +838,7 @@ module.exports = async function handler(req, res) {
   const resultados = [];
   // Cota da WeSend: lida uma vez por pedido e somada a cada disparo (o lote não passa do limite).
   let cota = null;
+  let cfgRegua = null;
 
   for (const it of itens) {
     const templateId = String((it && it.templateId) || "");
@@ -887,6 +920,18 @@ module.exports = async function handler(req, res) {
         r.diaAnterior = anterior.dia;
         resultados.push(r);
         continue;
+      }
+      // 31/12/2026 (Israel): régua de cobrança respeita o intervalo mínimo entre comunicados ao mesmo cliente
+      // (qualquer template de cobrança, qualquer contrato). Reenvio e teste do administrador não entram.
+      if (!reenviar && !testePendente && gatilhoDe(t) === "dias_vencido" && t.destino !== "fixo") {
+        if (!cfgRegua) cfgRegua = await lerConfigRegua();
+        const recente = await comunicadoRecente(customerId, dia, cfgRegua.intervaloMinimoDias, templates);
+        if (recente) {
+          r.status = "intervalo-minimo";
+          r.diaAnterior = recente.dia;
+          resultados.push(r);
+          continue;
+        }
       }
 
       const para = t.destino === "fixo"
@@ -1082,3 +1127,4 @@ module.exports.montarAssunto = montarAssunto;
 module.exports.quadroHtml = quadroHtml;
 module.exports.gravarOcorrenciaEnvio = gravarOcorrenciaEnvio;
 module.exports.diasRetornoDo = diasRetornoDo;
+module.exports.comunicadoRecente = comunicadoRecente;
