@@ -1334,7 +1334,10 @@ const CentralEmailApp = {
         return;
       }
     }
-    const lista = this.whatsEd.templates;
+    // 31/12/2026 (Israel): "Notificação extrajudicial inadimplência" fica oculto (vale a "moura leite");
+    // continua aparecendo só se já for o escolhido neste template, para não perder a configuração salva.
+    const oculto = (t) => /notificacao extrajudicial inadimplencia/.test(this.norm(t.template)) && String(t.templateId) !== String(this.whatsEd.templateId);
+    const lista = (this.whatsEd.templates || []).filter((t) => !oculto(t));
     // 29/12/2026: template de suspensão sem WhatsApp escolhido: já vem o da WeSend com "suspens" no nome.
     if (!this.whatsEd.templateId && this.gatilhoForm() === "suspensao") {
       const sug = lista.find((t) => /suspens/.test(this.norm(t.template)));
